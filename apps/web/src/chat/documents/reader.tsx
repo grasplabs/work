@@ -215,6 +215,7 @@ const Canvas = ({
       <OfficeView
         key={`${keyOf(document)} ${document.version ?? 1}`}
         onTab={onTab}
+        tab={tab}
         version={version}
       />
     );
@@ -276,6 +277,10 @@ const Reading = ({
       notice={shown > 0 ? document.changed : undefined}
       onClose={onClose}
       onTab={(id) => {
+        // The one that shows stays as it is, at its version and its sheet.
+        if (id === keyOf(first)) {
+          return;
+        }
         const next = openedAt(
           documents.find(
             ([one]) => one !== undefined && keyOf(one.document) === id

@@ -57,16 +57,16 @@ const loadDocxPreview = async (): Promise<DocxPreview> =>
 
 /**
  * Lays the Word file in `bytes` out as pages in `into`, its styles with
- * them: true once drawn. Outside the component: the React Compiler doesn't
+ * them, its links held for `onLink`: true once drawn. Outside the component: the React Compiler doesn't
  * compile `try`.
  */
 const drawDocx = async (
   bytes: ArrayBuffer,
-  into: HTMLElement
+  into: HTMLElement,
+  onLink: (href: string) => void
 ): Promise<boolean> => {
   try {
     const { renderAsync } = await loadDocxPreview();
-    into.replaceChildren();
     await renderAsync(bytes, into, into, {
       inWrapper: true,
       ignoreWidth: false,
@@ -98,6 +98,7 @@ const drawDocx = async (
       words.style.fontFamily = nearFonts(words.style.fontFamily);
     }
     layPages(into);
+    holdLinks(into, onLink);
     return true;
   } catch {
     return false;
@@ -147,17 +148,18 @@ export const DocxViewer = ({
   const pages = useRef<HTMLDivElement>(null);
   const viewWidth = useViewWidth(scroller);
   useEffect(() => {
-    const into = pages.current;
-    if (into === null) {
-      return holdNothing;
-    }
+    // A mount of its own each time: a draw that is overtaken ends in one that is gone.
+    const into = document.createElement("div");
+    // Laid out, as its pages are measured, but neither seen nor pressed until they are whole.
+    into.style.visibility = "hidden";
+    pages.current?.append(into);
     let gone = false;
     void (async () => {
-      const ok = await drawDocx(bytes, into);
+      const ok = await drawDocx(bytes, into, (href) => {
+        pressed(href);
+      });
       if (!gone) {
-        holdLinks(into, (href) => {
-          pressed(href);
-        });
+        into.style.visibility = "";
         const sections = into.querySelectorAll<HTMLElement>("section");
         setDrawn({
           of: bytes,
@@ -172,6 +174,7 @@ export const DocxViewer = ({
     })();
     return () => {
       gone = true;
+      into.remove();
     };
   }, [bytes]);
   const shown = drawn?.of === bytes ? drawn : undefined;
@@ -185,14 +188,16 @@ export const DocxViewer = ({
           maxZoom
         );
   const zoom = manual ?? fitted;
+  // As far out as it is fitted, where the view is narrow.
+  const least = Math.min(minZoom, fitted);
   const zoomTo = (next: number) => {
-    setManual(clampZoom(next, minZoom, maxZoom));
+    setManual(clampZoom(next, least, maxZoom));
   };
   const zoomIn = () => {
-    zoomTo(zoomStepOf(zoom, 1, minZoom, maxZoom));
+    zoomTo(zoomStepOf(zoom, 1, least, maxZoom));
   };
   const zoomOut = () => {
-    zoomTo(zoomStepOf(zoom, -1, minZoom, maxZoom));
+    zoomTo(zoomStepOf(zoom, -1, least, maxZoom));
   };
   useZoomKeys({
     zoomIn,

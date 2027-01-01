@@ -37,6 +37,28 @@ describe("a spreadsheet as its grid holds it", () => {
     });
   });
 
+  it("says of formulas that read each other what the Excel file does, and keeps the others", () => {
+    const { sheets } = snapshotOf(
+      {
+        title: "Loop",
+        tabs: [
+          {
+            name: "Loop",
+            columns: [{ name: "A" }, { name: "B" }, { name: "C" }],
+            rows: [[{ formula: "B2" }, { formula: "A2" }, { formula: "1+1" }]],
+          },
+        ],
+      },
+      "en"
+    );
+    const row = sheets["tab-0"]?.cellData?.[1];
+    expect([0, 1, 2].map((at) => [row?.[at]?.v, row?.[at]?.f])).toStrictEqual([
+      ["#REF!", undefined],
+      ["#REF!", undefined],
+      [2, "=1+1"],
+    ]);
+  });
+
   it("keeps a text that looks like a formula a text", () => {
     const cell = cells()?.cellData?.[3]?.[0];
     expect(cell?.v).toBe("=1+1");

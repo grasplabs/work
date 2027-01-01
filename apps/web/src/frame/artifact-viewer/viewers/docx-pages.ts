@@ -29,6 +29,8 @@ const restOf = (
   if (!(rest instanceof HTMLTableElement)) {
     return undefined;
   }
+  // Said once already, to who hears the page and to find.
+  rest.rows[0]?.setAttribute("aria-hidden", "true");
   for (const [at, row] of [...rest.rows].entries()) {
     if (at > 0 && at < from) {
       row.remove();

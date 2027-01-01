@@ -22,7 +22,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
-import { highlights, matchesIn } from "./find.ts";
+import { highlights, isAside, matchesIn } from "./find.ts";
 
 // A file open as the whole window. One quiet bar: Back, the files there
 // are beside it as tabs, each its mark and its name, the one shown a calm
@@ -423,7 +423,12 @@ export const ArtifactWorkspace = ({
       setCurrent(0);
     };
     again();
-    const watcher = new MutationObserver(again);
+    const watcher = new MutationObserver((changes) => {
+      // The viewer's own controls change as it zooms: the words stay.
+      if (changes.some(({ target }) => !isAside(target))) {
+        again();
+      }
+    });
     if (where !== null) {
       watcher.observe(where, {
         childList: true,

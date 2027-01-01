@@ -89,6 +89,23 @@ test("a person gets a document, a spreadsheet and slides, saves each as its file
   await reader.getByRole("button", { name: documentsWritten.budget }).click();
   const budget = page.getByRole("dialog", { name: documentsWritten.budget });
   await expect(budget.locator("canvas").first()).toBeVisible();
+
+  // The sheet the person went to is the one saved as CSV, also once its document's tab is pressed again and the grid is drawn anew.
+  const sheetTab = budget.locator('[data-u-comp="slide-tab-item"]', {
+    hasText: "Suppliers",
+  });
+  await sheetTab.click();
+  await budget.getByRole("button", { name: documentsWritten.budget }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(budget.locator("canvas")).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(sheetTab).toHaveAttribute("aria-selected", "true");
+  await budget.getByRole("button", { name: "Other files" }).click();
+  const [csv] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("menuitem", { name: "Download as CSV" }).click(),
+  ]);
+  expect(csv.suggestedFilename()).toBe("Utrecht-office-budget-Suppliers.csv");
   await budget.getByRole("button", { name: documentsWritten.slides }).click();
   const deck = page.getByRole("dialog", { name: documentsWritten.slides });
   await expect(

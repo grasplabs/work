@@ -17,12 +17,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { lightness, themeColour } from "../../../paint.ts";
 import { onResolvedThemeChange } from "../../theme.ts";
-import {
-  holdNothing,
-  ViewerFailed,
-  ViewerLoading,
-  ViewerRoot,
-} from "./viewer-parts.tsx";
+import { ViewerFailed, ViewerLoading, ViewerRoot } from "./viewer-parts.tsx";
 
 // As text, with this chunk: the build keeps one stylesheet of the app's
 // own (lean-parts.ts), and Univer's rules, some of them global, hold only
@@ -205,6 +200,8 @@ interface MountOptions {
   locale: string;
   language: LocaleType;
   pack: ILanguagePack;
+  /** The place, from 0, of the sheet it opens at. */
+  sheet: number;
   /** The place, from 0, of a sheet the person goes to. */
   onSheet: (at: number) => void;
 }
@@ -220,6 +217,7 @@ const mountSheet = ({
   locale,
   language,
   pack,
+  sheet,
   onSheet,
 }: MountOptions): (() => void) | undefined => {
   // A mount of its own each time, as Univer's React guide has it.
@@ -227,9 +225,18 @@ const mountSheet = ({
   const { className } = stylex.props(styles.mount);
   mount.className = className ?? "";
   host.append(mount);
-  let hideStyles = holdNothing;
+  const hideStyles = showUniverStyles();
+  let grid: { dispose: () => void } | undefined;
+  /** Takes it all down, the page's styles with it also where Univer fails to go. */
+  const release = () => {
+    try {
+      grid?.dispose();
+    } finally {
+      mount.remove();
+      hideStyles();
+    }
+  };
   try {
-    hideStyles = showUniverStyles();
     const dark = isDark();
     const { univer, univerAPI } = createUniver({
       locale: language,
@@ -254,7 +261,12 @@ const mountSheet = ({
         }),
       ],
     });
+    grid = univer;
     const book = univerAPI.createWorkbook(snapshot);
+    const opensAt = snapshot.sheetOrder[sheet];
+    if (sheet > 0 && opensAt !== undefined) {
+      book.setActiveSheet(opensAt);
+    }
     book.setEditable(false);
     book.setNumfmtLocal(
       numberLocales.find((each) => locale.startsWith(each)) ?? "en"
@@ -265,25 +277,23 @@ const mountSheet = ({
         onSheet(snapshot.sheetOrder.indexOf(activeSheet.getSheetId()));
       }
     );
+    let frame = 0;
     const stopTheme = onResolvedThemeChange(() => {
-      requestAnimationFrame(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
         univerAPI.toggleDarkMode(isDark());
         univerAPI.setTheme(themeOf(host, isDark()));
       });
     });
     return () => {
-      sheets.dispose();
       stopTheme();
+      cancelAnimationFrame(frame);
+      sheets.dispose();
       // Univer is taken down after React's commit, as its React guide does.
-      queueMicrotask(() => {
-        univer.dispose();
-        mount.remove();
-        hideStyles();
-      });
+      queueMicrotask(release);
     };
   } catch {
-    mount.remove();
-    hideStyles();
+    queueMicrotask(release);
     return undefined;
   }
 };
@@ -303,11 +313,14 @@ const loadedPack = async (
 export const SpreadsheetViewer = ({
   title,
   snapshot,
+  sheet,
   onSheet,
 }: {
   title: string;
   /** The workbook, as Univer holds one; the same object while it is the same one. */
   snapshot: IWorkbookData;
+  /** The place, from 0, of the sheet it opens at. */
+  sheet: number;
   /** The place, from 0, of a sheet the person goes to. */
   onSheet: (at: number) => void;
 }) => {
@@ -316,6 +329,7 @@ export const SpreadsheetViewer = ({
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const went = useEffectEvent(onSheet);
+  const opensAt = useEffectEvent(() => sheet);
   useEffect(() => {
     let gone = false;
     let unmount: (() => void) | undefined;
@@ -334,6 +348,7 @@ export const SpreadsheetViewer = ({
               locale,
               language,
               pack,
+              sheet: opensAt(),
               onSheet: (at) => {
                 went(at);
               },

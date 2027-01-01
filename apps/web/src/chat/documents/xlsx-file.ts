@@ -130,34 +130,45 @@ const formatOf = (
   return type === "date" ? "yyyy\\-mm\\-dd" : "";
 };
 
-/** Excel knows no error for a formula that reads itself. */
-const errorIn = (code: string): string =>
-  code === "#CIRCULAR!" ? "#REF!" : code;
+/** Whether `value` is of a formula that reads itself. */
+const readsItself = (value: SheetValue): boolean =>
+  isSheetError(value) && value.error === "#CIRCULAR!";
+
+/** `value` as Excel says it: it knows no error for a formula that reads itself. */
+export const inExcel = (value: SheetValue): SheetValue =>
+  readsItself(value) ? { error: "#REF!" } : value;
+
+/**
+ * The formula the file keeps beside `value`, if any: one that can't be
+ * worked out is none there, as Excel would say the file is broken, or ask
+ * about it at every opening.
+ */
+export const keptFormula = (
+  value: SheetValue,
+  formula: string | undefined
+): string | undefined => (readsItself(value) ? undefined : formula);
 
 const valueXml = (
   place: string,
   style: number,
-  value: SheetValue,
-  formula?: string
+  worked: SheetValue,
+  written?: string
 ): string => {
+  const value = inExcel(worked);
+  const formula = keptFormula(worked, written);
   const cell = `<c r="${place}" s="${style}"`;
   if (isSheetError(value)) {
-    // One that can't be worked out is no formula in the file: Excel would
-    // say the file is broken, or ask about it at every opening.
-    const kept =
-      formula === undefined || value.error === "#CIRCULAR!"
-        ? ""
-        : `<f>${xml(formula)}</f>`;
-    return `${cell} t="e">${kept}<v>${errorIn(value.error)}</v></c>`;
+    const kept = formula === undefined ? "" : `<f>${xml(formula)}</f>`;
+    return `${cell} t="e">${kept}<v>${value.error}</v></c>`;
   }
   if (formula !== undefined) {
-    const written = `<f>${xml(formula)}</f>`;
+    const element = `<f>${xml(formula)}</f>`;
     if (typeof value === "number") {
-      return `${cell}>${written}<v>${value}</v></c>`;
+      return `${cell}>${element}<v>${value}</v></c>`;
     }
     return typeof value === "boolean"
-      ? `${cell} t="b">${written}<v>${value ? 1 : 0}</v></c>`
-      : `${cell} t="str">${written}<v>${cellXml(value ?? "")}</v></c>`;
+      ? `${cell} t="b">${element}<v>${value ? 1 : 0}</v></c>`
+      : `${cell} t="str">${element}<v>${cellXml(value ?? "")}</v></c>`;
   }
   if (value === null) {
     return `${cell}/>`;

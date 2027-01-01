@@ -162,7 +162,6 @@ const drawDeck = async (
   try {
     const bytes = plainSlides(file);
     const { init } = await loadPptxPreview();
-    stage.replaceChildren();
     const previewer = init(stage, {
       width: stageWidth,
       height: stageHeight,
@@ -273,10 +272,9 @@ export const PptxViewer = ({
   const shown = deck?.of === bytes ? deck?.deck : undefined;
   const count = shown?.count ?? 0;
   useEffect(() => {
-    const into = stage.current;
-    if (into === null) {
-      return holdNothing;
-    }
+    // A mount of its own each time: a draw that is overtaken ends in one that is gone.
+    const into = document.createElement("div");
+    stage.current?.append(into);
     let gone = false;
     void (async () => {
       const drawn = await drawDeck(bytes, into);
@@ -287,6 +285,7 @@ export const PptxViewer = ({
     })();
     return () => {
       gone = true;
+      into.remove();
     };
   }, [bytes]);
   // Each slide drawn small goes into its thumbnail's slot, once the slots are drawn.
@@ -329,14 +328,16 @@ export const PptxViewer = ({
           maxZoom
         );
   const zoom = manual ?? fitted;
+  // As far out as it is fitted: on a phone that is past the least there is.
+  const least = Math.min(minZoom, fitted);
   const zoomTo = (next: number) => {
-    setManual(clampZoom(next, minZoom, maxZoom));
+    setManual(clampZoom(next, least, maxZoom));
   };
   const zoomIn = () => {
-    zoomTo(zoomStepOf(zoom, 1, minZoom, maxZoom));
+    zoomTo(zoomStepOf(zoom, 1, least, maxZoom));
   };
   const zoomOut = () => {
-    zoomTo(zoomStepOf(zoom, -1, minZoom, maxZoom));
+    zoomTo(zoomStepOf(zoom, -1, least, maxZoom));
   };
   useZoomKeys({
     zoomIn,

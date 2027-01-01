@@ -19,7 +19,7 @@ import type {
   IWorksheetData,
 } from "@univerjs/presets";
 
-import { columnLooks } from "./xlsx-file.ts";
+import { columnLooks, inExcel, keptFormula } from "./xlsx-file.ts";
 
 // A spreadsheet an agent wrote, as the grid that shows it holds one
 // (frame/artifact-viewer/viewers/spreadsheet-viewer.tsx): what its Excel
@@ -87,9 +87,12 @@ const tabOf = (
   const rows = values.map((row, rowAt) => {
     const look = total && rowAt === values.length - 1 ? "total" : "cell";
     return row.map((value, at): ICellData => {
-      const formula = formulas.get(cellName({ row: rowAt + 1, column: at }));
+      const formula = keptFormula(
+        value,
+        formulas.get(cellName({ row: rowAt + 1, column: at }))
+      );
       return {
-        ...valueOf(value),
+        ...valueOf(inExcel(value)),
         s: styled(look, at, false),
         ...(formula === undefined ? {} : { f: `=${formula}` }),
       };

@@ -16,6 +16,7 @@ import { leavingAddress, LeavingQuestion } from "../thread/answer-words.tsx";
 import { cellText } from "./sheet-text.ts";
 import { isSlides, officeFileOf } from "./work-files.ts";
 import type { Version } from "./written.ts";
+import { inExcel } from "./xlsx-file.ts";
 
 // What an agent wrote as Office shows it: a Word file's pages, a deck's
 // slides, a spreadsheet's grid (frame/artifact-viewer/viewers), each drawn
@@ -114,7 +115,7 @@ const SheetWords = ({ sheet: { tabs } }: { sheet: ChatSheet }) => {
               <tr key={rowAt}>
                 {columns.map((column, at) => (
                   <td key={at}>
-                    {cellText(row[at] ?? null, column, i18n.locale)}
+                    {cellText(inExcel(row[at] ?? null), column, i18n.locale)}
                   </td>
                 ))}
               </tr>
@@ -129,9 +130,12 @@ const SheetWords = ({ sheet: { tabs } }: { sheet: ChatSheet }) => {
 /** One version, as Office shows it: another version is another view (its `key`). */
 export const OfficeView = ({
   version,
+  tab,
   onTab,
 }: {
   version: Version;
+  /** The tab of a spreadsheet it opens at. */
+  tab: number;
   /** The tab of a spreadsheet the person goes to. */
   onTab: (tab: number) => void;
 }) => {
@@ -174,6 +178,7 @@ export const OfficeView = ({
         <>
           <SpreadsheetViewer
             onSheet={onTab}
+            sheet={tab}
             snapshot={made.snapshot}
             title={title}
           />

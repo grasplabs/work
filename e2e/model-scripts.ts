@@ -421,6 +421,11 @@ export const modelScripts = {
             ],
             total: true,
           },
+          {
+            name: "Suppliers",
+            columns: [{ name: "Who" }, { name: "For" }],
+            rows: [["Kantoorbouw", "Walls and floor"]],
+          },
         ],
       }),
       calls("write-3", "writeDocument", {
