@@ -51,10 +51,20 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: 0,
   },
-  // Its tabs stand at its foot's start: where there is no room beside what
-  // floats over that, they stand over it.
-  clear: (covered: number) => ({
-    marginBlockEnd: { default: 0, "@media (width < 64rem)": `${covered}px` },
+  // The room it has, which `clear` measures.
+  room: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minWidth: 0,
+    minHeight: 0,
+    containerType: "inline-size",
+  },
+  // Its tabs stand at its foot's start: where they have no room beside what
+  // floats over its middle, all of it stands over that. It is one or the
+  // other: the least bit too little is as good as all of `covered`.
+  clear: (covered: number, wide: number, tabs: number) => ({
+    marginBlockEnd: `clamp(0px, (${tabs}px - (100cqw - ${wide}px) / 2) * 1000, ${covered}px)`,
   }),
   // Univer's own mount in it, made fresh each time.
   mount: { position: "absolute", inset: 0 },
@@ -308,6 +318,13 @@ const mountSheet = ({
   }
 };
 
+/** About how wide the tabs at the grid's foot are, with the buttons before them, in CSS pixels: rather too much than too little. */
+const tabsWide = ({ sheetOrder, sheets }: IWorkbookData): number =>
+  sheetOrder.reduce(
+    (wide, id) => wide + 28 + 8.5 * (sheets[id]?.name?.length ?? 0),
+    96
+  );
+
 /** A language pack, or none where it couldn't be loaded. */
 const loadedPack = async (
   load: () => Promise<ILanguagePack>
@@ -336,7 +353,7 @@ export const SpreadsheetViewer = ({
 }) => {
   const { t, i18n } = useLingui();
   const { locale } = i18n;
-  const { covered } = use(AroundViewer);
+  const { covered, coveredWide } = use(AroundViewer);
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const went = useEffectEvent(onSheet);
@@ -379,14 +396,17 @@ export const SpreadsheetViewer = ({
       {state === "failed" ? (
         <ViewerFailed />
       ) : (
-        <div
-          data-slot="sheet-grid"
-          ref={host}
-          {...stylex.props(
-            styles.grid,
-            snapshot.sheetOrder.length > 1 && styles.clear(covered)
-          )}
-        />
+        <div {...stylex.props(styles.room)}>
+          <div
+            data-slot="sheet-grid"
+            ref={host}
+            {...stylex.props(
+              styles.grid,
+              snapshot.sheetOrder.length > 1 &&
+                styles.clear(covered, coveredWide, tabsWide(snapshot))
+            )}
+          />
+        </div>
       )}
     </ViewerRoot>
   );

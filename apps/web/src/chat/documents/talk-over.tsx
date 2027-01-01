@@ -35,6 +35,8 @@ import { TurningWords } from "../thread/working-words.tsx";
 
 /** How much of the document's foot the folded card covers, with a step over it, in CSS pixels. */
 export const talkCovers = 186;
+/** How wide the folded card is at most, in CSS pixels. */
+export const talkWide = 566;
 
 /** How high the thread shows over the box: no higher than leaves the document its top. */
 const TALK = `min(23.5rem, calc(var(--visual-viewport-height, 100dvh) - 18rem))`;
@@ -57,7 +59,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
-    width: `min(566px, 100% - 2 * ${space["2"]})`,
+    width: `min(${talkWide}px, 100% - 2 * ${space["2"]})`,
     borderRadius: "24px",
     overflow: "hidden",
     backgroundColor: colors.card,
@@ -72,7 +74,12 @@ const styles = stylex.create({
     width: `min(574px, 100% - 2 * ${space["2"]})`,
     boxShadow: `${LINE}, ${shadow.lg}`,
   },
-  folds: { transitionDuration: duration.leave },
+  folds: {
+    transitionDuration: {
+      default: duration.leave,
+      [media.reducedMotion]: "0s",
+    },
+  },
   // The whole line opens and folds it: a band within the card, as wide as the
   // box, which shows under the pointer.
   head: {

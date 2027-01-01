@@ -108,6 +108,13 @@ const styles = stylex.create({
       textDecorationLine: "none",
     },
   },
+  // The document a question without words is about, at its end.
+  aboutAlone: {
+    display: "flex",
+    alignSelf: "flex-end",
+    minWidth: 0,
+    maxWidth: size.messageBubbleWidth,
+  },
   // The files a question came with, over its words, at its end.
   files: {
     alignSelf: "flex-end",
@@ -245,6 +252,10 @@ export const Question = ({
               <Trans>Asked from another chat</Trans>
             </Text>
           </div>
+        ) : null}
+        {/* Files sent without a word still say which document they go with. */}
+        {visible === "" && file !== null ? (
+          <div {...stylex.props(styles.aboutAlone)}>{file}</div>
         ) : null}
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (

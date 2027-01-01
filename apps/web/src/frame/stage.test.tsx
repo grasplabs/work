@@ -88,12 +88,12 @@ describe("the room beside the sidebar", () => {
   it("keeps the page under it out of reach until the person goes elsewhere", async () => {
     const router = await opened();
     expect(fills()?.closest("[inert]")).toBeNull();
-    expect(page()?.closest("[inert]")).not.toBeNull();
+    expect(page()?.closest("[inert][data-covered]")).not.toBeNull();
     await act(async () => {
       await router.navigate({ to: "/apps" });
     });
     expect(fills()).toBeNull();
-    expect(page()?.closest("[inert]")).toBeNull();
+    expect(page()?.closest("[inert], [data-covered]")).toBeNull();
   });
 
   it("stays as the same page's address changes", async () => {

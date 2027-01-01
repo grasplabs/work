@@ -95,6 +95,8 @@ const styles = stylex.create({
 export interface AboutFile {
   name: string;
   mark: ReactNode;
+  /** Whether an older version of it is the one that is read. */
+  older: boolean;
   onRemove: () => void;
 }
 

@@ -61,6 +61,8 @@ const styles = stylex.create({
     overflow: "hidden",
     outline: "none",
   },
+  // Only tells its keys from the file's (viewers/viewer-parts.tsx).
+  over: { display: "contents" },
   bar: {
     display: "flex",
     flexWrap: { default: "nowrap", [media.maxSm]: "wrap" },
@@ -399,8 +401,8 @@ export const ArtifactWorkspace = ({
   searchable?: boolean;
   /** The canvas is a viewer, edge to edge, which scrolls and zooms itself. */
   viewer?: boolean;
-  /** What floats over the canvas's foot, and how much of that it covers at rest, in CSS pixels. */
-  over?: { covers: number; drawn: ReactNode } | undefined;
+  /** What floats over the middle of the canvas's foot, and how high and wide it covers that at rest, in CSS pixels. */
+  over?: { covers: number; wide: number; drawn: ReactNode } | undefined;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -532,11 +534,21 @@ export const ArtifactWorkspace = ({
           ref={canvas}
           {...stylex.props(styles.canvas, viewer && styles.viewer)}
         >
-          <AroundViewer value={{ controls, covered: over?.covers ?? 0 }}>
+          <AroundViewer
+            value={{
+              controls,
+              covered: over?.covers ?? 0,
+              coveredWide: over?.wide ?? 0,
+            }}
+          >
             {children}
           </AroundViewer>
         </div>
-        {over?.drawn}
+        {over === undefined ? null : (
+          <div data-over-file {...stylex.props(styles.over)}>
+            {over.drawn}
+          </div>
+        )}
       </div>
     </div>
   );

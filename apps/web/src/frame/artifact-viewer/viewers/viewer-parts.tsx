@@ -21,11 +21,14 @@ export interface Around {
   controls: HTMLElement | null;
   /** How much of its foot something floating over it covers, in CSS pixels. */
   covered: number;
+  /** How wide that is at most, in the middle of its foot. */
+  coveredWide: number;
 }
 
 export const AroundViewer = createContext<Around>({
   controls: null,
   covered: 0,
+  coveredWide: 0,
 });
 
 const styles = stylex.create({
@@ -107,6 +110,18 @@ export const onMover = (target: EventTarget | null): boolean =>
   target.closest(
     '[aria-haspopup], [role="menu"], [role="listbox"], [role="tab"]'
   ) !== null;
+
+/**
+ * Whether a key was pressed in what stands beside the file: the sidebar, or
+ * the chat over it. On no control at all it is the file's, which is in front.
+ */
+export const besideFile = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target !== document.body &&
+  target !== document.documentElement &&
+  (target.closest("[data-over-file]") !== null ||
+    (target.closest('[data-slot="artifact-workspace"]') === null &&
+      target.querySelector('[data-slot="artifact-workspace"]') === null));
 
 /** `onKey` for every key pressed on the page while the viewer is drawn. */
 export const useDocumentKeys = (onKey: (event: KeyboardEvent) => void) => {

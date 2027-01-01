@@ -24,6 +24,7 @@ import { useNarrow } from "../../../hooks/use-narrow.ts";
 import { plainSlides } from "./plain-slides.ts";
 import {
   AroundViewer,
+  besideFile,
   clampZoom,
   ControlBar,
   ControlRule,
@@ -359,6 +360,7 @@ export const PptxViewer = ({
   useDocumentKeys((event) => {
     if (
       typing(event.target) ||
+      besideFile(event.target) ||
       onMover(event.target) ||
       // Space and the letters are a control's own where one has the focus.
       (event.key.length === 1 && onControl(event.target)) ||

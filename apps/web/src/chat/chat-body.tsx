@@ -1083,8 +1083,11 @@ const useAsksAbout = (
   if (about === undefined) {
     return { ...own, card: over !== undefined, onSend };
   }
-  const { name } = about;
-  const words = t`Message about “${name}”`;
+  const { name, older } = about;
+  // A change is made to the newest, whichever version is read.
+  const words = older
+    ? t`Message about the newest version of “${name}”`
+    : t`Message about “${name}”`;
   return {
     label: words,
     placeholder: words,

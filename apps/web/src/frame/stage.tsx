@@ -7,7 +7,8 @@ import type { ReactNode } from "react";
 // a document that is open (chat/documents/reader.tsx): it lies over the
 // page's card and the chat's, and the sidebar stays in sight and in use.
 // What it covers is out of reach meanwhile, by the keyboard and a screen
-// reader too, and it goes when the person goes elsewhere.
+// reader too, and says so (`data-covered`), so nothing in it goes on
+// listening (composer/dictation.ts). It goes when the person goes elsewhere.
 
 const styles = stylex.create({
   // The window's height, which the cards share.
@@ -81,9 +82,11 @@ export const Stage = ({ children }: { children: ReactNode }) => {
     const page = under.current;
     leaving.current = onLeave;
     page?.toggleAttribute("inert", true);
+    page?.toggleAttribute("data-covered", true);
     return () => {
       leaving.current = undefined;
       page?.toggleAttribute("inert", false);
+      page?.toggleAttribute("data-covered", false);
     };
   };
   return (

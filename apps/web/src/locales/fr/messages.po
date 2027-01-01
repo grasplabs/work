@@ -16892,6 +16892,10 @@ msgstr "Écrire à {name}…"
 msgid "Message about “{name}”"
 msgstr "Message sur « {name} »"
 
+#: src/chat/chat-body.tsx
+msgid "Message about the newest version of “{name}”"
+msgstr "Message sur la dernière version de « {name} »"
+
 #: src/chat/thread/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 msgid "Message actions"

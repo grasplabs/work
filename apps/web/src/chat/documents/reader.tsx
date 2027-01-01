@@ -37,7 +37,7 @@ import { ChangesView } from "./changes-view.tsx";
 import { DocumentMark } from "./document-mark.tsx";
 import { OfficeView } from "./office-view.tsx";
 import { SaveButtons } from "./save-buttons.tsx";
-import { talkCovers } from "./talk-over.tsx";
+import { talkCovers, talkWide } from "./talk-over.tsx";
 import { isSlides, workFile } from "./work-files.ts";
 import { WorkView } from "./work-view.tsx";
 import { isSameVersion, titleKey, versionsIn } from "./written.ts";
@@ -115,6 +115,8 @@ export interface NamedDocument {
   /** Its file's name. */
   name: string;
   mark: ReactNode;
+  /** Whether an older version of it shows: a change is made to the newest. */
+  older: boolean;
 }
 
 /** The document that is open, and whether the chat over it shows its thread. */
@@ -140,8 +142,10 @@ export const useDocuments = (): Documents | undefined => use(DocumentsContext);
 /** What the reader shows of a document, by its first version. */
 interface Opened {
   first: ChatDocumentWritten;
-  /** The version picked: none for the newest, whichever comes. */
+  /** The version picked, until the chat writes the next: none for the newest, whichever comes. */
   picked?: ChatDocumentWritten;
+  /** How many versions it had then. */
+  of: number;
   /** Whether what changed shows, in place of the whole. */
   changes: boolean;
   /** The tab of a spreadsheet that shows. */
@@ -167,6 +171,7 @@ const openedAt = (
     ...(document === undefined || isSameVersion(newest, document)
       ? {}
       : { picked: document }),
+    of: versions?.length ?? 0,
     changes: false,
     tab: 0,
   };
@@ -294,7 +299,8 @@ const Reading = ({
   const narrow = useNarrow();
   const { picked, changes, tab, first } = opened;
   const at =
-    picked === undefined
+    // What was asked for over an older version shows once it is there.
+    picked === undefined || opened.of !== versions.length
       ? -1
       : versions.findIndex(({ document }) => isSameVersion(document, picked));
   const shown = at === -1 ? versions.length - 1 : at;
@@ -323,9 +329,11 @@ const Reading = ({
           ? undefined
           : {
               covers: talkCovers,
+              wide: talkWide,
               drawn: over({
                 name: workFile(document),
                 mark: <DocumentMark document={document} small />,
+                older: shown < versions.length - 1,
               }),
             }
       }
@@ -366,7 +374,8 @@ const Reading = ({
               onOpened({ ...opened, changes: next });
             }}
             onPick={(next) => {
-              const { picked: _, ...newest } = opened;
+              const { picked: _, ...rest } = opened;
+              const newest = { ...rest, of: versions.length };
               const older = versions[next]?.document;
               onOpened(
                 next === versions.length - 1 || older === undefined

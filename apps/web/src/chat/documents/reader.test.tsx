@@ -9,6 +9,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { Question } from "../thread/thread-question.tsx";
+import { askedAbout } from "./about-file.tsx";
 import { ChangesView } from "./changes-view.tsx";
 import { ChatDocuments, useDocuments } from "./reader.tsx";
 
@@ -58,13 +60,21 @@ const wrote = (
   },
 ];
 
-const Opens = ({ callId, title }: { callId: string; title: string }) => {
+const Opens = ({
+  callId,
+  title,
+  version = 2,
+}: {
+  callId: string;
+  title: string;
+  version?: number;
+}) => {
   const documents = useDocuments();
   return (
     <button
       data-title={title}
       onClick={() => {
-        documents?.open({ callId, title, markdown: "", version: 2 });
+        documents?.open({ callId, title, markdown: "", version });
       }}
       type="button"
     >
@@ -91,6 +101,22 @@ const over = () =>
   document.querySelector<HTMLElement>("[data-over]")?.dataset.over;
 
 const pressed = () => document.querySelector("[aria-pressed]");
+
+/** The chat's first "Plan" to open, and whether an older version is read, over it. */
+const reads = (messages: readonly ChatMessage[]) => (
+  <ChatDocuments
+    messages={messages}
+    over={({ file }) => <p data-older={file.older} />}
+  >
+    <Opens callId="p1" title="Plan" version={1} />
+  </ChatDocuments>
+);
+
+const older = () =>
+  document.querySelector<HTMLElement>("[data-older]")?.dataset.older;
+
+const versionRead = () =>
+  document.querySelector<HTMLSelectElement>("[role=dialog] select")?.value;
 
 const sheet = (names: readonly string[], amount: number): ChatSheet => ({
   title: "Budget",
@@ -176,6 +202,36 @@ describe("where a document is read", () => {
     expect(document.querySelector('[data-expanded="false"]')).not.toBeNull();
     escape();
     expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("says that a change goes to the newest while an older version is read, and shows the next once it is there", () => {
+    const first = wrote(1, "p1", "Plan", 1);
+    const second = wrote(4, "p2", "Plan", 2);
+    const third = wrote(7, "p3", "Plan", 3);
+    shows(reads([...first, ...second]));
+    press(document.querySelector('[data-title="Plan"]'));
+    expect([versionRead(), older()]).toStrictEqual(["0", "true"]);
+    act(() => {
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          {reads([...first, ...second, ...third])}
+        </I18nProvider>
+      );
+    });
+    expect([versionRead(), older()]).toStrictEqual(["2", "false"]);
+  });
+
+  it("names the document over files that were sent about it without a word", () => {
+    const host = shows(
+      <ChatDocuments messages={wrote(1, "p1", "Plan", 1)}>
+        <Question
+          asked={undefined}
+          chatId="chat"
+          message={{ text: askedAbout("", "Plan.docx"), at }}
+        />
+      </ChatDocuments>
+    );
+    expect(host.querySelector('[title="Plan.docx"]')).not.toBeNull();
   });
 
   it("names the tabs of changed cells where a version has another, and says how many it leaves out", () => {
