@@ -618,7 +618,8 @@ export const ChatThread = ({
   };
   const overDocument = overOf(renderOver, {
     soul,
-    withSoul,
+    // Asked again: sharing `withSoul` has every answer drawn anew with each word.
+    withSoul: isWithSoul(soulId, soul),
     works: nowOf(isSettled, works, workingLabel),
     said: saidIn(messages),
   });
