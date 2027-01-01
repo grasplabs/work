@@ -229,12 +229,12 @@ describe("making a Soul", () => {
     await says("mail");
     await goes(60);
     const waiting = page();
-    fits.resolve({ question: which, suggestions: ["My own"] });
+    fits.resolve({ question: which });
     await goes(60);
     const asked = page();
     await says("My own");
     await goes(5 * 60);
-    late.resolve({ question: "Who decides on a refund?", suggestions: [] });
+    late.resolve({ question: "Who decides on a refund?" });
     await goes(90);
 
     expect(waiting).not.toContain("How do you do that today?");

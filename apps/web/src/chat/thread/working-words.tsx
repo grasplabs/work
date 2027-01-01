@@ -55,7 +55,7 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
-  // The one that comes, over the one that goes, in one cell: no wider than
+  // The one that comes, in the place of the one that goes, in one cell: no wider than
   // the room there is, where Shimmer cuts them with an ellipsis.
   turning: {
     display: "inline-grid",
@@ -73,7 +73,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     opacity: 0,
     animationName: { default: goes, [media.reducedMotion]: "none" },
-    animationDuration: duration.mark,
+    animationDuration: duration.swap,
     animationTimingFunction: "ease-in",
   },
   coming: {
@@ -82,8 +82,13 @@ const styles = stylex.create({
     minWidth: 0,
     maxWidth: "100%",
     whiteSpace: "nowrap",
+  },
+  // Only once the other is gone: two lines of words over each other read as neither.
+  after: {
     animationName: { default: comes, [media.reducedMotion]: "none" },
-    animationDuration: duration.mark,
+    animationDuration: duration.press,
+    animationDelay: duration.swap,
+    animationFillMode: "backwards",
     animationTimingFunction: "ease-out",
   },
   oneLine: {
@@ -159,7 +164,13 @@ export const TurningWords = ({ words: word }: { words: string }) => {
           <Shimmer active={false}>{shown.before}</Shimmer>
         </span>
       )}
-      <span key={shown.turn} {...stylex.props(styles.coming)}>
+      <span
+        key={shown.turn}
+        {...stylex.props(
+          styles.coming,
+          shown.before !== undefined && styles.after
+        )}
+      >
         <Shimmer active={!reduced}>{shown.word}</Shimmer>
       </span>
     </span>

@@ -100,6 +100,8 @@ interface TurnShown {
   running: boolean;
   /** How far the call that reads many files is, as core says. */
   reading?: ChatReading;
+  /** The steps waiting for the person's OK, as the page passes them. */
+  held?: ReadonlyMap<string, HeldStatus>;
 }
 
 /** Goes on in the thread shown: `next` in place of what it shows of its turn. */
@@ -208,7 +210,7 @@ const thread = async (
         sources={sources}
         pending={pending}
         sourceNames={sourceNames ?? new Map()}
-        held={held ?? new Map()}
+        held={turn.held ?? held ?? new Map()}
         forYou={forYou}
         thinkingControl={thinkingControl}
       >
@@ -333,6 +335,26 @@ const soulLine = () => {
   );
 };
 
+/** Lets `ms` go by as they do in a page: what comes of one timer is there before the next. */
+const pass = (ms: number) => {
+  for (let gone = 0; gone <= ms; gone += 50) {
+    act(() => {
+      vi.advanceTimersByTime(gone === 0 ? 0 : 50);
+    });
+  }
+};
+
+/** What that line says `ms` on: the words that stand, not those on their way out. */
+const lineSays = (ms: number) => {
+  pass(ms);
+  const line =
+    document.querySelector('[data-slot="soul-line"]')?.textContent ?? "";
+  if (line.endsWith("Searching the brain for Notion")) {
+    return "searches";
+  }
+  return line.endsWith("Thinking") ? "thinks" : line;
+};
+
 const lineFor = async (
   messages: readonly ChatMessage[],
   modelWait: ModelWait
@@ -346,11 +368,9 @@ const lineFor = async (
   return line;
 };
 
-/** The bubble a Soul's head stands beside. */
-const besideHead = () =>
-  document
-    .querySelector('article [data-slot="speaker"]')
-    ?.parentElement?.querySelector('[data-slot="bubble"]');
+/** The first thing a Soul says in its answer. */
+const firstSaid = () =>
+  document.querySelector('article[aria-label="Ada"] [data-slot="bubble"]');
 
 /**
  * What the stopped answer holds: its words, and each Stopped a screen reader
@@ -1132,7 +1152,15 @@ describe(ChatThread, () => {
   });
 
   it("says what a Soul works on in one line of its own, once it takes a moment, read out in its answer, and gone with the turn", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
     try {
       const searching = {
         text: "",
@@ -1165,14 +1193,11 @@ describe(ChatThread, () => {
         { name: "Ada", hue: "leaf", shape: "oval" }
       );
       const wait = (ms: number) => {
-        act(() => {
-          vi.advanceTimersByTime(ms);
-        });
+        pass(ms);
         return soulLine();
       };
-      const atOnce = soulLine();
-      const soon = wait(500);
-      const later = wait(700);
+      // The chat was opened while it is at it: there from the start.
+      const opened = wait(0);
       const answers = document.querySelector('article[aria-label="Ada"]');
       const readOut = answers?.textContent.includes(
         "Searching the brain for Notion"
@@ -1182,34 +1207,31 @@ describe(ChatThread, () => {
         partial: null,
         running: false,
       });
-      const fades = wait(150);
-      const after = wait(300);
-      // A turn that is over while only its head was there never says a word.
+      // It stands under its words too until the last is out: they come over it.
+      const answered = soulLine();
+      const over = wait(2000);
+      // A turn that is over before its line comes never shows one.
       showNext({ messages: [aboutNotion], partial: searching, running: true });
-      wait(500);
+      wait(300);
       showNext({
         messages: [aboutNotion, answerBy(2, "It is there.")],
         partial: null,
         running: false,
       });
-      const brief = [wait(150), wait(300)];
+      const brief = wait(400);
 
       expect({
-        atOnce,
-        soon,
-        later,
+        opened,
         readOut,
-        fades,
-        after,
+        answered,
+        over,
         brief,
       }).toStrictEqual({
-        atOnce: null,
-        soon: { head: true, says: false },
-        later: { head: true, says: true },
+        opened: { head: true, says: true },
         readOut: true,
-        fades: { head: true, says: true },
-        after: null,
-        brief: [{ head: true, says: false }, null],
+        answered: { head: true, says: true },
+        over: null,
+        brief: null,
       });
       // The model's own title for its thought is for the eye alone.
       showNext({
@@ -1222,8 +1244,7 @@ describe(ChatThread, () => {
         },
         running: true,
       });
-      wait(500);
-      wait(700);
+      wait(1000);
 
       expect(
         document.querySelector('[data-slot="soul-line"]')?.textContent
@@ -1231,6 +1252,73 @@ describe(ChatThread, () => {
       expect(
         document.querySelector('article[aria-label="Ada"]')?.textContent
       ).toMatch(/^Thinking/u);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("works from the moment a question is sent to its Soul, and never flashes a step that is over at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const soul: ThreadSoul = { name: "Ada", hue: "leaf", shape: "oval" };
+      const searching = {
+        text: "",
+        code: [],
+        tools: [
+          {
+            callId: "search",
+            tool: "searchBrain" as const,
+            codeBefore: 0,
+            input: { question: "Notion" },
+          },
+        ],
+        reasoning: "",
+      };
+      const thinks = { ...searching, tools: [], reasoning: "Hm." };
+      await thread(
+        [asked, answerBy(2, "Four.")],
+        null,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          text: "And Notion?",
+          mentions: [],
+          files: [],
+          at: "2026-10-27T09:00:05.000Z",
+          queues: false,
+          key: "key-1",
+          chatId: "chat",
+          userId: "ada",
+          told: { model: "openai/gpt-5" },
+          asked: "",
+          owner: "box",
+          state: "sending",
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        soul
+      );
+      const sent = lineSays(400);
+      showNext({ messages: [aboutNotion], partial: searching, running: true });
+      const searches = lineSays(300);
+      showNext({ messages: [aboutNotion], partial: thinks, running: true });
+      const over = lineSays(1200);
+      showNext({ messages: [aboutNotion], partial: searching, running: true });
+      const longer = lineSays(800);
+
+      expect({ sent, searches, over, longer }).toStrictEqual({
+        sent: "thinks",
+        searches: "thinks",
+        over: "thinks",
+        longer: "searches",
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -1594,6 +1682,8 @@ describe(ChatThread, () => {
     });
 
     expect(firstStep()).toMatchObject({ line: "Thought for 1s", open: true });
+    await openSteps();
+    expect(firstStep()).toMatchObject({ line: "Thought for 1s", open: false });
   });
 
   it("keeps the timeline at exactly five seconds and unfolds what Grasp thought", async () => {
@@ -2566,7 +2656,7 @@ describe(ChatThread, () => {
     });
   });
 
-  it("leaves a Soul's hello and head where they stood as more comes, and says once that it was stopped", async () => {
+  it("leaves a Soul's hello where it stood, with no head beside it, as more comes, and says once that it was stopped", async () => {
     const partial: ChatPartial = {
       text: "Hi, I'm Ada 👋",
       code: [],
@@ -2577,15 +2667,18 @@ describe(ChatThread, () => {
     // The Soul is the last of what `thread` takes.
     hello[14] = { name: "Ada", hue: "coral", shape: "pill" };
     await thread(...hello);
-    const before = besideHead();
+    const before = firstSaid();
     showNext({
       messages: [asked],
       partial: { ...partial, text: `${partial.text}\n\nI write your quotes.` },
       running: true,
     });
+    await vi.waitFor(() => {
+      expect(firstSaid()?.textContent).toBe("Hi, I'm Ada 👋");
+    });
     const split = {
-      same: besideHead() === before,
-      says: besideHead()?.textContent,
+      same: firstSaid() === before,
+      says: firstSaid()?.textContent,
     };
     showNext({
       messages: [
@@ -2606,12 +2699,13 @@ describe(ChatThread, () => {
 
     expect({
       split,
-      heads: document.querySelectorAll('article [data-slot="speaker"]').length,
+      heads: document.querySelectorAll('article [data-slot="soul-head"]')
+        .length,
       stopped: document.querySelectorAll('[data-slot="message-stopped"]')
         .length,
     }).toStrictEqual({
       split: { same: true, says: "Hi, I'm Ada 👋" },
-      heads: 1,
+      heads: 0,
       stopped: 1,
     });
   });
@@ -2773,11 +2867,254 @@ describe(ChatThread, () => {
       '[aria-label="What Grasp did"]'
     ).length;
 
-    expect({ doneSteps, waitingLine, failedSteps }).toStrictEqual({
-      doneSteps: 0,
-      waitingLine: "Waiting for you",
-      failedSteps: 1,
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
     });
+    try {
+      const readFailed: ChatMessage[] = [
+        question,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [
+            {
+              callId: "read",
+              tool: "readFile",
+              codeBefore: 0,
+              input: { app: "app_1", path: "notes.md" },
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "read",
+          text: "The file could not be read.",
+          failed: true,
+          at,
+        },
+      ];
+      // It goes on after that: its own line says so, and the summary waits
+      // until the last word is out, even once the turn itself is over.
+      showNext({
+        messages: readFailed,
+        partial: { text: "I could not", code: [], tools: [], reasoning: "" },
+        running: true,
+      });
+      const whileItWrites = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+      showNext({
+        messages: [
+          ...readFailed,
+          {
+            id: 4,
+            role: "assistant",
+            text: "I could not read that file right now.",
+            code: [],
+            tools: [],
+            end: "done",
+            at,
+          },
+        ],
+        partial: null,
+        running: false,
+      });
+      const whileWordsCome = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+      pass(2000);
+      const afterLastWord = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+
+      expect({
+        doneSteps,
+        waitingLine,
+        failedSteps,
+        whileItWrites,
+        whileWordsCome,
+        afterLastWord,
+      }).toStrictEqual({
+        doneSteps: 0,
+        waitingLine: "Waiting for you",
+        failedSteps: 1,
+        whileItWrites: 0,
+        whileWordsCome: 0,
+        afterLastWord: 1,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("defers a closed work summary after approval in a Soul's chat until the last word, keeping open details visible", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const soul: ThreadSoul = {
+      name: "Ada",
+      hue: "coral",
+      shape: "pill",
+    };
+    const question: ChatMessage = {
+      id: 1,
+      role: "user",
+      text: "Send that mail",
+      at: "2026-10-27T09:00:00.000Z",
+    };
+    const heldStep: ChatMessage = {
+      id: 2,
+      role: "assistant",
+      text: "",
+      code: [
+        {
+          callId: "send",
+          code: "await tools.mailSend();",
+          description: "",
+        },
+      ],
+      tools: [],
+      end: "done",
+      at,
+    };
+    const heldResult: ChatMessage = {
+      id: 3,
+      role: "result",
+      callId: "send",
+      text: '{"returned":true}',
+      failed: false,
+      at,
+    };
+    const finished: ChatMessage = {
+      id: 4,
+      role: "assistant",
+      text: "Done, I sent the email for you.",
+      code: [],
+      tools: [],
+      end: "done",
+      at,
+    };
+
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    try {
+      // Open and close the waiting steps, then approve: the closed summary
+      // waits until the last word is out.
+      await thread(
+        [question, heldStep],
+        null,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new Map([["send", "waiting"]]),
+        undefined,
+        undefined,
+        soul
+      );
+      await openSteps();
+      await openSteps();
+      showNext({
+        messages: [question, heldStep, heldResult],
+        partial: { text: "Done", code: [], tools: [], reasoning: "" },
+        running: true,
+        held: new Map(),
+      });
+      const closedWhileWriting = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+      showNext({
+        messages: [question, heldStep, heldResult, finished],
+        partial: null,
+        running: false,
+        held: new Map(),
+      });
+      const closedWhileWordsCome = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+      pass(2000);
+      const closedAfterLastWord = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+
+      // Left open through approval: the details stay visible while it answers.
+      act(() => {
+        root?.unmount();
+      });
+      document.body.replaceChildren();
+      await thread(
+        [question, heldStep],
+        null,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new Map([["send", "waiting"]]),
+        undefined,
+        undefined,
+        soul
+      );
+      await openSteps();
+      showNext({
+        messages: [question, heldStep, heldResult],
+        partial: { text: "Done", code: [], tools: [], reasoning: "" },
+        running: true,
+        held: new Map(),
+      });
+      const openWhileWriting = {
+        open: firstStep().open,
+        steps: stepLines(),
+      };
+      showNext({
+        messages: [question, heldStep, heldResult, finished],
+        partial: null,
+        running: false,
+        held: new Map(),
+      });
+      const openWhileWordsCome = firstStep().open;
+
+      expect({
+        closedWhileWriting,
+        closedWhileWordsCome,
+        closedAfterLastWord,
+        openWhileWriting,
+        openWhileWordsCome,
+      }).toStrictEqual({
+        closedWhileWriting: 0,
+        closedWhileWordsCome: 0,
+        closedAfterLastWord: 1,
+        openWhileWriting: { open: true, steps: ["Ran a code step"] },
+        openWhileWordsCome: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens a step that didn't work to one plain sentence of why, and only where there is one", async () => {

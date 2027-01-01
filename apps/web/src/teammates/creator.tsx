@@ -33,7 +33,6 @@ import type { Said } from "../chat/made-talk.tsx";
 import { OverLog } from "../chat/over-log.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
-import { speakerRoom } from "../chat/thread/speaker.tsx";
 import type { CoreConnection } from "../core/core-connection.ts";
 import { changeFailureText } from "../core/core-dropped-error.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
@@ -135,7 +134,6 @@ const styles = stylex.create({
     overflowX: { default: null, [low]: "auto" },
     scrollbarWidth: "none",
   },
-  offer: { flexShrink: 0 },
   add: { alignItems: "center", gap: space["3"] },
   // They come later than the question over them: what was said glides up for them, and never jumps.
   glides: (delay: string) => ({
@@ -636,21 +634,17 @@ const askedAt = (
 ): string => fitting?.[nth]?.question ?? ask(answers.slice(0, nth)).line;
 
 /**
- * The next question, and what somebody might answer to it, made from what
- * they said themselves. Stephen waits a moment for it, and asks one question
+ * The next question, made from what they said themselves. Stephen waits a moment for it, and asks one question
  * only: without it, the one he asks everybody, `everybodys`.
  */
 const useFitting = (
-  { told, phase, reduced, fits, thought }: ReturnType<typeof useMaking>,
+  { told, phase, fits, thought }: ReturnType<typeof useMaking>,
   everybodys: string
 ) => {
   const { i18n } = useLingui();
   const core = useCore();
   const known = told.answers.length;
-  const { question: line = everybodys, offers = [] } =
-    told.fitting?.[known] ?? {};
-  // What can be pressed comes once the question over it is asked.
-  const spoken = reduced ? 0 : spokenIn(line);
+  const line = told.fitting?.[known]?.question ?? everybodys;
   const ask = useEffectEvent(async (signal: AbortSignal) => {
     const [name = "", what = "", way] = told.answers;
     return await loadFromCore(
@@ -667,8 +661,8 @@ const useFitting = (
   });
   /** He hasn't asked anything yet. */
   const early = useEffectEvent(() => phase === "hears");
-  const put = useEffectEvent(({ question, suggestions }: Suggested) => {
-    fits({ question, offers: suggestions });
+  const put = useEffectEvent((next: Suggested) => {
+    fits(next);
   });
   useEffect(() => {
     if (known < KNOWN || known >= ALL || !early()) {
@@ -691,7 +685,7 @@ const useFitting = (
       gone.abort();
     };
   }, [known, thought]);
-  return { line, offers, spoken };
+  return line;
 };
 
 /** Something said; `waits`, so long after the one before it, in ms. */
@@ -877,22 +871,12 @@ const useCursor = (page: RefObject<HTMLDivElement | null>, phase: string) => {
 const Offers = ({
   making: { told, made, phase, make },
   whose,
-  offers,
-  spoken,
   said,
-  text,
-  onPick,
   onAnew,
 }: {
   making: ReturnType<typeof useMaking>;
-  /** What stands in the box: an offer that is in it can't be pressed again. */
-  text: string;
-  onPick: (words: string) => void;
   /** Everything that was said is to go. */
   onAnew: () => void;
-  offers: readonly string[];
-  /** So long the question over them takes, in ms. */
-  spoken: number;
   /** So long until everything over them is said, in ms. */
   said: number;
   /** Whom it is made for, where that is somebody else. */
@@ -911,7 +895,7 @@ const Offers = ({
   }
   if (phase === "offers") {
     return (
-      <div {...stylex.props(speakerRoom, styles.glides(`${said}ms`))}>
+      <div {...stylex.props(styles.glides(`${said}ms`))}>
         <div
           {...stylex.props(
             styles.offers,
@@ -958,32 +942,7 @@ const Offers = ({
       </div>
     );
   }
-  return phase !== "asks" || offers.length === 0 ? null : (
-    <div {...stylex.props(styles.glides(`${spoken}ms`))}>
-      <div {...stylex.props(styles.offers, styles.opening, ringInsetMarker)}>
-        {offers.map((words, nth) => (
-          <span
-            key={words}
-            {...stylex.props(
-              styles.offer,
-              styles.word(`${spoken + 120 * nth}ms`)
-            )}
-          >
-            <Button
-              disabled={text.includes(words)}
-              onClick={() => {
-                onPick(words);
-              }}
-              size="sm"
-              variant="secondary"
-            >
-              {words}
-            </Button>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
+  return null;
 };
 
 /** Hello, and from there on the chat is its own. */
@@ -1079,7 +1038,6 @@ const Rows = ({
               fresh={!stands}
               // Its hello is new, whatever stood in its place.
               key={`${phase === "lives" ? "hello" : by} ${nth}`}
-              lasts={plain ? 0 : spokenIn(words)}
               name={speakerOf(shown, nth, name)}
               soul={lookOf(told)}
               waits={stands ? 0 : waits}
@@ -1148,7 +1106,7 @@ const Talk = ({
   // oxlint-disable-next-line react/hook-use-state -- what they came back to stays what it was
   const [before] = useState(() => (making.resumed ? shown.length : 0));
   const comes = shown.length > before;
-  const { line, offers, spoken } = useFitting(making, question.line);
+  const line = useFitting(making, question.line);
   const last = shown.at(-1);
   const talk = useRef<HTMLDivElement>(null);
   useLeaving(making, you, text);
@@ -1158,21 +1116,6 @@ const Talk = ({
     setFull(false);
     // Once they have added it, it is for the Soul, in the chat it gets.
     setUnsaid(told.asked === undefined && words !== "" ? words : undefined);
-  };
-  /** An offer goes into the box, under what they wrote themselves: they can change it, add to it, and send it. */
-  const pick = (words: string) => {
-    flushSync(() => {
-      write(
-        upTo(text.trim() === "" ? words : `${text.trimEnd()}\n${words}`, WORDS)
-      );
-    });
-    const box = boxOf(page.current);
-    if (box) {
-      box.focus({ preventScroll: true });
-      const caret = document.getSelection();
-      caret?.selectAllChildren(box);
-      caret?.collapseToEnd();
-    }
   };
   /** An answer, from the box: nothing of it is left there. */
   const tell = (answer: string) => {
@@ -1254,20 +1197,16 @@ const Talk = ({
               <Rows before={lives ? 0 : before} making={making} shown={shown}>
                 <Offers
                   making={making}
-                  offers={offers}
                   said={
                     making.reduced || last === undefined || !comes
                       ? 0
                       : endOf(last)
                   }
-                  spoken={comes ? spoken : 0}
                   whose={owner.userId === you ? undefined : owner.name}
                   onAnew={() => {
                     making.forget();
                     onAnew();
                   }}
-                  onPick={pick}
-                  text={text}
                 />
                 {phase === "fails" ? <Failed why={making.failure} /> : null}
               </Rows>

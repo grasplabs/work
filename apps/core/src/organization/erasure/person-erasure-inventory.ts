@@ -93,6 +93,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // What people had a Soul keep about one person goes with either of them.
   "teammate.facts": { erased: "teammates" },
   "teammate.erasure_cleanup": { kept: "keyed replay exclusions and progress" },
+  "teammate.addressed_threads": { erased: "teammates" },
   "teammate.audit_outbox": { kept: "identifier-only events awaiting delivery" },
   "core.users": { erased: "identity" },
   "core.sessions": { erased: "identity" },
@@ -1077,6 +1078,7 @@ export const reviewedPersonColumns: Readonly<
   "teammate.drafts": ["copied_by", "decided_by"],
   "teammate.playbook_versions": ["updated_by"],
   "teammate.facts": ["person_id"],
+  "teammate.addressed_threads": ["person_id"],
   "core.users": ["email", "email_verified"],
   "core.binding_approvals": [
     "approved_by",

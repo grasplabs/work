@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {
   Message,
+  MessageAfter,
   MessageContent,
   MessageResponse,
 } from "@grasp-os/ui/components/message";
@@ -84,6 +85,29 @@ const answer = (words: number) => (
   <Message status={words === WORDS ? "done" : "streaming"}>
     <MessageContent>
       <MessageResponse>{textOf(words)}</MessageResponse>
+    </MessageContent>
+  </Message>
+);
+
+/** An answer that is waited for, or all of it at once, a card with it or not. */
+const awaited = (words?: string, card = false) => (
+  <Message status={words === undefined ? "thinking" : "done"}>
+    <MessageContent>
+      {words === undefined ? null : (
+        <>
+          <MessageResponse>{words}</MessageResponse>
+          {card && <MessageAfter>a card</MessageAfter>}
+        </>
+      )}
+    </MessageContent>
+  </Message>
+);
+
+/** An answer still being written, with what it says so far. */
+const underWay = (words: string, isAwaited: boolean) => (
+  <Message awaited={isAwaited} status="streaming">
+    <MessageContent>
+      {words === "" ? null : <MessageResponse>{words}</MessageResponse>}
     </MessageContent>
   </Message>
 );
@@ -258,6 +282,129 @@ describe(MessageResponse, () => {
       expect(brought[all.indexOf(before)]).toBe(1);
     }
   );
+
+  it("lets an answer that was waited for out from its first word, also where it comes whole and done, and one from before at once", async () => {
+    const clock = pageClock();
+    const { host, root, gone } = page();
+    const message = (status: "done" | "thinking") => (
+      <Message status={status}>
+        <MessageContent>
+          {status === "thinking" ? null : (
+            <MessageResponse>{textOf(WORDS)}</MessageResponse>
+          )}
+        </MessageContent>
+      </Message>
+    );
+    act(() => {
+      root.render(message("thinking"));
+    });
+    act(() => {
+      root.render(message("done"));
+    });
+    const first = host.textContent.match(/word\d+/gu)?.length ?? 0;
+    const start = clock.now();
+    while (clock.now() - start < 6000) {
+      // oxlint-disable-next-line no-await-in-loop -- one frame after another
+      await clock.frame(FRAME);
+    }
+    const end = host.textContent.trim();
+    gone();
+
+    expect(first).toBe(0);
+    expect(end).toBe(textOf(WORDS).trim());
+
+    const before = page();
+    act(() => {
+      before.root.render(message("done"));
+    });
+    const atOnce = before.host.textContent.trim();
+    before.gone();
+
+    expect(atOnce).toBe(textOf(WORDS).trim());
+  });
+
+  it("keeps what comes with an awaited answer back until its last word, and shows it at once under one from before", async () => {
+    const clock = pageClock();
+    const { host, root, gone } = page();
+    const card = () => host.querySelector("[data-slot=message-after]") !== null;
+    act(() => {
+      root.render(awaited());
+    });
+    act(() => {
+      root.render(awaited(textOf(AT_ONCE), true));
+    });
+    const early: boolean[] = [];
+    while (!host.textContent.includes(`word${AT_ONCE}`)) {
+      early.push(card());
+      // oxlint-disable-next-line no-await-in-loop -- one frame after another
+      await clock.frame(FRAME);
+    }
+    // Its last word drawn, and a moment more.
+    for (let frames = 0; frames < 100; frames += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one frame after another
+      await clock.frame(FRAME);
+    }
+    const came = card();
+    gone();
+
+    expect({ early: early.includes(true), came }).toStrictEqual({
+      early: false,
+      came: true,
+    });
+
+    const before = page();
+    act(() => {
+      before.root.render(awaited(textOf(AT_ONCE), true));
+    });
+    const stood = before.host.textContent;
+    before.gone();
+
+    expect(stood).toContain("a card");
+  });
+
+  it("lets an awaited answer out from its first word, however long it stood empty", async () => {
+    const clock = pageClock();
+    const { host, root, gone } = page();
+    act(() => {
+      root.render(awaited());
+    });
+    act(() => {
+      root.render(awaited(""));
+    });
+    for (let frames = 0; frames < 100; frames += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one frame after another
+      await clock.frame(FRAME);
+    }
+    act(() => {
+      root.render(awaited(textOf(WORDS)));
+    });
+    const first = host.textContent.match(/word\d+/gu)?.length ?? 0;
+    gone();
+
+    expect(first).toBe(0);
+  });
+
+  it("lets all words out where the answer was first seen at a step, before it had any, and shows one already under way at once", () => {
+    const { host, root, gone } = page();
+    pageClock();
+    act(() => {
+      root.render(underWay("", true));
+    });
+    act(() => {
+      root.render(underWay(textOf(WORDS), false));
+    });
+    const first = host.textContent.length;
+    gone();
+    const under = page();
+    act(() => {
+      under.root.render(underWay(textOf(WORDS), false));
+    });
+    const whole = under.host.textContent.trim();
+    under.gone();
+
+    expect(first).toBeLessThan(textOf(AT_ONCE).length);
+    expect(whole).toBe(textOf(WORDS).trim());
+  });
 
   it("asks for no more frames once it is gone while words come", async () => {
     const clock = pageClock();

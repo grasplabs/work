@@ -464,22 +464,16 @@ describe("the first playbook of a Soul made from a few answers", () => {
 });
 
 const question = "Wat staat er altijd in een goede offerte?";
-const asks = (next: string, ...suggestions: string[]) =>
-  says(JSON.stringify({ question: next, suggestions }));
-const suggests = (...suggestions: string[]) => asks(question, ...suggestions);
+const asks = (next: string) => says(JSON.stringify({ question: next }));
 
-describe("what is asked and suggested while a Soul is being made", () => {
+describe("what is asked while a Soul is being made", () => {
   const what =
     "Offertes maken voor kozijnen, met 10% korting voor vaste klanten";
 
   it("follows from what they typed, first for how it is done and then for when it asks", async () => {
     const { api } = await signedInApi(idp, "user");
-    const ways = ["Altijd de leverweek noemen", "Vraag eerst naar de maten"];
-    const moments = ["Als iemand meer dan 10% korting vraagt"];
-    const provider = await fakeProvider(
-      suggests(...ways),
-      suggests(...moments)
-    );
+    const last = "Wie beslist over meer dan 10% korting?";
+    const provider = await fakeProvider(asks(question), asks(last));
 
     const how = await api.teammates.suggest({
       name: "Pip",
@@ -493,8 +487,8 @@ describe("what is asked and suggested while a Soul is being made", () => {
     });
 
     expect({ how, when }).toStrictEqual({
-      how: { question, suggestions: ways },
-      when: { question, suggestions: moments },
+      how: { question },
+      when: { question: last },
     });
     const [one, two] = provider.requests.map((request) => sentText([request]));
     expect(one).toContain("Offertes maken voor kozijnen");
@@ -504,39 +498,9 @@ describe("what is asked and suggested while a Soul is being made", () => {
     expect(two).toContain("Altijd de leverweek noemen");
   });
 
-  it("is at most three, short, each once, and names no figure they didn't", async () => {
-    const { api } = await signedInApi(idp, "user");
-    await fakeProvider(
-      suggests(
-        "Altijd binnen 24 uur antwoorden",
-        "Vraag altijd eerst naar alle maten van elk kozijn dat ze willen",
-        "Noem de leverweek",
-        "Noem de leverweek",
-        " ",
-        "Vraag naar de maten",
-        "Noem de 10% korting",
-        "Zeg wie er komt inmeten"
-      )
-    );
-
-    await expect(
-      api.teammates.suggest({ name: "Pip", what })
-    ).resolves.toStrictEqual({
-      question,
-      suggestions: [
-        "Noem de leverweek",
-        "Vraag naar de maten",
-        "Noem de 10% korting",
-      ],
-    });
-  });
-
   it("is nothing where the question is empty, or names a figure they didn't", async () => {
     const { api } = await signedInApi(idp, "user");
-    await fakeProvider(
-      asks(" ", "Noem de leverweek"),
-      asks("Antwoord je binnen 24 uur?", "Noem de leverweek")
-    );
+    await fakeProvider(asks(" "), asks("Antwoord je binnen 24 uur?"));
 
     const empty = await api.teammates.suggest({ name: "Pip", what });
     const figure = await api.teammates.suggest({ name: "Pip", what });
@@ -547,7 +511,7 @@ describe("what is asked and suggested while a Soul is being made", () => {
   it("asks the small model, and only for somebody who may make one", async () => {
     const admin = await signedInApi(idp, "admin");
     const { api } = await signedInApi(idp, "user");
-    const provider = await fakeProvider(suggests("Noem de leverweek"));
+    const provider = await fakeProvider(asks(question));
     await admin.api.orgSettings.updateMemberTeammates({ on: false });
     const refused = await outcome(api.teammates.suggest({ name: "Pip", what }));
     await admin.api.orgSettings.updateMemberTeammates({ on: true });
@@ -559,7 +523,7 @@ describe("what is asked and suggested while a Soul is being made", () => {
     );
     expect({ refused, suggested }).toStrictEqual({
       refused: "teammate.forbidden",
-      suggested: { question, suggestions: ["Noem de leverweek"] },
+      suggested: { question },
     });
     // Not the one the organization chose for everything else.
     expect(models).toHaveLength(1);
@@ -570,11 +534,11 @@ describe("what is asked and suggested while a Soul is being made", () => {
     const { api } = await signedInApi(idp, "user");
     await fakeProvider({ status: 400, errorType: "invalid_request_error" });
     const refused = await api.teammates.suggest({ name: "Pip", what });
-    const late = Promise.withResolvers<ReturnType<typeof suggests>>();
+    const late = Promise.withResolvers<ReturnType<typeof asks>>();
     await answeringProvider(async () => await late.promise);
 
     const waited = await api.teammates.suggest({ name: "Pip", what });
-    late.resolve(suggests("Noem de leverweek"));
+    late.resolve(asks(question));
 
     expect({ refused, waited }).toStrictEqual({ refused: null, waited: null });
   });
