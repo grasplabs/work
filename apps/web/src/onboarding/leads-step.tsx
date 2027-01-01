@@ -54,7 +54,7 @@ import { useAnswer, useLeaving } from "./step-voice.tsx";
 // the organization as it stands (core checks it is the admin, and every
 // address).
 
-/** More people than this, and there is a search and a box for everyone at once. */
+/** From this many people on is a search, and a box for everyone at once. */
 const manyPeople = 30;
 
 const styles = stylex.create({
@@ -105,7 +105,7 @@ const styles = stylex.create({
 const titleOf = (team: RosterTeam, noTeam: string): string =>
   team.id === noTeamId ? noTeam : team.name;
 
-/** Every team, or, searched, whoever was found; and the way to everyone at once in a larger company. */
+/** Every team, or, searched or all in one team, the people themselves; and the way to everyone at once in a larger company. */
 const Teams = ({
   picks,
   onPicks,
@@ -136,15 +136,24 @@ const Teams = ({
   const searching = query.trim() !== "";
   const shown = found(picks, query);
   const foundCount = shown.length;
+  // One team alone has nothing to open: its people stand here, its leads as the list opened first,
+  // so marking another moves no row.
+  const alone = new Set(picks.people.map(({ team }) => team)).size === 1;
+  const byPerson = searching || alone;
+  // oxlint-disable-next-line react/hook-use-state -- as it was when the list opened, never set
+  const [first] = useState(() => leadIdsOf(picks));
   // An address searched for that isn't on the list: offered to be added, right where it was looked for.
   const missing = unlisted(picks, query);
   const missingCount = missing.length;
-  const rows = teamRowsOf(picks, shown, noTeamId, leadIdsOf(picks)).map(
-    ({ team, people }) => ({
-      team: { ...team, name: titleOf(team, noTeam) },
-      people,
-    })
-  );
+  const rows = teamRowsOf(
+    picks,
+    shown,
+    noTeamId,
+    alone ? first : leadIdsOf(picks)
+  ).map(({ team, people }) => ({
+    team: { ...team, name: titleOf(team, noTeam) },
+    people,
+  }));
   const placeOf = (id: string) =>
     Math.max(
       0,
@@ -154,7 +163,7 @@ const Teams = ({
   const taking = shown.filter((person) => takesPart(picks, person)).length;
   return (
     <div {...stylex.props(pane.sheet, styles.sheet)}>
-      {picks.people.length > manyPeople ? (
+      {picks.people.length >= manyPeople ? (
         <div {...stylex.props(styles.tools)}>
           <InputGroup>
             <InputGroupAddon>
@@ -195,7 +204,10 @@ const Teams = ({
       <ul
         aria-label={t`People`}
         ref={list}
-        {...stylex.props(styles.list, rows.length < 3 && styles.few)}
+        {...stylex.props(
+          styles.list,
+          (byPerson ? foundCount : rows.length) < 3 && styles.few
+        )}
       >
         {missing.length === 0 ? null : (
           <li {...stylex.props(styles.missing)}>
@@ -222,13 +234,15 @@ const Teams = ({
             </Button>
           </li>
         )}
-        {searching ? (
+        {byPerson ? (
           <PersonRows
             onPicks={onPicks}
             people={rows.flatMap(({ people }) => people)}
             picks={picks}
             placeOf={placeOf}
-            teamNameOf={(person) => nameOf.get(person.team) ?? null}
+            teamNameOf={(person) =>
+              alone ? null : (nameOf.get(person.team) ?? null)
+            }
           />
         ) : (
           rows.map(({ team, people }) => (
@@ -330,9 +344,9 @@ const useCountWords = (picks: Picks, team: string | null): string => {
           one: "# person takes part",
           other: "# people take part",
         })
-      : plural(all, {
-          one: `${inTeam} of # person takes part`,
-          other: `${inTeam} of # people take part`,
+      : plural(inTeam, {
+          one: `# of ${all} takes part`,
+          other: `# of ${all} take part`,
         });
   }
   const people = plural(taking, { one: "# person", other: "# people" });
@@ -407,14 +421,17 @@ const useLeadWords = (picks: Picks): ((next: Picks) => void) => {
   };
 };
 
-/** The team looked into (`team`), the one whose people show (with one team alone, that one's at once), and the one closed last. */
+/** The team looked into (`team`), the one whose people show (with one team alone, that one's at once, unless there are so many that they are searched), and the one closed last. */
 const useOpenTeam = (picks: Picks) => {
   const [opened, setOpened] = useState<string | null>(null);
   const [cameFrom, setCameFrom] = useState<string | null>(null);
   const withPeople = picks.teams.filter(({ id }) =>
     picks.people.some((person) => person.team === id)
   );
-  const only = withPeople.length === 1 ? (withPeople[0]?.id ?? null) : null;
+  const only =
+    withPeople.length === 1 && picks.people.length < manyPeople
+      ? (withPeople[0]?.id ?? null)
+      : null;
   const team = withPeople.find(({ id }) => id === opened);
   return {
     team,

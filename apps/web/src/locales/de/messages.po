@@ -153,10 +153,6 @@ msgid "{ai, select, tool {An AI tool, as the team said it} builtIn {AI built in,
 msgstr "{ai, select, tool {Ein KI-Tool, laut Team} builtIn {Mit integrierter KI, laut Team} other {Keine KI, laut Team}}"
 
 #: src/onboarding/leads-step.tsx
-msgid "{all, plural, one {{inTeam} of # person takes part} other {{inTeam} of # people take part}}"
-msgstr "{all, plural, one {{inTeam} von # Person nimmt teil} other {{inTeam} von # Personen nehmen teil}}"
-
-#: src/onboarding/leads-step.tsx
 msgid "{all, plural, one {# person takes part} other {# people take part}}"
 msgstr "{all, plural, one {# Person nimmt teil} other {# Personen nehmen teil}}"
 
@@ -1060,6 +1056,10 @@ msgstr "{inputs, plural, =0 {Keine Eingaben} one {# Eingabe} other {# Eingaben}}
 #: src/apps/app-data.tsx
 msgid "{inserted, plural, one {# record added.} other {# records added.}}"
 msgstr "{inserted, plural, one {# Datensatz hinzugefügt.} other {# Datensätze hinzugefügt.}}"
+
+#: src/onboarding/leads-step.tsx
+msgid "{inTeam, plural, one {# of {all} takes part} other {# of {all} take part}}"
+msgstr "{inTeam, plural, one {# von {all} nimmt teil} other {# von {all} nehmen teil}}"
 
 #: src/brain/brain.ts
 msgid "{invited, plural, one {Stakeholders of {interviewed} of # invited team} other {Stakeholders of {interviewed} of # invited teams}}"

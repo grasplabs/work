@@ -1,9 +1,11 @@
+import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 
 import { languageOptions } from "../frame/language-options.ts";
 import { chooseLocale } from "../i18n.ts";
@@ -95,9 +97,15 @@ const styles = stylex.create({
       default: "none",
       [stylex.when.ancestor(":hover")]: {
         default: null,
-        [media.hover]: "translateY(-5px) scale(1.07)",
+        [media.hover]: {
+          default: "translateY(-5px) scale(1.07)",
+          [media.reducedMotion]: "none",
+        },
       },
-      [stylex.when.ancestor(":active")]: "scale(0.94)",
+      [stylex.when.ancestor(":active")]: {
+        default: "scale(0.94)",
+        [media.reducedMotion]: "none",
+      },
     },
     transitionProperty: "transform",
     transitionDuration: { default: "300ms", [media.reducedMotion]: "0s" },
@@ -112,9 +120,29 @@ const pick = async (locale: Locale): Promise<void> => {
   languagePicked.note();
 };
 
+/**
+ * What Grasp keeps that the admin can have erased, offered on both of the
+ * welcome's screens: picking a language takes it away from nobody. Nothing
+ * where there was nothing to erase; once there was, it stays to say so.
+ */
+const useForget = ({ kickoff, teamsInBrain }: OnboardingView): ReactNode => {
+  const held = kickoff !== null || teamsInBrain !== null;
+  const [offered, setOffered] = useState(held);
+  if (held && !offered) {
+    setOffered(true);
+  }
+  return offered ? (
+    <div {...stylex.props(styles.forget)}>
+      <ForgetKickoff kickoff={kickoff} />
+      <ForgetTeams teamsInBrain={teamsInBrain} />
+    </div>
+  ) : null;
+};
+
 /** The language they want to go through the setup in: a press chooses it, and the hello comes in it. */
 const PickLanguage = ({ data }: StepProps) => {
   const { t, i18n } = useLingui();
+  const forget = useForget(data.view);
   return (
     <CardStep
       centred
@@ -144,18 +172,16 @@ const PickLanguage = ({ data }: StepProps) => {
           </li>
         ))}
       </ul>
-      <div {...stylex.props(styles.forget)}>
-        <ForgetKickoff kickoff={data.view.kickoff} />
-        <ForgetTeams teamsInBrain={data.view.teamsInBrain} />
-      </div>
+      {forget}
     </CardStep>
   );
 };
 
 /** One question, and a quiet way out: nothing is lost by it. */
-const Hello = ({ data: { admin }, onward }: StepProps) => {
+const Hello = ({ data: { admin, view }, onward }: StepProps) => {
   const { t } = useLingui();
   const leave = useLeave();
+  const forget = useForget(view);
   const [leaving, setLeaving] = useState(false);
   return (
     <CardStep
@@ -183,6 +209,7 @@ const Hello = ({ data: { admin }, onward }: StepProps) => {
           >
             {t`Not right now`}
           </Button>
+          {forget}
         </>
       }
       spoken={

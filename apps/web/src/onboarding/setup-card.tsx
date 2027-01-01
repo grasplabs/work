@@ -39,6 +39,8 @@ const comesBack = stylex.keyframes({
   from: { opacity: 0, transform: "translateY(-10px)" },
 });
 
+// The card's heights (`cqh`) are of the room under the header, and under an
+// error over it (setup-frame.tsx's `main`): it never reaches past that.
 const styles = stylex.create({
   card: {
     position: "absolute",
@@ -57,7 +59,11 @@ const styles = stylex.create({
   },
   low: {
     "--card-wide": "min(40rem, calc(100cqw - 24px))",
-    "--card-most": "calc(100% - 12px)",
+    "--card-most": {
+      default: "calc(95cqh - 4px)",
+      [fits.narrow]: "calc(100cqh - max(12px, env(safe-area-inset-bottom)))",
+      [low]: "calc(100cqh - 12px)",
+    },
     insetInlineStart: "calc((100cqw - var(--card-wide)) / 2)",
     insetBlockEnd: {
       default: "5cqh",
@@ -68,8 +74,9 @@ const styles = stylex.create({
   beside: {
     "--card-wide": { default: room.paneWide, [fits.narrow]: "100cqw" },
     "--card-most": {
-      default: "calc(100cqh - 102px)",
-      [fits.narrow]: { default: "67cqh", [low]: "calc(100cqh - 58px)" },
+      default: "calc(100cqh - 28px)",
+      // Two thirds of the whole window, the header over it counted: he stands in the rest.
+      [fits.narrow]: { default: "calc(67cqh + 39px)", [low]: "100cqh" },
     },
     insetInlineEnd: { default: "34px", [fits.narrow]: 0 },
     insetBlockStart: { default: 0, [fits.narrow]: "auto" },

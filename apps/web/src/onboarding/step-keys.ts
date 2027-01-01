@@ -4,16 +4,21 @@ import type { MouseEvent, RefObject } from "react";
 // How a step's way on is pressed (setup-card.tsx): by Enter from anywhere on
 // the step, and once however fast it is clicked.
 
+/** What opens over the step and takes the keys while it is there. */
+const overIt = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]";
+
 /** A key typed into a field, or pressed on a control, is that control's own. */
 const ownsEnter = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   (target.isContentEditable ||
-    target.closest("input, textarea, select, button, a, [role=textbox]") !==
-      null);
+    target.closest(
+      `input, textarea, select, button, a, [role=textbox], ${overIt}`
+    ) !== null);
 
 /**
  * Enter goes on: it presses the step's main button (the first it names),
- * unless a field or a control has the key, or a dialog is open over the step.
+ * unless a field or a control has the key or already did something with it
+ * (a menu is closed by the time it gets here), or a dialog or a menu is open.
  * Held down, it goes on once: its repeats would press the steps after too.
  */
 export const useEnterGoesOn = (): RefObject<HTMLDivElement | null> => {
@@ -22,6 +27,7 @@ export const useEnterGoesOn = (): RefObject<HTMLDivElement | null> => {
     const press = (event: KeyboardEvent) => {
       if (
         event.key !== "Enter" ||
+        event.defaultPrevented ||
         event.repeat ||
         event.isComposing ||
         event.metaKey ||
@@ -29,7 +35,7 @@ export const useEnterGoesOn = (): RefObject<HTMLDivElement | null> => {
         event.altKey ||
         event.shiftKey ||
         ownsEnter(event.target) ||
-        document.querySelector("[role=dialog], [role=alertdialog]") !== null
+        document.querySelector(overIt) !== null
       ) {
         return;
       }

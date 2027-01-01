@@ -123,7 +123,13 @@ const styles = stylex.create({
     transitionDuration: duration.open,
   },
   dotOn: { backgroundColor: face.pill },
-  main: { gridRow: "3", position: "relative", minHeight: 0 },
+  // The card on it takes its measure from the room left here, not from the window.
+  main: {
+    gridRow: "3",
+    position: "relative",
+    minHeight: 0,
+    containerType: "size",
+  },
 });
 
 /** Stephen's voice, on or off, remembered in this browser; while the browser still holds sound back, a press lets him be heard. */

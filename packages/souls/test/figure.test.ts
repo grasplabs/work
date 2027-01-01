@@ -85,6 +85,26 @@ describe("a figure", () => {
     ]);
   });
 
+  it("has a size of its own before its box is measured, also where whoever comes in needs room over it", () => {
+    const one = mount({ ground: "stage" });
+    one.enter(
+      createArrival(mint.soul, {
+        size: () => ({
+          wide: 1186,
+          high: 340,
+          over: 60,
+          home: 830,
+          words: 264,
+        }),
+        start: nothing,
+        air: nothing,
+        show: nothing,
+        end: nothing,
+      })
+    );
+    expect(one.more.every(Number.isFinite)).toBeTruthy();
+  });
+
   it("comes to rest between the moments it shows that it lives, and does so no more once it sleeps", async () => {
     const one = mount({});
     comeIntoView();
