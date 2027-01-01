@@ -93,6 +93,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // What people had a Soul keep about one person goes with either of them.
   "teammate.facts": { erased: "teammates" },
   "teammate.erasure_cleanup": { kept: "keyed replay exclusions and progress" },
+  "teammate.addressed_threads": { erased: "teammates" },
   "teammate.audit_outbox": { kept: "identifier-only events awaiting delivery" },
   "core.users": { erased: "identity" },
   "core.sessions": { erased: "identity" },
@@ -526,9 +527,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.workflow_resource_lifecycles": {
     company: "who paused a workflow (D3)",
-  },
-  "core.workflow_resource_processes": {
-    company: "who set the business process a workflow belongs to (D3)",
   },
   "core.connector_trigger_holds": {
     none: "a trigger's held events, by their keys",
@@ -1080,6 +1078,7 @@ export const reviewedPersonColumns: Readonly<
   "teammate.drafts": ["copied_by", "decided_by"],
   "teammate.playbook_versions": ["updated_by"],
   "teammate.facts": ["person_id"],
+  "teammate.addressed_threads": ["person_id"],
   "core.users": ["email", "email_verified"],
   "core.binding_approvals": [
     "approved_by",
@@ -1102,7 +1101,6 @@ export const reviewedPersonColumns: Readonly<
   "core.workflow_resource_lifecycles": ["paused_by"],
   "core.workflow_resource_members": ["added_by", "member_id", "member_type"],
   "core.workflow_resource_params": ["set_by"],
-  "core.workflow_resource_processes": ["set_by"],
   "core.workflow_resource_run_controls": ["principal_id"],
   "core.workflow_resource_runs": ["principal_id"],
   "core.workflow_resource_versions": ["author_id"],

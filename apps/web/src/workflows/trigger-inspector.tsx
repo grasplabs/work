@@ -137,6 +137,8 @@ export const TriggerInspector = ({
         <PanelRow
           flagged={problem !== undefined}
           label={label}
+          // The ways to start it follow, where its reader sets them.
+          last={renderStarts === undefined}
           opens={renderStarts === undefined}
           shows={autosave.overtaken.args === undefined ? 0 : 1}
           summary={

@@ -1670,16 +1670,17 @@ export interface WrittenMail {
   passedOn: boolean;
 }
 
-/** The mail `named` as `reader` has it now; null once it is gone or is another version. */
+/** The mail `named` as `reader` has it now; null once it is gone, is another version, or fails `stands`. */
 export const writtenMailOf = async (
   reader: OwnSyncedReader,
-  { key, version }: NamedMail
+  { key, version }: NamedMail,
+  stands?: (about: Extract<SyncAbout, { thread: string }>) => boolean
 ): Promise<WrittenMail | null> => {
   const read = await reader.version({
     source: { producer: "sync", id: key.slice("sync:".length) },
     version,
   });
-  if (read === null || !isMail(read.about)) {
+  if (read === null || !isMail(read.about) || stands?.(read.about) === false) {
     return null;
   }
   const { about, body } = read;

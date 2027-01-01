@@ -16,8 +16,8 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { useLingui } from "@lingui/react/macro";
 
-import { fieldLabel } from "../components/json-fields.tsx";
 import { formatList } from "../format.ts";
+import { humanized } from "../humanized.ts";
 import { readsAttachment } from "./sample-email.ts";
 import type { EmailArgs, EmailStart, SampleEmail } from "./sample-email.ts";
 
@@ -29,14 +29,14 @@ import type { EmailArgs, EmailStart, SampleEmail } from "./sample-email.ts";
 const Filled = ({ given }: { given: EmailArgs }) => {
   const { t } = useLingui();
   if (given.ok) {
-    const names = formatList(Object.keys(given.args).map(fieldLabel));
+    const names = formatList(Object.keys(given.args).map(humanized));
     return names === "" ? null : (
       <Text color="muted" size="xs">
         {t`This email fills in: ${names}.`}
       </Text>
     );
   }
-  const field = fieldLabel(given.field);
+  const field = humanized(given.field);
   const words: Record<typeof given.why, string> = {
     missing: t`The workflow needs ${field}, and this email doesn't fill it in. Change the email, or what fills it in under Start.`,
     unfit: t`${field} can't take what this email puts there. Change the email, or what fills it in under Start.`,

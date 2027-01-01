@@ -791,6 +791,7 @@ export const turnContext = async (
     skills,
     channel,
     builds,
+    ...(teammate ? { teammate: true } : {}),
     ...(admin ? { admin: true } : {}),
   };
 };

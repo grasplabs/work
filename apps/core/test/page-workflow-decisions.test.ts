@@ -1,6 +1,7 @@
 import { brainOf } from "@grasp-os/brain/contract";
 import { v } from "@grasp-os/runtime/app";
 import { declaredWorkflows, generatedPaths } from "@grasp-os/runtime/host";
+import type { DecisionPage } from "@grasp-os/shared/decisions";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -81,7 +82,7 @@ import {
   seal,
 } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
-import { unique } from "./sign-in.ts";
+import { outcome, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The decisions of the workflows an App binds, in the references its
@@ -1031,7 +1032,7 @@ describe(
       )
         .bind(unchecked.runId, starter.userId)
         .run();
-      const inbox = await waitingDecisions(env, reviewer);
+      const { items: inbox } = await waitingDecisions(env, reviewer);
       const today = await workflowsToday(env, reviewer, readAt);
       const shownOf = (of: typeof kept) => {
         const view = inbox.find(({ id }) => id === of.decisionId);
@@ -1084,7 +1085,7 @@ describe(
       /** What the reviewer is shown of it, everywhere they see it. */
       const shown = async () => {
         const page = await decisionFor(env, reviewer, decisionId);
-        const inbox = await waitingDecisions(env, reviewer);
+        const { items: inbox } = await waitingDecisions(env, reviewer);
         const today = await workflowsToday(env, reviewer, readAt);
         const waits = today.lanes
           .flatMap(({ runs }) => runs)
@@ -1218,7 +1219,7 @@ describe(
       await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
         .bind(leaving.userId)
         .run();
-      const inbox = await waitingDecisions(env, reviewer);
+      const { items: inbox } = await waitingDecisions(env, reviewer);
       const withheldOf = ({ decisionId }: typeof stays) =>
         inbox.find(({ id }) => id === decisionId)?.withheld ?? "shown";
 
@@ -1260,7 +1261,7 @@ describe(
       const manyCost = await evidenceCostOf(
         async () => await waitingDecisions(env, reviewer)
       );
-      const inbox = await waitingDecisions(env, reviewer);
+      const { items: inbox } = await waitingDecisions(env, reviewer);
 
       expect({
         askedTheBrain: fewCost.brainCalls > 0,
@@ -1273,6 +1274,59 @@ describe(
         askedTheBrain: true,
         manyCost: fewCost,
         shown: many.map(() => false),
+      });
+    });
+
+    it("list what waits in the inbox a page of at most 50 at a time, latest first, each once, also those opened at the same moment", async () => {
+      const { fixture, workflowId, opened, reviewer, runAsking } =
+        await decisionInbox();
+      const asked: { at: number; decisionId: string }[] = [];
+      // More than two pages (50), opened by the ten at each
+      // moment (the last by seven), so each page ends within a moment.
+      for (let index = 0; index < 104; index += 1) {
+        const at = opened + Math.floor((index + 3) / 10);
+        // oxlint-disable-next-line no-await-in-loop -- one run at a time
+        const { decisionId } = await runAsking(fixture.app, at);
+        asked.push({ at, decisionId });
+      }
+      const latestFirst = asked
+        .toSorted(
+          (one, other) =>
+            other.at - one.at || (one.decisionId < other.decisionId ? 1 : -1)
+        )
+        .map(({ decisionId }) => decisionId);
+      const pages: DecisionPage[] = [];
+      let cursor: string | undefined;
+      do {
+        // oxlint-disable-next-line no-await-in-loop -- each page names the next
+        const page = await waitingDecisions(env, reviewer, {
+          workflow: workflowId,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+        pages.push(page);
+        cursor = page.next ?? undefined;
+      } while (cursor !== undefined);
+      const [first] = pages;
+      const again = await waitingDecisions(env, reviewer, {
+        workflow: workflowId,
+        cursor: first?.next,
+      });
+
+      expect({
+        sizes: pages.map(({ items }) => items.length),
+        totals: pages.map(({ total }) => total),
+        listed: pages.flatMap(({ items }) => items.map(({ id }) => id)),
+        // The same cursor gives the same page.
+        again: again.items.map(({ id }) => id),
+        notACursor: await outcome(
+          waitingDecisions(env, reviewer, { cursor: "the next one" })
+        ),
+      }).toStrictEqual({
+        sizes: [50, 50, 4],
+        totals: [104, 104, 104],
+        listed: latestFirst,
+        again: latestFirst.slice(50, 100),
+        notACursor: "decision.not_found",
       });
     });
 
@@ -1590,7 +1644,7 @@ describe(
       );
 
       const winners = both.filter(
-        (outcome) => outcome === "approved" || outcome === "rejected"
+        (became) => became === "approved" || became === "rejected"
       );
       expect({
         // Exactly one answered; the other found it closed.

@@ -484,6 +484,13 @@ export interface WaitingBriefMeta {
   syncIssues: BriefSyncIssue[];
 }
 
+/** A page of the decisions that wait on the person, after those the feed lists. */
+export interface WaitingDecisions {
+  items: WaitingItem[];
+  /** Where the next page goes on; null at the last. */
+  next: string | null;
+}
+
 /** Everything that waits on the person now. */
 export interface WaitingFeed {
   /** When the teammate part was read. A partial page gives a lower bound. */
@@ -499,6 +506,11 @@ export interface WaitingFeed {
   itemStates: Record<string, HomeItemStateEntry>;
   /** The parts that couldn't be read, with why: the feed may be missing their items. */
   unread: { part: WaitingPart; code: string }[];
+  /**
+   * Where the decisions go on after those in `items`, a page of them
+   * (`WaitingApi.decisions`); absent when they are all there.
+   */
+  nextDecisions?: string;
   /** How many of the person's notifications are unread, of all they can see. */
   unreadNotifications: number;
   /** Status of the person's own Home brief, when the `brief` part was read. */
@@ -560,13 +572,16 @@ export interface WaitingSettled {
 /** What waits on the signed-in person, and their verdicts on it. */
 export interface WaitingApi {
   /**
-   * Everything that waits on the person now, each kind as Grasp lists
-   * it for them: permission requests and apps to approve only for
-   * the organization's admins. Reading it marks nothing read.
+   * What waits on the person now, everything but the decisions past the
+   * first page of them (`nextDecisions`), each kind as Grasp lists it for
+   * them: permission requests and apps to approve only for the
+   * organization's admins. Reading it marks nothing read.
    * `language` is the one the page is in: Home writes to them in it from
    * its next brief on.
    */
   list: (language?: PageLanguage) => Promise<WaitingFeed>;
+  /** The page of decisions after `cursor`: the feed's `nextDecisions`, or the last page's `next`. */
+  decisions: (cursor: string) => Promise<WaitingDecisions>;
   /**
    * Gives a verdict on one item, through its kind's own call, which
    * checks again that the person may give it and records it as it

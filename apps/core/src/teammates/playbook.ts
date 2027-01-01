@@ -303,21 +303,21 @@ export const madeFromAnswers = async (
   }
 };
 
-const suggesting = `A person is making a new Soul: a colleague of their own, who drafts one kind of reply for them. They said in their own words what it does (what) and, once they were asked, how it is to do that (way). A question in way is Grasp's own, and tells you what their answer to it means. Ask them the next question, and suggest what they might answer to it, so that they can pick an answer instead of typing it.
+const suggesting = `A person is making a new Soul: a colleague of their own, who drafts one kind of reply for them. They said in their own words what it does (what) and, once they were asked, how it is to do that (way). A question in way is Grasp's own, and tells you what their answer to it means. Ask them the next question. They type their answer, so ask what a few words can answer.
 The person's language is that of their own words, whatever page they are on. Only where those are the same in several languages, as "mail" and "support" are, it is the language of their page (page).
 question is one short, whole sentence of at most fifteen words, in the person's language, as a good colleague would say it aloud. It takes up what they just said, and asks one thing.
 Where way is null, ask the first of these that they haven't told you yet:
 1. Which work it is, with the two likeliest answers in it. After only "mail": "Are those questions from customers, or is it your own inbox?"
 2. How it is done well, by one thing that matters in exactly this work, every time. For somebody who answers questions about orders: "What does a good answer about a late order always say?" Where nobody does it now, ask how they would like it. For reviews that nobody answers: "What should somebody who left a bad review read from you?"
 Where way is there, this is the last question, and it is always about when the Soul asks them first. Take the one case in exactly this work where a wrong answer would cost them most, and ask whether the Soul may settle it or they do. For Pim, who answers customers: "If a customer wants money back: may Pim say yes, or do you decide?" For Kim, who writes to applicants: "If an applicant asks about pay: may Kim answer that, or do you?" Where they settled that case already, take the next one. Where they never said which work it is, go by the likeliest.
-Suggest up to three answers to that question, each another one, of at most eight words, in the person's language and with their own words for things. For the late order: "Always name the new delivery week". For the money back: "I decide about money back" and "Pim may, where our own rules allow it". One that would fit any other job as well, such as "Short and friendly" or "When something is unclear", is no suggestion: give fewer. Never name a figure, price, term, person, company or product they didn't name, in the question either.`;
+Never name a figure, price, term, person, company or product they didn't name.`;
 
 /** So long a suggestion is worth waiting for, in ms: the person can type meanwhile. */
 const suggestMs = 5000;
 
 /**
- * What to ask the person next, about the Soul they are making, and what they
- * may want to answer to it (`TeammatesApi.suggest`). It is made from their own
+ * What to ask the person next, about the Soul they are making
+ * (`TeammatesApi.suggest`). It is made from their own
  * words alone: nothing the company knows is read for it, as they may be making
  * it for a colleague.
  */
@@ -344,7 +344,6 @@ export const suggestedFor = async (
       },
       schema: z.strictObject({
         question: z.string(),
-        suggestions: z.array(z.string()),
       }),
       effort: "low",
       purpose: "teammate.suggestions",
@@ -357,15 +356,7 @@ export const suggestedFor = async (
     if (question === undefined || nowhereIn(question, said).length > 0) {
       return null;
     }
-    const fitting = output.suggestions.flatMap((each) => {
-      const { data } = teammateText(120).safeParse(each);
-      return data !== undefined &&
-        data.split(/\s+/u).length <= 8 &&
-        nowhereIn(data, said).length === 0
-        ? [data]
-        : [];
-    });
-    return { question, suggestions: [...new Set(fitting)].slice(0, 3) };
+    return { question };
   } catch (error) {
     log.warn("teammate.nothing_suggested", errorFields(error));
     return null;

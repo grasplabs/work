@@ -5,8 +5,8 @@ import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { useLingui } from "@lingui/react/macro";
 
-import { fieldLabel } from "../components/json-fields.tsx";
 import { ErrorText } from "../errors/error-text.tsx";
+import { humanized } from "../humanized.ts";
 import { roleLabel } from "../labels.ts";
 import { usePeopleApart } from "../people/people-apart.ts";
 import type { PeopleApart } from "../people/people-apart.ts";
@@ -113,6 +113,7 @@ export const PersonField = ({
   value,
   people,
   fault,
+  disabled = false,
   onChange,
 }: {
   ask: Pick<Ask, "name" | "required">;
@@ -120,15 +121,21 @@ export const PersonField = ({
   /** Whom it may name, once read. */
   people: WorkflowStartPeople | null;
   fault: SampleFault | undefined;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) => {
   const { t } = useLingui();
-  const label = fieldLabel(ask.name);
+  const label = humanized(ask.name);
   const wrong = fault?.path[0] === ask.name;
   return (
-    <Field {...(wrong ? { "data-invalid": true } : {})}>
+    <Field disabled={disabled} {...(wrong ? { "data-invalid": true } : {})}>
       <FieldLabel>{ask.required ? label : t`${label} (optional)`}</FieldLabel>
-      <PersonPicker onChange={onChange} people={people} value={value} />
+      <PersonPicker
+        disabled={disabled}
+        onChange={onChange}
+        people={people}
+        value={value}
+      />
       {wrong ? <ErrorText>{t`Choose a person or team.`}</ErrorText> : null}
     </Field>
   );
