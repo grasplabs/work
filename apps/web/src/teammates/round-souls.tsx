@@ -25,8 +25,8 @@ import type { Leads } from "./quiet-rows.tsx";
 
 // Souls beside each other, each by its head in a round portrait with its name
 // under it, as many in a row as there is room for, or a few that fill it. On a
-// phone they are smaller, and under a name of the person's own stands only what
-// there is to know now.
+// phone they are smaller. Under a name of the person's own stands only what
+// there is to know now: what it is for, they know, and see where they point at it.
 
 const ONE = "@container agents (width < 44rem)";
 /** Between two of them. */
@@ -65,6 +65,7 @@ const styles = stylex.create({
   },
   cell: { width: "100%" },
   link: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -144,8 +145,25 @@ const styles = stylex.create({
     fontSize: { default: font.textSm, [media.maxSm]: font.textXs },
     lineHeight: { default: font.textSmLine, [media.maxSm]: font.textXsLine },
   },
-  // What it is for is known by who has it: there is no room for that on a phone.
-  spare: { display: { default: "-webkit-box", [media.maxSm]: "none" } },
+  // In the air under its name, so nothing moves for it. Who can't point sees it in its chat.
+  hint: {
+    position: "absolute",
+    insetBlockStart: "100%",
+    insetInline: `calc(${GAP} / -2)`,
+    maxWidth: "none",
+    marginInline: 0,
+    pointerEvents: "none",
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":hover")]: {
+        default: null,
+        [media.hover]: 1,
+      },
+      [stylex.when.ancestor(":focus-visible")]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: motionVars.hover,
+  },
   // On one line, also on a phone, where that takes a little of the room between them.
   news: {
     maxWidth: {
@@ -202,11 +220,11 @@ export const RoundSoul = ({
   design: HeadDesign<LookName>;
   /** What it is for, or what there is to know of it now. */
   line: string;
-  /** It is the latter: that is told on a phone too. */
+  /** It is the latter: that always stands there. */
   news?: boolean;
   /** It has something ready, sleeps, or isn't one of theirs yet. */
   state?: "asleep" | "awake" | "begun" | "ready" | undefined;
-  /** What it is for is what it is chosen by, on a phone too: among a few, or with room for a sentence. */
+  /** What it is for is what it is chosen by, so that always stands there too: among a few, or with room for a sentence. */
   chosen?: "few" | "wide";
   to: Leads;
   /** What a press does in place of going there. */
@@ -248,7 +266,7 @@ export const RoundSoul = ({
         {...stylex.props(
           look.muted,
           styles.line,
-          !news && chosen === undefined && styles.spare,
+          !news && chosen === undefined && styles.hint,
           chosen === "wide" && styles.sentence,
           news && styles.news,
           state === "ready" && styles.good
