@@ -83,10 +83,15 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   });
   // Typed, he isn't heard: what he asks stands over the whole screen. Closed,
   // the screen is his, until they ask for it again.
+  const jump = page.locator(
+    '#interview-transcript [data-slot="message-scroller-button"]'
+  );
   await page.getByRole("button", { name: "Close transcript" }).click();
   await expect(transcriptOf(page)).toBeHidden();
+  await expect(jump).toHaveCSS("display", "none");
   await page.getByRole("button", { name: "Transcript", exact: true }).click();
   await expect(transcriptOf(page)).toBeInViewport({ ratio: 0.9 });
+  await expect(jump).toHaveCSS("display", "flex");
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
   await answer.press("Enter");

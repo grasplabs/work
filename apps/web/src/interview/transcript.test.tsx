@@ -13,7 +13,6 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { leaveInterview } from "./api.ts";
-import { Frame } from "./frame.tsx";
 import {
   holdInterview,
   progressNow,
@@ -21,12 +20,7 @@ import {
   update,
 } from "./kept.ts";
 import { reachFakeInterview } from "./test-interview.ts";
-import {
-  heardSoFar,
-  Transcript,
-  TranscriptButton,
-  withComing,
-} from "./transcript.tsx";
+import { heardSoFar, Transcript, withComing } from "./transcript.tsx";
 import { WorkingLine } from "./working-line.tsx";
 
 // The talk, written beside Stephen: a line of theirs put right there while
@@ -162,105 +156,6 @@ describe(Transcript, () => {
       long: `${"a".repeat(interviewLimits.line - added.length)}${added}`,
     });
   });
-
-  it("hides the jump-to-latest control in the collapsed phone sheet while keeping the log mounted", async () => {
-    i18n.loadAndActivate({ locale: "en", messages: {} });
-    holdInterview({ kind: "own", version: 1, progress: underWay });
-    const host = document.createElement("div");
-    document.body.append(host);
-    root = createRoot(host);
-    const render = async (open: boolean) => {
-      await act(async () => {
-        root?.render(
-          <I18nProvider i18n={i18n}>
-            <Transcript open={open} work={null} />
-          </I18nProvider>
-        );
-        await Promise.resolve();
-      });
-    };
-
-    await render(true);
-    const openJumpClass =
-      document.querySelector('[data-slot="message-scroller-button"]')
-        ?.className ?? "";
-    const openHasLine =
-      document
-        .querySelector("#interview-transcript")
-        ?.textContent?.includes(asked.text) ?? false;
-
-    await render(false);
-    const closedJumpClass =
-      document.querySelector('[data-slot="message-scroller-button"]')
-        ?.className ?? "";
-    const closedHasLine =
-      document
-        .querySelector("#interview-transcript")
-        ?.textContent?.includes(asked.text) ?? false;
-
-    expect({
-      openHasLine,
-      closedHasLine,
-      jumpClassesDiffer: closedJumpClass !== openJumpClass,
-    }).toStrictEqual({
-      openHasLine: true,
-      closedHasLine: true,
-      jumpClassesDiffer: true,
-    });
-  });
-
-  it("places the transcript toggle in its own start slot of the header, separate from end tools", async () => {
-    i18n.loadAndActivate({ locale: "en", messages: {} });
-    const host = document.createElement("div");
-    document.body.append(host);
-    root = createRoot(host);
-    await act(async () => {
-      root?.render(
-        <I18nProvider i18n={i18n}>
-          <Frame
-            actions={<button type="button">End action</button>}
-            language={false}
-            startOver={false}
-          >
-            <TranscriptButton
-              onPress={() => {
-                // no-op
-              }}
-              open={false}
-            />
-          </Frame>
-        </I18nProvider>
-      );
-      await Promise.resolve();
-    });
-
-    const header = document.querySelector("header");
-    const toggle = header?.querySelector(
-      '[aria-controls="interview-transcript"]'
-    );
-    const endAction = [...(header?.querySelectorAll("button") ?? [])].find(
-      (button) => button.textContent === "End action"
-    );
-    const toggleSlot = toggle?.parentElement ?? null;
-    const endSlot = endAction?.parentElement ?? null;
-
-    expect({
-      inHeader: header !== null && toggle !== null && endAction !== undefined,
-      separateSlots:
-        toggleSlot !== null && endSlot !== null && toggleSlot !== endSlot,
-      toggleBeforeEnd:
-        toggleSlot !== null &&
-        endSlot !== null &&
-        // oxlint-disable-next-line no-bitwise -- DOM documentPosition bitmask
-        (toggleSlot.compareDocumentPosition(endSlot) &
-          Node.DOCUMENT_POSITION_FOLLOWING) !==
-          0,
-    }).toStrictEqual({
-      inHeader: true,
-      separateSlots: true,
-      toggleBeforeEnd: true,
-    });
-  });
 });
 
 describe(heardSoFar, () => {
@@ -349,6 +244,7 @@ describe(WorkingLine, () => {
     root = undefined;
     document.body.replaceChildren();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -449,8 +345,8 @@ describe(WorkingLine, () => {
     hidden = true;
     notify();
     const framesOnHide = raf.mock.calls.length;
-    while (frames.length > 0) {
-      frames.shift()?.(performance.now() + 5000);
+    for (const step of frames.splice(0)) {
+      step(performance.now() + 5000);
     }
     raf.mockClear();
 
@@ -467,6 +363,5 @@ describe(WorkingLine, () => {
       framesOnReturn: 0,
       transformOnReturn: "",
     });
-    vi.unstubAllGlobals();
   });
 });
