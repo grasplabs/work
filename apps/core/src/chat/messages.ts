@@ -50,10 +50,15 @@ import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog"
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
 import {
+  nameProposalSchema,
   noteProposalSchema,
   soulProposalSchema,
 } from "@grasp-os/shared/teammates";
-import type { NoteProposal, SoulMade } from "@grasp-os/shared/teammates";
+import type {
+  NameProposal,
+  NoteProposal,
+  SoulMade,
+} from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { shownVisibly } from "@grasp-os/shared/visible-text";
@@ -66,6 +71,7 @@ import {
   isDedicatedTool,
   proposeAddMcpName,
   proposeConnectAppName,
+  proposeNameName,
   proposeNoteName,
   proposePlanName,
   proposeRoutineName,
@@ -200,6 +206,18 @@ const noteOf = (
   }
   const proposal = noteProposalSchema.safeParse(message.details);
   return proposal.success ? { note: proposal.data } : {};
+};
+
+/** Another name a Soul proposed for itself (teammate-name.ts), for the same chat's card. */
+const renameOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { rename?: NameProposal } => {
+  if (!asking || message.toolName !== proposeNameName || message.isError) {
+    return {};
+  }
+  const proposal = nameProposalSchema.safeParse(message.details);
+  return proposal.success ? { rename: proposal.data } : {};
 };
 
 /**
@@ -681,6 +699,7 @@ export const chatMessageOf = (
       ...planNeedsOf(message, asking),
       ...routineOf(message),
       ...noteOf(message, asking),
+      ...renameOf(message, asking),
       ...replyOf(message, asking),
       ...stepsOf(message),
       ...wroteOf(message),

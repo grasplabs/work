@@ -47,7 +47,12 @@ import type {
 import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
 import type { ChatAbout, ChatSubjectKind, ChatSubject } from "./subject.ts";
-import type { NoteProposal, SoulYes, SoulMade } from "./teammates.ts";
+import type {
+  NameProposal,
+  NoteProposal,
+  SoulYes,
+  SoulMade,
+} from "./teammates.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import type { WebSource } from "./web-sources.ts";
 
@@ -538,6 +543,8 @@ export type ChatMessage =
       routine?: RoutineAnswer;
       /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
       note?: NoteProposal;
+      /** Another name a Soul proposed for itself (`proposeName`); none for any other. */
+      rename?: NameProposal;
       /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
       reply?: ChatReply;
       webSources?: WebSource[];

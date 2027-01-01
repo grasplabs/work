@@ -1574,6 +1574,10 @@ msgstr "{name} ist bereits hinzugefügt"
 msgid "{name} is approved"
 msgstr "{name} ist genehmigt"
 
+#: src/chat/cards/name-card.tsx
+msgid "{name} is called {called} now."
+msgstr "{name} heißt jetzt {called}."
+
 #: src/chat/cards/connector-proposal-card.tsx
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
@@ -4591,6 +4595,10 @@ msgstr "Ein anderes Feld hat bereits diesen Namen. Wählen Sie einen anderen."
 msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 msgstr "Ein anderer Link wartet auf Ihre Antwort, oder Sie haben gerade einen abgelehnt. Versuchen Sie es gleich noch einmal."
 
+#: src/chat/cards/name-card.tsx
+msgid "Another name for {name}: {called}"
+msgstr "Ein anderer Name für {name}: {called}"
+
 #: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
@@ -5423,6 +5431,10 @@ msgstr "Einen Server gefragt, was zum Hinzufügen als Connector nötig ist"
 msgid "Asked a Soul for a new draft"
 msgstr "Neuen Entwurf eines Souls angefordert"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Asked about the new name"
+msgstr "Nach dem neuen Namen gefragt"
+
 #: src/connections/requested-connectors.tsx
 msgid "Asked by {asker}"
 msgstr "Angefragt von {asker}"
@@ -5591,6 +5603,10 @@ msgstr "Wird gefragt"
 #: src/chat/thread/tool-lines.ts
 msgid "Asking {soul}"
 msgstr "{soul} wird gefragt"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Asking about the new name"
+msgstr "Fragt nach dem neuen Namen"
 
 #: src/chat/thread/tool-lines.ts
 msgid "Asking to connect {binding}"
@@ -9901,10 +9917,6 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Ausführen"
 
-#: src/chat/chat-body.tsx
-msgid "Do something for me every day"
-msgstr "Mach jeden Tag etwas für mich"
-
 #: src/chat/approvals/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Etwas außerhalb von Grasp tun"
@@ -13688,10 +13700,6 @@ msgstr "Hilf Grasp, Stephen zu verbessern"
 msgid "Help me adjust my reply."
 msgstr "Hilf mir, meine Antwort anzupassen."
 
-#: src/chat/chat-body.tsx
-msgid "Help me answer a customer"
-msgstr "Hilf mir, einem Kunden zu antworten"
-
 #: src/home/mail/mail-body.tsx
 msgid "Help me answer this mail."
 msgstr "Hilf mir, diese Mail zu beantworten."
@@ -13703,14 +13711,6 @@ msgstr "Helfen Sie mir, eine E-Mail zu schreiben. Fragen Sie mich, an wen sie ge
 #: src/brain/opportunity-drafts.ts
 msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
 msgstr "Hilf mir, „{title}“ zu erkunden. Frag mich, ob diese Aktionen zusammenhängen, bevor du Verbesserungen vorschlägst. Erstelle oder ändere nichts."
-
-#: src/chat/chat-body.tsx
-msgid "Help me plan a demo"
-msgstr "Hilf mir, eine Demo zu planen"
-
-#: src/chat/chat-body.tsx
-msgid "Help me write a quote"
-msgstr "Hilf mir, ein Angebot zu schreiben"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -22660,6 +22660,10 @@ msgstr "Umbenennen"
 msgid "Rename {name}"
 msgstr "{name} umbenennen"
 
+#: src/chat/cards/name-card.tsx
+msgid "Rename {name} to {called}?"
+msgstr "{name} ab jetzt {called} nennen?"
+
 #: src/chat/list/chat-window.tsx
 msgid "Rename chat"
 msgstr "Chat umbenennen"
@@ -25272,10 +25276,6 @@ msgstr "Weniger anzeigen"
 msgid "Show me"
 msgstr "Anzeigen"
 
-#: src/chat/chat-body.tsx
-msgid "Show me what you’d write to my last three mails that are for you"
-msgstr "Zeig mir, was du auf meine letzten drei Mails schreiben würdest, die für dich sind"
-
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
 #: src/brain/shared-uploads.tsx
@@ -26257,10 +26257,6 @@ msgstr "Neu beginnen"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Ausführung starten"
-
-#: src/chat/chat-body.tsx
-msgid "Start with"
-msgstr "Beginnen mit"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat, named for it"
@@ -28315,6 +28311,10 @@ msgstr "Das Modell, das Sie für kleine Aufgaben gewählt haben, ist nicht mehr 
 #: src/connections/connector-form.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "Der Name enthält ein Zeichen, das nicht zu sehen ist, etwa ein Leerzeichen ohne Breite oder eine Richtungsmarke. Tippen Sie ihn neu, statt ihn einzufügen."
+
+#: src/chat/cards/name-card.tsx
+msgid "The name was changed since. It’s {now} now."
+msgstr "Der Name wurde inzwischen geändert. Er lautet jetzt {now}."
 
 #: src/workflows/step-inspector.tsx
 msgid "The new name wasn't saved."
@@ -31188,6 +31188,7 @@ msgstr "Versuchen Sie es mit einem kleineren PDF mit auswählbarem Text oder ver
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/builds.tsx
+#: src/chat/cards/name-card.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/composer/mention-panel.tsx
@@ -31485,6 +31486,7 @@ msgid "Under your earlier agreement, you can also delete just the audio. This en
 msgstr "Laut deiner früheren Vereinbarung kannst du auch nur die Aufnahme löschen. Damit endet dein Interview endgültig. Das Transkript bleibt bis zur Löschung oder bis zum Ablauf der Aufbewahrungsfrist erhalten."
 
 #: src/brain/memory-document.tsx
+#: src/chat/cards/name-card.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/cards/saved-memory.tsx
 #: src/frame/ui-words.tsx
@@ -32796,10 +32798,6 @@ msgstr "Was kann ich für Sie tun?"
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "Wobei kann ich Ihnen helfen?"
-
-#: src/chat/chat-body.tsx
-msgid "What can you do for me?"
-msgstr "Was kannst du für mich tun?"
 
 #: src/chat/documents/changes-view.tsx
 #: src/chat/documents/reader.tsx
@@ -34318,6 +34316,7 @@ msgstr "Schreibt einen Entwurf"
 msgid "Writes quotes from your prices"
 msgstr "Schreibt Angebote mit Ihren Preisen"
 
+#: src/chat/thread/thread-answer.tsx
 #: src/chat/thread/thread.tsx
 msgid "Writing"
 msgstr "Schreibt"
@@ -34446,6 +34445,10 @@ msgstr "Ja oder nein, optional"
 #: src/teammates/lesson.tsx
 msgid "Yes, always"
 msgstr "Ja, immer"
+
+#: src/chat/cards/name-card.tsx
+msgid "Yes, change it"
+msgstr "Ja, ändern"
 
 #: src/chat/cards/note-card.tsx
 msgid "Yes, keep it"

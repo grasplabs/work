@@ -24,6 +24,7 @@ import {
 import { teammateObject, workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { cleanupTeammates } from "../src/teammates/cleanup.ts";
+import { clearOldDrafts, keptMs } from "../src/teammates/old-drafts.ts";
 import { pausedReply, setObjectEnv } from "./agent-chat.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import { newSource } from "./brain-leaks-harness.ts";
@@ -498,8 +499,8 @@ describe("Approving a teammate's reply to be sent", () => {
     });
   });
 
-  it("is forgotten by a chat that read it before anybody said whom it goes to, once they are erased", async () => {
-    const { api, box, key, owner, stub } = await fixture();
+  it("is forgotten by a chat that read it before anybody said whom it goes to, once they are erased, also after retention deleted it", async () => {
+    const { api, alarm, box, key, owner, stub } = await fixture();
     const by = await owner.api.whoami();
     await answeringProvider(() => answerFor(body));
     const open = async (task: string) => {
@@ -531,7 +532,43 @@ describe("Approving a teammate's reply to be sent", () => {
       })
     );
     const address = "gone@client.example";
-    await api.approveSend({ ...press(card, box), to: address });
+    advance(await api.approveSend({ ...press(card, box), to: address }));
+    await alarm();
+    vi.useRealTimers();
+    // `advance` stepped past the real clock; set this draft back so the three
+    // follow-up drafts are newer than it.
+    await runInDurableObject(stub(), (_soul, { storage }) => {
+      storage.sql.exec(
+        "update drafts set created_at=created_at-60000,updated_at=updated_at-60000,settled_at=settled_at-60000 where id=?",
+        card.draftId
+      );
+    });
+    for (const task of ["Follow-up 1", "Follow-up 2", "Follow-up 3"]) {
+      // oxlint-disable-next-line no-await-in-loop -- each finished draft is newer than the last
+      const { draftId } = await api.assign({
+        ...key,
+        ...work,
+        task,
+        to: address,
+        key: crypto.randomUUID(),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- wait for draft before copying
+      const newer = await reviewed(api, { ...key, draftId: draftId ?? "" });
+      // oxlint-disable-next-line no-await-in-loop -- finish in order so retention keeps these three
+      const copied = await copyOut(api, { ...key, draftId: newer.draftId });
+      // oxlint-disable-next-line no-await-in-loop -- finish in order
+      await api.finishDraft({
+        ...decision(copied),
+        seenCopy: copied.copied?.at ?? null,
+      });
+    }
+    await expect(
+      clearOldDrafts(env, new Date(Date.now() + keptMs + 60_000))
+    ).resolves.toStrictEqual({ done: 1, full: false });
+    await expect(
+      outcome(api.draft({ ...key, draftId: card.draftId }))
+    ).resolves.toBe("teammate.not_found");
+
     await api.eraseContact({ ...key, address });
     await cleanupTeammates(env, new Date());
 

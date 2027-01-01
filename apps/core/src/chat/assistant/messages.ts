@@ -62,6 +62,8 @@ export const askSoulName = "askSoul" satisfies DedicatedToolName;
  * (chat/teammate-notes.ts).
  */
 export const proposeNoteName = "proposeNote" satisfies DedicatedToolName;
+/** The tool by which a Soul proposes another name for itself (chat/teammate-name.ts). */
+export const proposeNameName = "proposeName" satisfies DedicatedToolName;
 
 /**
  * The tool by which a turn in Plan mode writes its plan of a change to an
