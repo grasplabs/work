@@ -32,7 +32,7 @@ export const BackToSouls = () => {
   const label = t`Back to Souls`;
   return (
     <Button aria-label={label} asChild size="icon" variant="ghost">
-      <Link aria-label={label} to="/teammates">
+      <Link aria-label={label} to="/souls">
         <Icon icon={ArrowLeftIcon} />
       </Link>
     </Button>
@@ -119,7 +119,7 @@ export const StephenBar = ({
       <PillPanel
         action={
           makes ? (
-            <Link search={{ view: "new" }} to="/teammates">
+            <Link search={{ view: "new" }} to="/souls">
               <Icon icon={PlusIcon} />
               <Trans>New Soul</Trans>
             </Link>

@@ -59,7 +59,7 @@ import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreTimeoutError } from "../core/core.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { person } from "../home/test-fixtures.ts";
-import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
+import { Route as teammatesRoute } from "../routes/_shell.souls.tsx";
 import { tabOn } from "../testing/test-core.ts";
 import { tellDesks, waitingMs, writingMs } from "./sync.ts";
 import { forget } from "./unsent-drafts.ts";
@@ -733,8 +733,8 @@ const open = async (
   // SAFETY: Teammates' place in the tree, as routeTree.gen.ts gives it.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const page = teammatesRoute.update({
-    id: "/teammates",
-    path: "/teammates",
+    id: "/souls",
+    path: "/souls",
     getParentRoute: () => shell,
   } as never) as AnyRoute;
   const ChatBar = () => (
@@ -747,7 +747,7 @@ const open = async (
   );
   const chat = createRoute({
     getParentRoute: () => shell,
-    path: "/teammates/chat",
+    path: "/souls/chat",
     component: ChatBar,
   });
   const chats = createRoute({
@@ -759,7 +759,7 @@ const open = async (
     routeTree: top.addChildren([shell.addChildren([page, chat, chats])]),
     history: createMemoryHistory({
       initialEntries: [
-        search.startsWith("/chats/") ? search : `/teammates${search}`,
+        search.startsWith("/chats/") ? search : `/souls${search}`,
       ],
     }),
     context: { core },
@@ -785,7 +785,7 @@ const open = async (
     kept: () => JSON.stringify(router.history.location.state),
     go: async (to: string) => {
       await act(async () => {
-        await router.navigate({ href: `/teammates${to}` });
+        await router.navigate({ href: `/souls${to}` });
       });
     },
     /** The person comes back to the window after a while, nothing being read as they do. */
@@ -2214,7 +2214,7 @@ describe("teammates", () => {
     const core = fakeCore();
     const { address } = await open(core, workOf(teammateId));
     await until(() => {
-      expect(address()).toBe(`/teammates${at2}`);
+      expect(address()).toBe(`/souls${at2}`);
     });
   });
 
@@ -3353,7 +3353,7 @@ describe("teammates", () => {
     });
     await until(() => {
       expect(namesOf(list)).toStrictEqual(["Finn", "Otis"]);
-      expect(address()).toBe("/teammates?view=company&team=Marketing");
+      expect(address()).toBe("/souls?view=company&team=Marketing");
     });
     // Searching while a team is chosen looks only among that team's Souls.
     const search = document.querySelector<HTMLInputElement>(
@@ -3388,17 +3388,17 @@ describe("teammates", () => {
       expect(pageText()).toContain("A Soul is a teammate with one job");
     });
     await follow("Choose a ready-made Soul");
-    expect(address()).toBe("/teammates?view=ready");
+    expect(address()).toBe("/souls?view=ready");
     await until(() => {
       expect(readyMade()).toHaveLength(16);
     });
     // Back is where they came from: from the company's page, that one.
     await follow("Back to Souls");
-    expect(address()).toBe("/teammates");
+    expect(address()).toBe("/souls");
     await toCompany();
     await follow("See all: Ready-made Souls");
     await follow("Back to Souls");
-    expect(address()).toBe("/teammates?view=company");
+    expect(address()).toBe("/souls?view=company");
   });
 
   it("finds every ready-made Soul that fits, also where the company has none yet", async () => {
@@ -3633,7 +3633,7 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Finds the answer, and where it stands");
     });
-    expect(address()).toBe("/teammates?view=company");
+    expect(address()).toBe("/souls?view=company");
     await pressGet();
     await until(() => {
       expect(address()).toMatch(/^\/chats\//u);
@@ -3668,7 +3668,7 @@ describe("teammates", () => {
       copied.resolve({ ...profile, teammateId: another(3, "Finn").teammateId });
       await copied.promise;
     });
-    expect(address()).toBe("/teammates");
+    expect(address()).toBe("/souls");
   });
 
   it("shows what else a colleague shares under their Soul", async () => {
@@ -4209,7 +4209,7 @@ describe("teammates", () => {
     }
   );
 
-  it("asks on about what was said, with answers to pick from, once it is clear what the Soul is for", async () => {
+  it("asks on about what was said, in words and with nothing to press, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();
     const asked: Input<"suggest">[] = [];
@@ -4219,8 +4219,8 @@ describe("teammates", () => {
       asked.push(input);
       return await Promise.resolve(
         input.way === undefined
-          ? { question: whatFirst, suggestions: ["As short as we can"] }
-          : { question: whoDecides, suggestions: ["Above ten desks"] }
+          ? { question: whatFirst }
+          : { question: whoDecides }
       );
     };
     const made: Input<"create">[] = [];
@@ -4236,19 +4236,13 @@ describe("teammates", () => {
     expect(asked).toHaveLength(0);
     await say(asksWhat, "Quotes for desks");
     await until(() => {
-      expect(buttonsNamed("As short as we can")).toHaveLength(1);
+      expect(boxFor(whatFirst)).toBeDefined();
     });
-    // A press fills the box, and sends nothing: they go on where it ends.
-    await press("As short as we can");
-    expect(boxFor(whatFirst)?.textContent).toBe("As short as we can");
-    expect(document.activeElement).toBe(boxFor(whatFirst));
-    await say(whatFirst, ", with a drawing");
+    await say(whatFirst, "As short as we can, with a drawing");
     await until(() => {
-      expect(buttonsNamed("Above ten desks")).toHaveLength(1);
+      expect(boxFor(whoDecides)).toBeDefined();
     });
-    expect(buttonsNamed("As short as we can")).toHaveLength(0);
-    await press("Above ten desks");
-    await say(whoDecides, "");
+    await say(whoDecides, "Above ten desks");
     await addSoul();
     await until(() => {
       expect(made).toHaveLength(1);
@@ -4578,7 +4572,6 @@ describe("teammates", () => {
     core.teammates.suggest = async () =>
       await Promise.resolve({
         question: asksMore,
-        suggestions: ["When it is about money"],
       });
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
@@ -4603,17 +4596,10 @@ describe("teammates", () => {
       expect(boxFor(asksMore)?.textContent).toBe("Short and");
     });
     await say(asksMore, "\u0000 warm");
-    // Begun in their own words, which stay as a suggestion is added.
     await until(() => {
       expect(boxFor(asksMore)?.textContent).toBe("");
     });
-    await typeFor(asksMore, "Always for a discount");
-    await until(() => {
-      expect(buttonsNamed("When it is about money")).toHaveLength(1);
-    });
-    await press("When it is about money");
-    expect(buttonsNamed("When it is about money")[0]?.disabled).toBeTruthy();
-    await say(asksMore, "");
+    await say(asksMore, "Always for a discount");
     await addSoul();
     await until(() => {
       expect(buttonsNamed("Start over")).toHaveLength(1);
@@ -4622,7 +4608,7 @@ describe("teammates", () => {
       {
         name: "Mila van Dijk",
         role: `${"a".repeat(119)}😀`,
-        playbook: `${"a".repeat(119)}😀😀\n${asksMore} Short and warm\n${asksMore} Always for a discount\nWhen it is about money`,
+        playbook: `${"a".repeat(119)}😀😀\n${asksMore} Short and warm\n${asksMore} Always for a discount`,
       },
     ]);
     expect(document.activeElement?.getAttribute("role")).toBe("textbox");
@@ -4800,7 +4786,7 @@ describe("teammates", () => {
     const core = fakeCore();
     const { address } = await open(core, workOf(teammateId));
     await until(() => {
-      expect(address()).toBe(`/teammates${at2}`);
+      expect(address()).toBe(`/souls${at2}`);
       expect(field()?.value).toBe("Hello Liv");
     });
     expect(core.asked.filter((call) => call === "get")).toHaveLength(1);
@@ -4822,7 +4808,7 @@ describe("teammates", () => {
     };
     const { address, go } = await open(core, workOf(teammateId));
     await until(() => {
-      expect(address()).toBe(`/teammates${at2}`);
+      expect(address()).toBe(`/souls${at2}`);
     });
     await go("?view=company");
     await until(() => {
@@ -4840,7 +4826,7 @@ describe("teammates", () => {
       reads: core.asked.filter((call) => call === "get").length,
     });
     // What was read last is there at once, and what is open stays open.
-    const stays = { open: "Hello Liv", address: `/teammates${at2}`, reads: 1 };
+    const stays = { open: "Hello Liv", address: `/souls${at2}`, reads: 1 };
     await until(() => {
       expect(shown()).toStrictEqual({ ...stays, kim: false });
     });

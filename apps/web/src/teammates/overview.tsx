@@ -133,7 +133,7 @@ export const Overview = ({
             name={teammate.name}
             soul={teammate}
             onOpen={opens(teammate)}
-            to={{ to: "/teammates", search: { item: teammate.teammateId } }}
+            to={{ to: "/souls", search: { item: teammate.teammateId } }}
           />
         );
       })}
@@ -183,7 +183,7 @@ export const Overview = ({
                   news={does !== undefined}
                   onOpen={opens(teammate)}
                   state={of(teammate).length > 0 ? "ready" : stood}
-                  to={{ to: "/teammates", search: { item } }}
+                  to={{ to: "/souls", search: { item } }}
                 />
               );
             })}
@@ -209,7 +209,7 @@ export const Overview = ({
                 <Link
                   search={{ view: "ready" }}
                   state={{ fromMine: true }}
-                  to="/teammates"
+                  to="/souls"
                 >
                   {t`Choose a ready-made Soul`}
                 </Link>
