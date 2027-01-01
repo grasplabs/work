@@ -48,6 +48,7 @@ import {
 
 import { forgetActiveChats } from "../chat/active-chat.ts";
 import { ChatPanel } from "../chat/chat-panel.tsx";
+import { forgetDrafts } from "../chat/composer/drafts.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
 import { wordsOf } from "../testing/test-words.ts";
@@ -639,6 +640,7 @@ const finish = async (): Promise<void> => {
       document.body.replaceChildren();
       vi.useRealTimers();
       forgetActiveChats();
+      forgetDrafts();
     }
   }
 };

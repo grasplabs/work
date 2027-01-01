@@ -431,6 +431,12 @@ const addButtons = () =>
 const everyWord = (): string =>
   wordsOf(document.querySelector("ol") ?? document.body);
 
+/** The names of step `id`'s ways, as their nested lists say them. */
+const waysOf = (id: string): (string | null)[] =>
+  [...document.querySelectorAll(`li[aria-label="${id}"] > ol`)].map((list) =>
+    list.getAttribute("aria-label")
+  );
+
 /** The zoom's figure between the zoom buttons. */
 const figure = (): string =>
   document.querySelector("[data-slot='workflow-canvas-zoom']")?.textContent ??
@@ -1684,20 +1690,26 @@ describe("a workflow's canvas", () => {
   });
 
   it("says its steps and their ways in the language the person switches to", async () => {
-    await drawn(routing);
-    const before = everyWord();
-    await act(async () => {
-      i18n.loadAndActivate({ locale: "nl", messages: dutch });
-      await Promise.resolve();
-    });
-    const after = everyWord();
-    act(() => {
-      i18n.loadAndActivate({ locale: "en", messages: {} });
-    });
+    const previous = { locale: i18n.locale, messages: { ...i18n.messages } };
+    try {
+      await drawn(routing);
+      const before = { words: everyWord(), ways: waysOf("route") };
+      await act(async () => {
+        i18n.loadAndActivate({ locale: "nl", messages: dutch });
+        await Promise.resolve();
+      });
+      const after = { words: everyWord(), ways: waysOf("route") };
 
-    expect(before).toContain("Yes or no, by a ruleYes");
-    expect(after).toContain("Ja of nee, volgens een regelJa");
-    expect(after).not.toContain("Wait");
+      expect(before.words).toContain("Yes or no, by a ruleYes");
+      expect(before.ways).toStrictEqual(["Yes", "No"]);
+      expect(after.words).toContain("Ja of nee, volgens een regelJa");
+      expect(after.ways).toStrictEqual(["Ja", "Nee"]);
+      expect(after.words).not.toContain("Wait");
+    } finally {
+      act(() => {
+        i18n.loadAndActivate(previous);
+      });
+    }
   });
 
   it("opens a step of 200, or says one isn't saved, without drawing the others again", async () => {
