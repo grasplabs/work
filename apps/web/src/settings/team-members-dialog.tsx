@@ -40,6 +40,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
+import { fewAtOnce } from "../core/few-at-once.ts";
 import { useDrawn } from "../hooks/use-drawn.tsx";
 import { addTeamMember, removeTeamMember, renameTeam } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
@@ -203,12 +204,12 @@ const saveTeam = async (
     await renameTeam(team.id, name);
   }
   const inTeam = new Set(team.memberIds);
-  for (const [userId, on] of ticks) {
-    if (on !== inTeam.has(userId)) {
-      // oxlint-disable-next-line no-await-in-loop -- one change at a time, so a refusal says where it stopped
+  await fewAtOnce(
+    [...ticks].filter(([userId, on]) => on !== inTeam.has(userId)),
+    async ([userId, on]) => {
       await (on ? addTeamMember : removeTeamMember)(team.id, userId);
     }
-  }
+  );
 };
 
 /** The team's dialog: open while `team` is given. */
