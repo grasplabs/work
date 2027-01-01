@@ -247,3 +247,19 @@ export const useLastData = <T,>(read: Promise<Loaded<T>>): T | undefined => {
   }
   return last?.data;
 };
+
+/**
+ * What a page read, as the object it was while a later read says the same:
+ * a page is read again after every change made on it or beside it, and what
+ * is drawn from a large read that came back alike is then not drawn again.
+ * For what is only shown: a hook that holds something until the page is read
+ * again tells the new read by its identity, so it takes the read as it came.
+ */
+export const useSameRead = <T,>(read: T): T => {
+  const [kept, setKept] = useState(read);
+  const same = read === kept || JSON.stringify(read) === JSON.stringify(kept);
+  if (!same) {
+    setKept(read);
+  }
+  return same ? kept : read;
+};

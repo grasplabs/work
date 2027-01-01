@@ -53,10 +53,18 @@ declare module "@tanstack/react-router" {
   }
 }
 
-/** Where the chat may show on this page: its deepest route's say, or everywhere. */
+/**
+ * Where the chat may show on this page: its deepest route's say, or
+ * everywhere. Selected, so that the frame, the chat and the page that read
+ * it are drawn again only when it changes, not at every step of a page's
+ * load, which the router's matches tell one by one.
+ */
 export const useChatPresence = (): ChatPresence =>
-  useMatches().findLast(({ staticData }) => staticData.chat !== undefined)
-    ?.staticData.chat ?? chatPresence.everywhere;
+  useMatches({
+    select: (matches) =>
+      matches.findLast(({ staticData }) => staticData.chat !== undefined)
+        ?.staticData.chat ?? chatPresence.everywhere,
+  });
 
 /**
  * Where the chat may show on a page whose route says `routed`, about

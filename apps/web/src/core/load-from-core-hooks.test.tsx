@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useEffect } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { useLastData, useAnswered } from "./load-from-core.tsx";
+import { useLastData, useAnswered, useSameRead } from "./load-from-core.tsx";
 import type { Loaded } from "./load-from-core.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -20,6 +20,21 @@ const Settled = ({ read }: { read: Read }) => {
 };
 
 const LastReady = ({ read }: { read: Read }) => useLastData(read) ?? "nothing";
+
+/** A read that found `steps`. */
+const readOf = (...steps: string[]) =>
+  ({ state: "ready", data: { steps } }) as const;
+
+/** What it was given to show, each time it was another. */
+const shownReads: unknown[] = [];
+
+const Same = ({ read }: { read: Loaded<{ steps: string[] }> }) => {
+  const same = useSameRead(read);
+  useEffect(() => {
+    shownReads.push(same);
+  }, [same]);
+  return same.state === "ready" ? same.data.steps.join(", ") : same.state;
+};
 
 describe("a page's read", () => {
   const box = document.createElement("div");
@@ -68,5 +83,27 @@ describe("a page's read", () => {
     await expect(says(<LastReady read={second} />, second)).resolves.toBe(
       "second"
     );
+  });
+
+  it("is the one it was while a later one says the same, and the later one once it doesn't", async () => {
+    const first = readOf("read", "send");
+    const more = readOf("read", "send", "file");
+    const back = readOf("read", "send");
+
+    await says(<Same read={first} />);
+    await says(<Same read={readOf("read", "send")} />);
+    await expect(says(<Same read={more} />)).resolves.toBe("read, send, file");
+    await expect(says(<Same read={{ state: "offline" }} />)).resolves.toBe(
+      "offline"
+    );
+    await expect(says(<Same read={back} />)).resolves.toBe("read, send");
+    const which = new Map<unknown, string>([
+      [first, "first"],
+      [more, "more"],
+      [back, "back"],
+    ]);
+    expect(
+      shownReads.map((read) => which.get(read) ?? "another")
+    ).toStrictEqual(["first", "more", "another", "back"]);
   });
 });
