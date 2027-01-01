@@ -1963,10 +1963,6 @@ msgstr "{ownerName} añade los horarios"
 msgid "{ownerName} will check it."
 msgstr "{ownerName} lo revisará."
 
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "{pageCount, plural, one {# page} other {# pages}}"
-msgstr "{pageCount, plural, one {# página} other {# páginas}}"
-
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} superadas"
@@ -3353,10 +3349,6 @@ msgstr "Actúa en nombre de {who}"
 msgctxt "whose access a run has"
 msgid "Acts for you"
 msgstr "Actúa en tu nombre"
-
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
-msgid "Actual size"
-msgstr "Tamaño real"
 
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
@@ -5846,10 +5838,6 @@ msgstr "Volver a Souls"
 #: src/brain/source-search.tsx
 msgid "Back to sources"
 msgstr "Volver a las fuentes"
-
-#: src/chat/documents/reader.tsx
-msgid "Back to the chat"
-msgstr "Volver al chat"
 
 #: ../research/client/screens.tsx
 #: src/interview/role.tsx
@@ -9953,10 +9941,6 @@ msgstr "Documento: {title}"
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documentos"
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Documents in this chat"
-msgstr "Documentos de este chat"
 
 #: src/settings/erasures.tsx
 msgid "Documents they or others shared with a team or the company stay, and their text can still name them."
@@ -20485,10 +20469,6 @@ msgstr "Las páginas aparecen aquí a medida que Grasp aprende sobre la empresa:
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
 msgstr "Páginas de {label}"
-
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "Pages of {title}"
-msgstr "Páginas de {title}"
 
 #: src/activity/audit-log.tsx
 msgid "Pages of events"
@@ -34068,10 +34048,6 @@ msgstr "Despertó una ejecución en espera cuyo aviso no había llegado"
 msgid "Word"
 msgstr "Palabra"
 
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "Word file controls"
-msgstr "Controles del archivo de Word"
-
 #: src/apps/field-kinds.tsx
 msgid "Words and sentences"
 msgstr "Palabras y frases"
@@ -35658,22 +35634,15 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent} %"
 
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom in"
 msgstr "Acercar"
 
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom out"
 msgstr "Alejar"
-
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
-msgid "Zoom to fit"
-msgstr "Ajustar a la ventana"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
