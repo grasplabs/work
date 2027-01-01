@@ -3204,26 +3204,33 @@ const pumpMeasured = async (): Promise<{
 };
 
 /** Count one queue's alarm, reserving even the audit drains still in waitUntil. */
-const measuredAlarm = async (stub: DurableObjectStub<WorkflowClock>) => {
+const measuredAlarm = async (
+  stub: DurableObjectStub<WorkflowClock>,
+  on: Env = env
+) => {
   const { db: counted, queries } = countingQueries();
   const { db, queries: drains } = countingOf(counted, isOutboxWrite);
   const actual = countingOf(db);
   await runInDurableObject(stub, async (_, state) => {
-    await new WorkflowClock(state, { ...env, DB: actual.db }).alarm();
+    const work = vi.spyOn(state, "waitUntil");
+    try {
+      await new WorkflowClock(state, { ...on, DB: actual.db }).alarm();
+      await Promise.all(work.mock.calls.flat());
+    } finally {
+      work.mockRestore();
+    }
   });
-  await vi.waitFor(async () => {
-    await expect(stub.tasks()).resolves.toMatchObject([
-      { outcome: "ok", runningSince: null },
-    ]);
-  }, settles);
+  const [task] = await stub.tasks();
+  expect(task).toMatchObject({ outcome: "ok", runningSince: null });
   const next = await runInDurableObject(
     stub,
     async (_, state) => await state.storage.getAlarm()
   );
-  if (next === null) {
+  if (task === undefined || next === null) {
     throw new Error("The clock left work unarmed");
   }
   return {
+    dueAt: task.dueAt,
     next,
     calls: actual.queries(),
     reserved: queries() + drains() * drainQueries,
@@ -3746,7 +3753,11 @@ describe("a minute's delivery", () => {
     ];
     const events = 15;
     await outboxed(
-      Array.from({ length: events }, (_, at) => mail(busy, `conv-${at}`))
+      Array.from({ length: events }, (_, at) =>
+        mail(busy, `conv-${at}`, {
+          payload: { conversationId: `conv-${at}`, subject: String(at) },
+        })
+      )
     );
     let syncs = 0;
     const counted = {
@@ -3762,29 +3773,65 @@ describe("a minute's delivery", () => {
         },
       }),
     };
+    const parent = inJurisdiction(env, env.CLOCK).idFromName(unique());
+    const queue = workflowClocks(env, parent).find(
+      ({ name }) => name === "workflows.connector_events"
+    );
+    if (queue === undefined) {
+      throw new Error("Missing connector events clock");
+    }
+    const minuteMs = 60_000;
+    const slot = (Math.floor(Date.now() / minuteMs) + 3) * minuteMs;
+    const nextMinute = slot + minuteMs;
     const runs: {
       left: boolean;
       againMs: number | undefined;
       syncs: number;
     }[] = [];
-    let { held } = await outboxOf(busy);
-    while (held > 0 && runs.length < 10) {
-      const at = new Date();
-      syncs = 0;
-      // oxlint-disable-next-line no-await-in-loop -- one run after another
-      const again = await pumpConnectorEvents(counted, at, runs.length > 0);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      ({ held } = await outboxOf(busy));
-      runs.push({
-        left: held > 0,
-        againMs: again && again.getTime() - at.getTime(),
-        syncs,
+    vi.useFakeTimers({ toFake: ["Date"], now: slot + 1000 });
+    try {
+      await queue.stub.ensureQueue(queue.name);
+      let now = slot + 1000;
+      let { held } = await outboxOf(busy);
+      while (held > 0 && runs.length < 10) {
+        vi.setSystemTime(now);
+        syncs = 0;
+        // oxlint-disable-next-line no-await-in-loop -- follow the clock's durable alarm
+        const alarm = await measuredAlarm(queue.stub, counted);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        ({ held } = await outboxOf(busy));
+        runs.push({
+          left: held > 0,
+          // `dueAt` is the task's exact requested time; `alarm.next` adds the clock's 1 s slot offset.
+          againMs: alarm.dueAt === nextMinute ? undefined : alarm.dueAt - now,
+          syncs,
+        });
+        now = alarm.next;
+      }
+    } finally {
+      vi.useRealTimers();
+      await runInDurableObject(queue.stub, async (_, state) => {
+        await state.storage.deleteAlarm();
       });
+    }
+    const { results } = await env.DB.prepare(
+      "SELECT input FROM workflow_start_receipts WHERE invoker_type = 'trigger' AND invoker_id IN (SELECT value FROM json_each(?))"
+    )
+      .bind(JSON.stringify(triggers))
+      .all<{ input: string }>();
+    const perEvent = Array.from({ length: events }, () => 0);
+    for (const { input } of results) {
+      const { subject } = z
+        .object({ subject: z.string() })
+        .parse(JSON.parse(input));
+      perEvent[Number(subject)] = (perEvent[Number(subject)] ?? 0) + 1;
     }
 
     expect({
       several: runs.length > 1,
       runs,
+      left: await outboxOf(busy),
+      perEvent,
       started: await Promise.all(triggers.map(startedBy)),
     }).toStrictEqual({
       several: true,
@@ -3793,6 +3840,8 @@ describe("a minute's delivery", () => {
         againMs: left ? 5000 : undefined,
         syncs: place === 0 ? 1 : 0,
       })),
+      left: { held: 0, putOff: 0, attempts: 0 },
+      perEvent: Array.from({ length: events }, () => triggers.length),
       started: [events, events],
     });
   });

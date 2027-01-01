@@ -234,6 +234,7 @@ describe("a clock with daily tasks only", () => {
   it("runs `runSooner` only in the slot of the run that asked for it, never as the first of a slot nor after a failure", async () => {
     const clock = freshClock();
     const now = morning();
+    at(now);
     const quarter = clockPeriods.quarterHour;
     const slot = (Math.floor(now / quarter) + 1) * quarter;
     dailyPeriods.set("first", "quarterHour");
