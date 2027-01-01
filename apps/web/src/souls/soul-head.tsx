@@ -22,8 +22,7 @@ import { usePointed } from "./use-pointed.ts";
 // The one head a Soul has wherever only its head stands: a row, a chip, a
 // message, a picker. At rest it is a still (stills.ts); under the pointer,
 // and while the Soul is writing, the same head moves in the same place.
-// Beside what it says it does, it turns into three dots now and then. It is
-// decoration: the words beside it always say its name and what it does.
+// Beside what it says it does, it glances at new words. It is decoration: the words beside it always say its name and what it does.
 
 /** What a Soul is doing: paused it sleeps, working it moves by itself. */
 export type Mood = "paused" | "watching" | "working";
@@ -94,6 +93,8 @@ const styles = stylex.create({
 const sizes = stylex.create({
   /** In an icon's place. */
   "2xs": { width: "1.25rem", height: "1.25rem" },
+  /** On a line of small words. */
+  xs: { width: "1.5rem", height: "1.5rem" },
   sm: { width: "1.75rem", height: "1.75rem" },
   /** In a picker, and before its name over its chat. */
   pick: { width: "2rem", height: "2rem" },
@@ -143,26 +144,16 @@ export const useSeed = (): number => {
   return seed + 1;
 };
 
-/** The dots are for a real wait: first after so many seconds, then every so many. */
-const FIRST = 3.5;
-const AGAIN = 9;
-/** So long into a wait new words come with the dots rather than a glance. */
-const LONG = 5;
-
-/** What a head beside words does over a wait: a glance at new ones, its dots now and then. */
-const useWait = (beside: string | undefined) => {
-  const wait = useRef({ passed: 0, patience: FIRST, words: beside });
-  return (head: Head, seconds: number) => {
-    const { passed, patience, words } = wait.current;
-    const news = words !== undefined && words !== beside;
-    wait.current = { passed: passed + seconds, patience, words: beside };
-    if (beside === undefined || head.act === "dots") {
-      return;
-    }
-    if ((news && passed > LONG) || (head.act === null && passed > patience)) {
-      head.dots();
-      wait.current = { passed: 0, patience: AGAIN, words: beside };
-    } else if (news) {
+/** What a head beside words does over a wait: a glance at new ones. */
+const useGlance = (beside: string | undefined) => {
+  const last = useRef(beside);
+  return (head: Head) => {
+    const news =
+      beside !== undefined &&
+      last.current !== undefined &&
+      last.current !== beside;
+    last.current = beside ?? last.current;
+    if (news) {
       head.notice();
     }
   };
@@ -201,7 +192,7 @@ const MovingHead = ({
     }
   });
   // Only at work: one that comes to rest starts nothing more.
-  const waits = useEffectEvent(useWait(working ? beside : undefined));
+  const glances = useEffectEvent(useGlance(working ? beside : undefined));
   const { size, wide, left, top } = placeIn(design, side);
 
   useEffect(() => {
@@ -233,7 +224,7 @@ const MovingHead = ({
       const { leave } = drawing.onStage(at, (seconds) => {
         if (ready) {
           if (shown) {
-            waits(head, seconds);
+            glances(head);
           }
           head.step(shown ? seconds : 0);
         } else {
@@ -443,7 +434,7 @@ export const SoulHead = ({
   look: Look | "stephen";
   mood?: Mood;
   size?: keyof typeof sizes;
-  /** What it says it does, in the words beside it: it glances at new ones, and over a wait turns into dots. */
+  /** What it says it does, in the words beside it: it glances at new ones. */
   beside?: string | undefined;
   /** A look that is only tried on: its stills aren't kept past this page. */
   tried?: boolean;

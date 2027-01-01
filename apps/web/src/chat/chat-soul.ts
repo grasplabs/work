@@ -64,10 +64,10 @@ const styles = stylex.create({
     "--damsko-primary-foreground": ownSide.ink,
   },
   // On a fill the page's quiet ink, the green a skill is named in and the
-  // focus ring can vanish: all are the bubble's own there.
+  // focus ring can vanish: all are the bubble's own there, and whole, as some
+  // fills leave no room for a quieter one.
   inOwn: {
-    "--damsko-muted-foreground":
-      "color-mix(in oklch, currentColor 80%, transparent)",
+    "--damsko-muted-foreground": "currentColor",
     "--damsko-pine": "currentColor",
     "--damsko-ring": "currentColor",
     display: "contents",

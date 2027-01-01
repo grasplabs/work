@@ -22,8 +22,8 @@ import {
 } from "./access.ts";
 import type { Row } from "./access.ts";
 import { deliveryOf } from "./delivery.ts";
+import type { Summary } from "./draft-list.ts";
 import { isOutside, pageOf } from "./input.ts";
-import type { Summary } from "./teammate.ts";
 
 // The lists of drafts across teammates: what waits on a reviewer, and what
 // someone asked for. D1 says which drafts, each teammate's object is asked

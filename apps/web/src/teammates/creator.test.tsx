@@ -43,7 +43,7 @@ let root: Root | undefined;
 const letsGo = vi.fn<() => void>();
 const keepAlive = vi.fn<() => () => void>(() => letsGo);
 
-const suggest = vi.fn<() => Promise<Suggested | null>>();
+const suggest = vi.fn<(input: { said: string }) => Promise<Suggested | null>>();
 
 /** New Soul, in which `rights` are what who makes it may do with it; where the page is. */
 const opens = async (rights: readonly string[] = []) => {
@@ -208,7 +208,12 @@ const opensStrict = async (
 describe("making a Soul", () => {
   beforeEach(() => {
     openPage();
-    suggest.mockReset().mockResolvedValue(null);
+    suggest
+      .mockReset()
+      .mockImplementation(
+        async ({ said }) =>
+          await Promise.resolve({ question: null, changes: {}, answer: said })
+      );
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
   });
@@ -219,7 +224,7 @@ describe("making a Soul", () => {
     closePage();
   });
 
-  it("asks one question at a time: the one that fits what was said, or the one everybody gets where that takes too long", async () => {
+  it("asks one question at a time: the one that fits what was said, and for their words once more where that takes too long", async () => {
     const which = "Which mails: from customers, or your own inbox?";
     const fits = Promise.withResolvers<Suggested>();
     const late = Promise.withResolvers<Suggested>();
@@ -229,29 +234,33 @@ describe("making a Soul", () => {
     await says("mail");
     await goes(60);
     const waiting = page();
-    fits.resolve({ question: which, suggestions: ["My own"] });
+    fits.resolve({ question: which, changes: {}, answer: "mail" });
     await goes(60);
     const asked = page();
     await says("My own");
-    await goes(5 * 60);
-    late.resolve({ question: "Who decides on a refund?", suggestions: [] });
+    await goes(15 * 60);
+    late.resolve({
+      question: "Who decides on a refund?",
+      changes: {},
+      answer: "My own",
+    });
     await goes(90);
 
     expect(waiting).not.toContain("How do you do that today?");
     expect(asked).toContain(which);
     expect(page()).not.toContain("How do you do that today?");
-    expect(page()).toContain("When should Mila ask you first?");
+    expect(page()).toContain("Can you send it once more?");
     expect(page()).not.toContain("Who decides on a refund?");
   });
 
   it("names the box by a question only once that is asked, as nothing can be sent before", async () => {
-    const nothing = Promise.withResolvers<null>();
+    const nothing = Promise.withResolvers<Suggested>();
     suggest.mockReturnValueOnce(nothing.promise);
     await opens();
     await says("Mila");
     await says("mail");
     const waiting = boxName();
-    nothing.resolve(null);
+    nothing.resolve({ question: null, changes: {}, answer: "mail" });
     await goes(60);
 
     expect(waiting).toBe("Tell Stephen");
@@ -291,6 +300,7 @@ describe("making a Soul", () => {
       readyPlace("user_1", "customer-questions"),
       {
         answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
+        talk: [],
         ready: {
           role: "Customer questions",
           starter: "answers",
@@ -317,6 +327,7 @@ describe("making a Soul", () => {
   it("says a resumed Soul's hello once, after what is being said", async () => {
     const { making, keys, get } = await opensStrict("new user_1", {
       answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
+      talk: [],
       asked: "waits",
       key: "resumed-key",
     });
@@ -347,6 +358,7 @@ describe("making a Soul", () => {
     async ({ asked, button }) => {
       const { making, keys, get } = await opensStrict("new user_1", {
         answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
+        talk: [],
         ...(asked === undefined ? {} : { asked }),
         key: "left-key",
       });
@@ -367,6 +379,7 @@ describe("making a Soul", () => {
     const place = "new user_1";
     const told: Told = {
       answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
+      talk: [],
       asked: "waits",
       key: "failed-key",
     };

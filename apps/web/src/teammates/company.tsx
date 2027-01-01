@@ -117,7 +117,7 @@ export const CompanySoul = ({
       onOpen={opens(teammate)}
       roomy
       soul={teammate}
-      to={{ to: "/teammates", search: { item: teammateId } }}
+      to={{ to: "/souls", search: { item: teammateId } }}
       words={aboutOf(teammate)}
     />
   );
@@ -238,7 +238,7 @@ export const Company = ({
                   <SeeAll
                     of={name}
                     to={{
-                      to: "/teammates",
+                      to: "/souls",
                       search: { view: "company", team: name },
                     }}
                   />
@@ -309,7 +309,7 @@ export const MoreSouls = ({
   const { t } = useLingui();
   return (
     <QuietSection
-      end={<SeeAll to={{ to: "/teammates", search: { view: "company" } }} />}
+      end={<SeeAll to={{ to: "/souls", search: { view: "company" } }} />}
       name={name}
     >
       <QuietRows>

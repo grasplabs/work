@@ -1,16 +1,33 @@
 import type { Starter } from "@grasp-os/shared/teammates";
 import type { Look } from "@grasp-os/souls/design";
 
+import type { Said } from "../chat/made-talk.tsx";
 import { lookFrom } from "./look.ts";
+
+/** Something said; `waits`, so long after the one before it, in ms. */
+export type Line = Said & { waits?: number };
 
 /** What a new Soul was told so far (creator.tsx). */
 export interface Told {
   /** Its name, what it does, how that is done, and when it asks: as far as they are known. */
   answers: readonly string[];
-  /** What fitted the answers before it, by how many those were: what was asked, and what they might say to it. */
-  fitting?: Readonly<
-    Record<number, { question: string; offers: readonly string[] }>
-  >;
+  /** What fitted the answers before it, by how many those were: what was asked. */
+  fitting?: Readonly<Record<number, { question: string }>>;
+  /** All that was said, but for what was said to them last: that follows from the rest. */
+  talk: readonly Line[];
+  /** How the last turn changed setup, or what leaves the same question open: a conversational `reply`, or words nobody could read (`missed`), which are written down once they are sent again as they are. */
+  heard?:
+    | { missed: string }
+    | { reply: string }
+    | "changed"
+    | "nonsense"
+    | "noted"
+    | "renamed"
+    | "rude again"
+    | "rude"
+    | "sentence"
+    | "wished"
+    | undefined;
   /** What they still want different, once all of that is known. */
   wishes?: readonly string[];
   /** The job of one that was ready made, and what it says of itself; none where somebody said it in their own words. */

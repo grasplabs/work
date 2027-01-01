@@ -175,7 +175,7 @@ const yesIn = (card: HTMLElement | undefined) =>
 
 const wayIn = (card: HTMLElement | undefined) =>
   decodeURIComponent(
-    card?.querySelector('a[href^="/teammates"]')?.getAttribute("href") ?? ""
+    card?.querySelector('a[href^="/souls"]')?.getAttribute("href") ?? ""
   );
 
 const press = async (target: HTMLElement | null | undefined) => {
@@ -236,8 +236,8 @@ describe("a Soul proposed in a chat's thread", () => {
       accepted(3, mira.callId),
     ]);
     expect({ answered, way: wayIn(cards()[0]) }).toStrictEqual({
-      answered: { way: `/teammates?item=${teammateId}`, yes: undefined },
-      way: `/teammates?item=${teammateId}`,
+      answered: { way: `/souls?item=${teammateId}`, yes: undefined },
+      way: `/souls?item=${teammateId}`,
     });
   });
 
@@ -304,7 +304,7 @@ describe("a Soul proposed in a chat's thread", () => {
     }).toStrictEqual({
       beforeResult: 0,
       afterResult: { count: 1, yes: undefined },
-      olderMade: `/teammates?item=${teammateId}`,
+      olderMade: `/souls?item=${teammateId}`,
     });
   });
 

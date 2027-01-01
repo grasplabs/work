@@ -264,7 +264,7 @@ const useAbilities = (
   const jobFoot = earlier ? (
     <Link
       search={{ item: teammateId, view: "work" }}
-      to="/teammates"
+      to="/souls"
       {...stylex.props(look.small, styles.plainLink, focusRingText)}
     >
       <Trans>See earlier work</Trans>
@@ -405,7 +405,7 @@ const Working = ({
               <Link
                 aria-label={t`Open ${subject}`}
                 search={{ item: teammateId, draft: draftId }}
-                to="/teammates"
+                to="/souls"
               >
                 <Trans>Open</Trans>
               </Link>
@@ -431,7 +431,7 @@ const Working = ({
     } else if (moreThreads) {
       more = (
         <Button asChild size="sm" style={styles.start} variant="outline">
-          <Link search={{ item: teammateId, view: "work" }} to="/teammates">
+          <Link search={{ item: teammateId, view: "work" }} to="/souls">
             <Trans>See all work</Trans>
           </Link>
         </Button>
@@ -540,7 +540,7 @@ const Now = ({
     <p {...stylex.props(styles.none, styles.note)}>
       <Link
         search={{ item: teammateId, draft: first.draftId }}
-        to="/teammates"
+        to="/souls"
         {...stylex.props(styles.plainLink, styles.onStage, focusRingText)}
       >
         {more ? (
@@ -620,7 +620,7 @@ export const SoulPage = ({
                   aria-label={t`Back to Souls`}
                   // Whoever sees its work has it among their own.
                   search={seesWork ? {} : { view: "company" }}
-                  to="/teammates"
+                  to="/souls"
                 >
                   {words}
                 </Link>

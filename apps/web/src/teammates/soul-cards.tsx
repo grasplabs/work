@@ -163,7 +163,7 @@ const SoulCard = ({
           <Link
             onClick={pressed(opens(teammate))}
             search={{ item: teammateId }}
-            to="/teammates"
+            to="/souls"
             {...stylex.props(styles.link)}
           >
             {name}

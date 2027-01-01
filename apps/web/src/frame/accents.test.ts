@@ -134,7 +134,8 @@ describe.each(accentIds.filter((id) => id !== "default"))(
   }
 );
 
-// What the person says to a Soul, and Send there, in that Soul's deep colour.
+// What the person says to a Soul, and Send there, in that Soul's deep colour:
+// all words on it are white, the quiet ones too (chat/chat-soul.ts).
 describe("a Soul's deep colour", () => {
   it.each([
     stephen,
