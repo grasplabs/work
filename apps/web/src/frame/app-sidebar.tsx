@@ -84,7 +84,7 @@ const useGroups = ({
   const onPinned = souls.some(({ current }) => current === true);
   const at = (
     to:
-      | "/teammates"
+      | "/souls"
       | "/"
       | "/inbox"
       | "/brain"
@@ -125,8 +125,8 @@ const useGroups = ({
         id: "teammates",
         label: t`Souls`,
         icon: SoulIcon,
-        render: <Link activeOptions={{ exact: onPinned }} to="/teammates" />,
-        current: at("/teammates") && !onPinned,
+        render: <Link activeOptions={{ exact: onPinned }} to="/souls" />,
+        current: at("/souls") && !onPinned,
       },
       {
         id: "apps",

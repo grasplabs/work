@@ -75,7 +75,7 @@ const Waiting = ({
   return draft === undefined ? null : (
     <Link
       search={{ item, draft }}
-      to="/teammates"
+      to="/souls"
       {...stylex.props(styles.line, focusRing)}
     >
       {plural(count, {

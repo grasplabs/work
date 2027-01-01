@@ -848,7 +848,7 @@ describe("what Grasp's chat is about", () => {
       reads: [ada.teammateId, ada.teammateId],
       before: false,
       says: "Ada",
-      back: "/teammates",
+      back: "/souls",
       labels: [],
       look: "oval-leaf",
       placeholder: "Message Ada…",
@@ -1034,7 +1034,7 @@ describe("what Grasp's chat is about", () => {
       leads: line?.getAttribute("href"),
     }).toStrictEqual({
       says: "2 replies are ready for you to check",
-      leads: `/teammates?item=${ada.teammateId}&draft=${draftId(3)}`,
+      leads: `/souls?item=${ada.teammateId}&draft=${draftId(3)}`,
     });
   });
 
