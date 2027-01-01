@@ -26,6 +26,7 @@ import type { CardFile } from "../chat-files.tsx";
 import { MentionText } from "../composer/mention-pills.tsx";
 import { quoteOf } from "../composer/quote.ts";
 import { QuotedOver } from "../composer/quoted.tsx";
+import { useAboutIn } from "../documents/asked-about.tsx";
 import { StarterTip } from "../starter-tip.tsx";
 import { answeredOf } from "./answered.ts";
 import { LongWords } from "./long-words.tsx";
@@ -106,6 +107,13 @@ const styles = stylex.create({
       cursor: "default",
       textDecorationLine: "none",
     },
+  },
+  // The document a question without words is about, at its end.
+  aboutAlone: {
+    display: "flex",
+    alignSelf: "flex-end",
+    minWidth: 0,
+    maxWidth: size.messageBubbleWidth,
   },
   // The files a question came with, over its words, at its end.
   files: {
@@ -212,7 +220,8 @@ export const Question = ({
 }) => {
   const answered =
     asked === undefined ? undefined : answeredOf(asked, message.text);
-  const { quote, words } = quoteOf(message.text);
+  const { quote: quoted, words } = quoteOf(message.text);
+  const { file, quote } = useAboutIn(quoted);
   const visible = bubbleText(words, message.files);
   const talks = use(TalkContext) !== undefined;
   const said =
@@ -244,15 +253,23 @@ export const Question = ({
             </Text>
           </div>
         ) : null}
+        {/* Files sent without a word still say which document they go with. */}
+        {visible === "" && file !== null ? (
+          <div {...stylex.props(styles.aboutAlone)}>{file}</div>
+        ) : null}
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
           <TalkBubble actions={{ copyText: visible }} own>
+            {file}
             <LongWords text={visible}>{said}</LongWords>
           </TalkBubble>
         ) : null}
         {visible === "" || talks ? null : (
           <Bubble align="end" variant="tinted" style={styles.question}>
-            <BubbleContent>{said}</BubbleContent>
+            <BubbleContent>
+              {file}
+              {said}
+            </BubbleContent>
             <SentAt at={message.at} style={styles.sentAt} />
           </Bubble>
         )}

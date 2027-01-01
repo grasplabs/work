@@ -20,7 +20,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Suspense, lazy, useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../../brain/thinking/play.ts";
 import { formatDuration } from "../../format.ts";
@@ -32,7 +32,10 @@ import { pendingSoul } from "../cards/soul-card.tsx";
 import type { HeldStatus } from "../chat-states.ts";
 import { modelName } from "../composer/model-names.ts";
 import type { PendingQuestion } from "../composer/pending-question.ts";
+import { startOf } from "../composer/quote.ts";
+import type { OverDocument } from "../documents/documents.ts";
 import { ChatDocuments } from "../documents/reader.tsx";
+import type { TalkNow } from "../documents/talk-over.tsx";
 import { readingStyles } from "../reading.stylex.ts";
 import { useAnswerThinking, useThinkingStep } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
@@ -75,6 +78,7 @@ import {
 } from "./thread-rows.ts";
 import type { AnswerTurn, NotTaken, Row } from "./thread-rows.ts";
 import { turnsOf, workedFor } from "./turns.ts";
+import { linesOf } from "./web-citations.ts";
 import { readingFileOf } from "./work-state.ts";
 import type { WorkState } from "./work-state.ts";
 
@@ -377,6 +381,37 @@ const isWithSoul = (
   soul: ThreadSoul | undefined
 ): boolean => soulId !== undefined || soul !== undefined;
 
+/** What the Soul does in the answer `row`, where that is told. */
+const workIn = (
+  told: ToldWork | undefined,
+  row: string | undefined
+): string | undefined => (told?.row === row ? told?.work : undefined);
+
+/** What is done now, in words, while something is. */
+const nowOf = (
+  isSettled: boolean,
+  works: string | undefined,
+  label: string
+): string | undefined => (isSettled ? undefined : (works ?? label));
+
+/** The answers that say something, and how the last of them starts. */
+const saidIn = (messages: readonly ChatMessage[]): TalkNow["said"] => {
+  const answers = messages.filter(
+    ({ role, text }) => role === "assistant" && text.trim() !== ""
+  );
+  return {
+    ids: answers.map(({ id }) => id),
+    words: linesOf(startOf(answers.at(-1)?.text ?? "")).split("\n")[0] ?? "",
+  };
+};
+
+/** What `renderOver` draws over an open document, where that is given: with what goes on `now`. */
+const overOf = (
+  renderOver: ((about: OverDocument & TalkNow) => ReactElement) | undefined,
+  now: TalkNow
+): ((about: OverDocument) => ReactElement) | undefined =>
+  renderOver && ((about) => renderOver({ ...about, ...now }));
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
@@ -412,6 +447,7 @@ export const ChatThread = ({
   greeting,
   forYou,
   onQuote,
+  renderOver,
   openedUnread,
   unreadOpen,
   children,
@@ -508,6 +544,8 @@ export const ChatThread = ({
    * it, nothing offers to.
    */
   onQuote?: ((text: string) => void) | undefined;
+  /** The chat itself, going on over a document of its own that is open. */
+  renderOver?: ((about: OverDocument & TalkNow) => ReactElement) | undefined;
   /** Open at the latest unread turn. Undecided while catching up. */
   openedUnread?: boolean | undefined;
   unreadOpen?: number | undefined;
@@ -647,6 +685,13 @@ export const ChatThread = ({
       tells: turn.id === answering,
     };
   };
+  const overDocument = overOf(renderOver, {
+    soul,
+    // Asked again: sharing `withSoul` has every answer drawn anew with each word.
+    withSoul: isWithSoul(soulId, soul),
+    works: nowOf(isSettled, workIn(told, answering), workingLabel),
+    said: saidIn(messages),
+  });
   // What it shows after its last message is no row of the log: a question
   // sent after it is still the newest, which the log goes to wherever the
   // reader is.
@@ -663,7 +708,7 @@ export const ChatThread = ({
     <div {...stylex.props(styles.room)}>
       <AnswerLinks>
         <TalkContext value={talk}>
-          <ChatDocuments messages={messages}>
+          <ChatDocuments messages={messages} over={overDocument}>
             <MessageScrollerProvider
               autoScroll
               defaultScrollPosition={position}

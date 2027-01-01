@@ -37,6 +37,7 @@ import { Citations } from "../thread/web-sources.tsx";
 import { cellText } from "./sheet-text.ts";
 import { isTitleSlide } from "./title-slide.ts";
 import { isSlides, openingOf } from "./work-files.ts";
+import { writtenLanguage } from "./written-language.ts";
 import type { Version } from "./written.ts";
 
 // What an agent wrote, to read whole: a document by the rules an answer's
@@ -294,12 +295,13 @@ export const WorkView = ({
   tab: number;
   onTab: (tab: number) => void;
 }) => {
+  const { i18n } = useLingui();
   if (isChatSheet(document)) {
     return <Sheet onTab={onTab} sheet={document} tab={tab} />;
   }
   const { title, markdown, language } = document;
   return (
-    <div lang={language}>
+    <div lang={language ?? writtenLanguage(markdown, i18n.locale)}>
       {isSlides(document) ? (
         <Slides found={found} markdown={markdown} />
       ) : (

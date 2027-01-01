@@ -17,7 +17,6 @@ import {
   TableIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -30,9 +29,7 @@ import type { Version } from "./written.ts";
 // press, and what else it can be behind the button beside it.
 
 const styles = stylex.create({
-  both: { display: "flex", alignItems: "center", gap: space["1"] },
-  // On a phone the mark says it alone, beside a title.
-  words: { display: { default: "inline", [media.maxSm]: "none" } },
+  both: { display: "flex", alignItems: "center" },
 });
 
 const icons: Readonly<Record<WorkFormat, IconData>> = {
@@ -107,18 +104,17 @@ export const SaveButtons = ({
         onClick={() => {
           void save(first);
         }}
-        size="sm"
-        variant="outline"
+        size="icon"
+        variant="ghost"
       >
         <Icon icon={DownloadIcon} />
-        <span {...stylex.props(styles.words)}>{words[first]}</span>
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             aria-label={t`Other files`}
             disabled={saving}
-            size="icon-sm"
+            size="icon"
             variant="ghost"
           >
             <Icon icon={ChevronDownIcon} />

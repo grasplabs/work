@@ -38,6 +38,7 @@ import {
 } from "./chat-layout.ts";
 import { chatLink } from "./chat-link.ts";
 import { useChatMenu, usePinItem, useRenameChat } from "./chat-more.tsx";
+import { ChatOverDocument } from "./chat-over-document.tsx";
 import { allows, useOpenChat } from "./chat-presence.ts";
 import { soulTint } from "./chat-soul.ts";
 import { DockSwitch } from "./dock-switch.tsx";
@@ -370,6 +371,9 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
                 }}
                 // Each chat opened here opens afresh (unread.ts).
                 key={chat.chatId}
+                renderOver={(about) => (
+                  <ChatOverDocument {...about} chat={chat} />
+                )}
                 // The panel stays while it is closed: nobody reads it then.
                 seen={open}
               />
