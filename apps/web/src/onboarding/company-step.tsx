@@ -238,6 +238,8 @@ interface Shows {
   adding: boolean;
   /** The team looked into, by its name and how many are in it. */
   team: { name: string; people: number } | null;
+  /** Team rows show to open, rather than one team's people already expanded. */
+  byTeam: boolean;
 }
 
 /** The step's title and line, by what the card holds: what is asked, and what happens with the answer. */
@@ -246,6 +248,7 @@ const useWords = ({
   justIn,
   adding,
   team,
+  byTeam,
 }: Shows): { title: string; body: string } => {
   const { t } = useLingui();
   if (roster === null) {
@@ -257,7 +260,8 @@ const useWords = ({
   if (team !== null) {
     return { title: team.name, body: peopleWords(team.people) };
   }
-  const people = peopleWords(roster.people.length);
+  const count = roster.people.length;
+  const people = peopleWords(count);
   const teams = teamWords(
     new Set(roster.people.map((person) => person.team)).size
   );
@@ -267,20 +271,31 @@ const useWords = ({
   if (adding) {
     return {
       title: t`Add people`,
-      body: t`They join the ${people} I already have.`,
+      body: plural(count, {
+        one: "They join the person I already have.",
+        other: "They join the # people I already have.",
+      }),
     };
   }
   return {
     title: t`Is this everyone?`,
-    body: t`${people} in ${teams}. Open a team to see who’s in it.`,
+    body: byTeam
+      ? t`${people} in ${teams}. Open a team to see who’s in it.`
+      : t`${people} in ${teams}`,
   };
 };
 
 /** What Stephen says as the step arrives: what he needs and why, or, come back to, who he has. */
-const useSpoken = (known: boolean, suites: DirectorySuite[]): string => {
+const useSpoken = (
+  known: boolean,
+  byTeam: boolean,
+  suites: DirectorySuite[]
+): string => {
   const { t } = useLingui();
   if (known) {
-    return t`These are the people I have. Open a team to see who’s in it. Is someone missing? Then add them here.`;
+    return byTeam
+      ? t`These are the people I have. Open a team to see who’s in it. Is someone missing? Then add them here.`
+      : t`These are the people I have. Is someone missing? Then add them here.`;
   }
   const why = t`Who works at your company? I need to know that, because I’m going to interview them about their work.`;
   const when = t`Nobody hears from me until you’ve picked a day.`;
@@ -843,6 +858,7 @@ const CompanyCard = ({
     roster: has,
     justIn,
     adding: ways,
+    byTeam: opened.shown === null,
     team:
       team === undefined || has === null
         ? null
@@ -852,10 +868,13 @@ const CompanyCard = ({
               .length,
           },
   });
-  // By whether he had anyone as the step arrived: he says it once.
+  // By whether he had anyone and whether teams show to open as the step arrived: he says it once.
   // oxlint-disable-next-line react/hook-use-state -- as it was when the step arrived, never set
-  const [known] = useState(roster !== null);
-  const spoken = useSpoken(known, suites);
+  const [arrival] = useState({
+    known: roster !== null,
+    byTeam: opened.shown === null,
+  });
+  const spoken = useSpoken(arrival.known, arrival.byTeam, suites);
   return (
     <CardStep
       body={body}

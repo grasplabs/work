@@ -26,7 +26,7 @@ import {
 
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
-import { firstChoice, todayInUtc } from "./send-plan.ts";
+import { firstChoice, momentOf, todayInUtc } from "./send-plan.ts";
 import { SetupCard } from "./setup-card.tsx";
 import { planDraft } from "./setup-drafts.ts";
 import { SetupStepBody } from "./setup-steps.tsx";
@@ -532,27 +532,59 @@ describe("the team step's confirmation", () => {
     });
   });
 
-  it("offers a new day where the one picked passed and every link is still unsent, and saves it", async () => {
+  it("keeps the day fixed without claiming delivery when issued links are still unsent, preserving holds and saving nothing", async () => {
     const told = toldFrom("2026-11-16");
-    const { saved } = await shown("en", {
+    const { saved, wentOn } = await shown("en", {
       given: {
         ...told,
-        links: told.links.map((link) => ({ ...link, fresh: true })),
+        links: told.links.map((link) => ({
+          ...link,
+          fresh: true,
+          mailFailed: true,
+        })),
       },
     });
-    const says = document.body.textContent?.includes(
-      "The day you picked has passed and nothing has been sent. Pick a new day."
-    );
-    const offered = picked();
+    const text = document.body.textContent ?? "";
+    const offered = dayOffered();
     await press("Continue");
     expect({
-      says,
+      claimedSent: text.includes("went out"),
+      explains: text.includes(
+        "The first invitations were already prepared for Monday, November 16 at 09:00, so that day can’t be changed anymore. Send any outstanding links or fix failed email addresses on the Interviews page. Ops follows later, on a day you plan with Grasp’s team."
+      ),
       offered,
-      saved: saved.map((plan) => plan.start),
+      saved,
+      wentOn: wentOn(),
     }).toStrictEqual({
-      says: true,
-      offered: "Tuesday, November 24",
-      saved: ["2026-11-24"],
+      claimedSent: false,
+      explains: true,
+      offered: false,
+      saved: [],
+      wentOn: 1,
+    });
+  });
+
+  it("preserves held teams and the chosen hour when picking a new day for a past plan with no links", async () => {
+    const at = momentOf("2026-11-16", "14:30") ?? undefined;
+    const planned: SetupData = {
+      ...data,
+      view: {
+        ...view,
+        plan: { start: "2026-11-16", days: 14, at, later: { ops: null } },
+      },
+      links: [],
+    };
+    const { saved } = await shown("en", { given: planned });
+    await press("Thursday, November 26");
+    await press("Continue");
+    expect({
+      start: saved[0]?.start,
+      at: saved[0]?.at,
+      later: saved[0]?.later,
+    }).toStrictEqual({
+      start: "2026-11-26",
+      at: momentOf("2026-11-26", "14:30"),
+      later: { ops: null },
     });
   });
 
@@ -693,18 +725,31 @@ describe("the team step's next, with no lead marked", () => {
     vi.unstubAllGlobals();
   });
 
-  it("says everyone taking part gets their link on the day, never that leads go first", async () => {
+  it("says everyone taking part gets their link on the day, never that leads go first, and updates the message when a team is held", async () => {
     await shown("en", { given: leaderless(data) });
     const everyone = nextSaid();
+    const noteAll = await note();
     await press("Start with some of the teams");
     await press("Ops");
     const held = nextSaid();
-    expect({ everyone, held }).toStrictEqual({
+    const noteHeld = await note();
+    expect({
+      everyone,
+      held,
+      allOnDayOne: noteAll.includes(
+        "on Tuesday, November 24 you’ll get a personal link"
+      ),
+      firstWaveOnly: noteHeld.includes(
+        "on Tuesday, November 24 the first of you will get a personal link"
+      ),
+    }).toStrictEqual({
       everyone: ["Tuesday, November 24 at 09:00: 2 people get their link"],
       held: [
         "Tuesday, November 24 at 09:00: 1 person gets their link",
         "Later: Ops, on a day you plan with Grasp’s team",
       ],
+      allOnDayOne: true,
+      firstWaveOnly: true,
     });
   });
 

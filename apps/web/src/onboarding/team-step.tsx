@@ -33,7 +33,7 @@ import { useInnerBack } from "./setup-frame.tsx";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
-import { firstDayFixed, firstDayMissed } from "./unsaved.ts";
+import { firstDayFixed } from "./unsaved.ts";
 import { WhenList } from "./when-list.tsx";
 import type { Next } from "./when-list.tsx";
 
@@ -60,16 +60,26 @@ const copied = msg`Copied. Send it from your own email.`;
 
 /** What the card holds: days to pick, or why there are none. */
 type Shows =
-  | { kind: "day"; missed: boolean }
+  | { kind: "day" }
   | { kind: "nobody" }
-  /** Sent: on which day and hour, and the teams held back with no day of their own. */
-  | { kind: "sent"; day: string; time: string; unplanned: readonly string[] };
+  /**
+   * Fixed: the first day passed with links already issued, on which day and
+   * hour, whether any reached someone (not all still `fresh`), and the teams
+   * held back with no day of their own.
+   */
+  | {
+      kind: "fixed";
+      day: string;
+      time: string;
+      sent: boolean;
+      unplanned: readonly string[];
+    };
 
 /** What the step says, and Stephen as it arrives: the day to pick, and what happens on it; or why no day can be picked. */
 const useTeamWords = (shows: Shows): { body: string; spoken: string } => {
   const { t } = useLingui();
-  if (shows.kind === "sent") {
-    const { day, time, unplanned } = shows;
+  if (shows.kind === "fixed") {
+    const { day, time, sent, unplanned } = shows;
     const count = unplanned.length;
     const names = formatList(unplanned);
     const rest =
@@ -79,7 +89,10 @@ const useTeamWords = (shows: Shows): { body: string; spoken: string } => {
             one: `${names} follows later, on a day you plan with Grasp’s team.`,
             other: `${names} follow later, on a day you plan with Grasp’s team.`,
           })}`;
-    const body = `${t`The first invitations went out on ${day} at ${time}, so that day can’t be changed anymore.`}${rest}`;
+    const first = sent
+      ? t`The first invitations went out on ${day} at ${time}, so that day can’t be changed anymore.`
+      : t`The first invitations were already prepared for ${day} at ${time}, so that day can’t be changed anymore. Send any outstanding links or fix failed email addresses on the Interviews page.`;
+    const body = `${first}${rest}`;
     return { body, spoken: body };
   }
   if (shows.kind === "nobody") {
@@ -90,9 +103,7 @@ const useTeamWords = (shows: Shows): { body: string; spoken: string } => {
   }
   const gets = t`Everyone gets a personal link and talks to me when it suits them, in about 20 minutes.`;
   return {
-    body: shows.missed
-      ? t`The day you picked has passed and nothing has been sent. Pick a new day.`
-      : gets,
+    body: gets,
     spoken: `${t`On which day shall I send the invitations?`} ${gets} ${t`Tell your team before that day. I’ve written a message you can send them.`}`,
   };
 };
@@ -179,17 +190,18 @@ const unplannedOf = (
 /**
  * The message the admin sends the team before the first links go: short,
  * with the day in it as it is picked (`day`; none while Grasp's staff
- * still plan it), and their own name under it.
+ * still plan it), whether only the first wave goes on that day (`inWaves`:
+ * leads first or some teams held back), and their own name under it.
  */
 const useWritten = (
   day: string | null,
-  leadsFirst: boolean,
+  inWaves: boolean,
   admin: string
 ): string => {
   const { t } = useLingui();
   let opens = t`Hi everyone, soon you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`;
   if (day !== null) {
-    opens = leadsFirst
+    opens = inWaves
       ? t`Hi everyone, on ${day} the first of you will get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`
       : t`Hi everyone, on ${day} you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`;
   }
@@ -216,6 +228,39 @@ const TeamNote = ({
   );
 };
 
+/** The choice the step opens on: any unsaved draft while the day can still change, else what core saved. */
+const initialChoice = (
+  plan: OnboardingView["plan"],
+  today: string,
+  teamIds: readonly string[],
+  fixed: boolean
+): SendChoice => {
+  const drafted = fixed ? undefined : planDraft.of(JSON.stringify(plan));
+  return drafted === undefined
+    ? choiceShown(plan, today, teamIds)
+    : heldAmong(drafted, teamIds);
+};
+
+/** What the card shows for the current plan and issued links. */
+const showsOf = (
+  data: StepProps["data"],
+  choice: SendChoice,
+  teams: readonly { id: string; name: string }[],
+  words: (day: string) => string,
+  fixed: boolean
+): Shows => {
+  if (fixed) {
+    return {
+      kind: "fixed",
+      day: words(choice.day),
+      time: choice.time,
+      sent: data.links.some((link) => link.path !== null && !link.fresh),
+      unplanned: unplannedOf(data.view.plan, teams),
+    };
+  }
+  return data.view.roster === null ? { kind: "nobody" } : { kind: "day" };
+};
+
 export const TeamStep = ({
   data,
   today,
@@ -237,14 +282,11 @@ export const TeamStep = ({
   // What they set before stands; else the next working day at nine, every team. Changed and not
   // sent yet, it is as they left it: either for the teams that take part now.
   const from = JSON.stringify(view.plan);
-  // Its day has passed and nothing went out: the next working day stands ready in its place.
-  const missed = firstDayMissed(data, today);
-  const [choice, setChoice] = useState(() => {
-    const drafted = planDraft.of(from);
-    return drafted === undefined
-      ? choiceShown(missed ? null : view.plan, today, teamIds)
-      : heldAmong(drafted, teamIds);
-  });
+  // A link was already issued and its day has passed: it stays as it is.
+  const fixed = firstDayFixed(data, today);
+  const [choice, setChoice] = useState(() =>
+    initialChoice(view.plan, today, teamIds, fixed)
+  );
   // All at once is the usual; taking a team out is a press away.
   const [byTeam, setByTeam] = useState(choice.held.length > 0);
   // The message to the team, opened over the day.
@@ -284,26 +326,16 @@ export const TeamStep = ({
   // No staff list yet: core plans no day without one. The message still goes; Grasp's staff plan
   // the day with the admin once the teams are set up.
   const planned = view.roster !== null;
-  // A link went out and its day has passed: it had its effect, and stays as it is.
-  const fixed = firstDayFixed(data, today);
   const asked = planned && !fixed;
   const words = useDayWords(today);
-  let shows: Shows = { kind: "nobody" };
-  if (fixed) {
-    shows = {
-      kind: "sent",
-      day: words(choice.day),
-      time: choice.time,
-      unplanned: unplannedOf(view.plan, teams),
-    };
-  } else if (planned) {
-    shows = { kind: "day", missed };
-  }
+  const shows = showsOf(data, choice, teams, words, fixed);
   const { body, spoken } = useTeamWords(shows);
-  const { leadCount } = roundsOf(view.roster, view.plan);
+  const { leadCount, held } = roundsOf(view.roster, {
+    later: Object.fromEntries(choice.held.map((id) => [id, null])),
+  });
   const written = useWritten(
     planned ? words(choice.day) : null,
-    leadCount > 0,
+    leadCount > 0 || held.length > 0,
     admin
   );
   const message = kept ?? written;

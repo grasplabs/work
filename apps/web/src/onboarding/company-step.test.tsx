@@ -649,8 +649,16 @@ describe("the staff step with a list in", () => {
       },
     };
     await shown(listed);
-    await after(50);
-    const asked = { title: title(), sam: has("Sam Visser"), ways: ways() };
+    await after(500);
+    const asked = {
+      title: title(),
+      openHint: has("Open a team to see who’s in it."),
+      spokenOpenHint: said.some((line) =>
+        line.includes("Open a team to see who’s in it.")
+      ),
+      sam: has("Sam Visser"),
+      ways: ways(),
+    };
     await act(async () => {
       document.querySelector<HTMLButtonElement>("[data-team]")?.click();
       await Promise.resolve();
@@ -658,9 +666,59 @@ describe("the staff step with a list in", () => {
     const opened = { title: title(), sam: has("Sam Visser") };
     await pressWords("Done");
     expect({ asked, opened, back: title() }).toStrictEqual({
-      asked: { title: "Is this everyone?", sam: false, ways: ["Continue"] },
+      asked: {
+        title: "Is this everyone?",
+        openHint: true,
+        spokenOpenHint: true,
+        sam: false,
+        ways: ["Continue"],
+      },
       opened: { title: "Sales", sam: true },
       back: "Is this everyone?",
+    });
+  });
+
+  it("omits the open-a-team instruction when the only team is already expanded, and pluralizes adding to one person", async () => {
+    const onePerson: SetupData = {
+      ...data,
+      view: {
+        ...view,
+        roster: rosterSchema.parse({
+          teams: [{ id: "sales", name: "Sales", lead: "lea" }],
+          people: [
+            {
+              id: "lea",
+              name: "Lea Bakker",
+              email: "lea@acme.test",
+              team: "sales",
+              title: "Head of sales",
+            },
+          ],
+        }),
+      },
+    };
+    await shown(onePerson);
+    await after(500);
+    const expanded = {
+      title: title(),
+      lea: has("Lea Bakker"),
+      teamRow: document.querySelector("[data-team]") !== null,
+      openHint: has("Open a team"),
+      spoken: [...said],
+    };
+    await pressWords("Add people");
+    const addingOne = has("They join the person I already have.");
+    expect({ expanded, addingOne }).toStrictEqual({
+      expanded: {
+        title: "Is this everyone?",
+        lea: true,
+        teamRow: false,
+        openHint: false,
+        spoken: [
+          "These are the people I have. Is someone missing? Then add them here.",
+        ],
+      },
+      addingOne: true,
     });
   });
 });

@@ -236,6 +236,32 @@ describe("translations", () => {
     });
   });
 
+  it("uses singular agreement when adding people to one existing person in Spanish and French", () => {
+    const id =
+      "{count, plural, one {They join the person I already have.} other {They join the # people I already have.}}";
+    const rendered = (locale: "es" | "fr", count: number): string => {
+      const entry = catalog(locale).find((each) => each.id === id);
+      if (entry === undefined) {
+        throw new Error(`Missing ${locale} message for ${id}`);
+      }
+      return setupI18n({
+        locale,
+        messages: { [locale]: { [id]: entry.str } },
+      })._(id, { count });
+    };
+    expect({
+      esOne: rendered("es", 1),
+      esMany: rendered("es", 2),
+      frOne: rendered("fr", 1),
+      frMany: rendered("fr", 2),
+    }).toStrictEqual({
+      esOne: "Se suman a la persona que ya tengo.",
+      esMany: "Se suman a las 2 personas que ya tengo.",
+      frOne: "Elles s’ajoutent à la personne que j’ai déjà.",
+      frMany: "Elles s’ajoutent aux 2 personnes que j’ai déjà.",
+    });
+  });
+
   it("calls nobody du in German, outside the interviews", () => {
     const du = /(?<!\p{L})(?:du|dich|dir|dein(?:e[mnrs]?)?)(?!\p{L})/iu;
     const spoken = (files["./de/messages.po"] ?? "")
