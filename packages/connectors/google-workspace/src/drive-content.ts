@@ -32,12 +32,15 @@ export const exportRoute = `${fileRoute}/export`;
 const requestsPerFile = 3;
 
 /**
- * Files read at once. Google takes 325,000 units a minute of one person, and
- * a file costs 210 (https://developers.google.com/workspace/drive/api/guides/quotas),
- * so four at once leave most of it to their tools. The isolate holds four
- * answers at a time, each at most the 10 MiB connect's egress reads.
+ * Files read at once: three, as the isolate (128 MB) holds each one's
+ * answer, up to the 10 MiB connect's egress reads, beside the content
+ * already read and the copies made to measure it. Google's own limit is
+ * further off: 325,000 units a minute of one person, a file costing 210
+ * (https://developers.google.com/workspace/drive/api/guides/quotas). An
+ * export's size is known only from its bytes, so up to three are
+ * downloaded where only one of them may fit.
  */
-const filesAtOnce = 4;
+const filesAtOnce = 3;
 
 const googleAppsPrefix = "application/vnd.google-apps.";
 
@@ -321,13 +324,12 @@ export const scopeContent = async (
       // oxlint-disable-next-line no-await-in-loop -- each reader reads one file at a time
       const each = await contentOf(api, scope, id, { room, deadline });
       requests += requestsPerFile - each.requests;
-      if (each.content === "later") {
+      const none = each.content === null ? contentBytes(null) : 0;
+      if (each.content === "later" || room.left < none) {
         ended = true;
         return;
       }
-      if (each.content === null) {
-        room.left -= contentBytes(null);
-      }
+      room.left -= none;
       read.set(id, {
         id,
         content: each.content,

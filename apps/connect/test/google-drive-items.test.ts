@@ -996,10 +996,10 @@ describe("the picked shared drives' content", () => {
           url.pathname.endsWith("/export") ||
           url.searchParams.get("alt") === "media"
       )
-      .map(({ pathname }) => pathname.split("/")[4]);
+      .map(({ pathname }) => pathname.split("/")[4] ?? "");
     expect({
       read: Object.fromEntries(read),
-      downloads: new Set(downloads),
+      downloads: downloads.toSorted((one, other) => one.localeCompare(other)),
     }).toStrictEqual({
       read: {
         "price-list": pdfOf("Coffee 3.20"),
@@ -1018,16 +1018,16 @@ describe("the picked shared drives' content", () => {
         garbled: null,
         emptied: null,
       },
-      downloads: new Set([
-        "price-list",
+      downloads: [
         "agenda",
-        "forecast",
         "blocked",
+        "emptied",
+        "forecast",
+        "garbled",
         "ledger",
         "novel",
-        "garbled",
-        "emptied",
-      ]),
+        "price-list",
+      ],
     });
   });
 
@@ -1288,7 +1288,7 @@ describe("the picked shared drives' content", () => {
     });
   });
 
-  it("reads no more files than a call's requests allow, nor more content together than a read answers, leaving the rest for later and asking nothing past the first that doesn't fit, and none for content past a whole read", async () => {
+  it("reads no more files than a call's requests allow, nor more content together than a read answers, leaving the rest for later reads, and none for content past a whole read", async () => {
     const { connectionId } = await sharedConnection();
     const many = Array.from({ length: 50 }, (_, at) => `f${at}`);
     salesOf(many);
@@ -1314,8 +1314,7 @@ describe("the picked shared drives' content", () => {
     // character takes six bytes escaped.
     google.files.push(fileIn(sales.id, "escaped", { mimeType: docType }));
     google.contents.escaped = "\u0001".repeat(2 * 1024 * 1024);
-    // Two documents that fill a read, each half of it: room for no file
-    // after them, even without content.
+    // Two documents that fill a read, each half of it.
     const full = ["t0", "t1"];
     for (const id of full) {
       google.files.push(fileIn(sales.id, id, { mimeType: docType }));
@@ -1324,7 +1323,11 @@ describe("the picked shared drives' content", () => {
           contentBytes({ type: "text", text: "" })
       );
     }
+    // A file of 3 MiB that changes while its bytes come, so has none.
+    sized("moved", 3 * 1024 * 1024);
+    google.changesOnDownload = { moved: { version: "v-moved-2" } };
     await held(connectionId, sales.id, [
+      "moved",
       ...many,
       ...big,
       "understated",
@@ -1374,6 +1377,7 @@ describe("the picked shared drives' content", () => {
       sheets: await readWhole(sheets),
       escaped: await readWhole(["escaped", "after"]),
       full: await readWhole(full),
+      moved: await readWhole(["moved", ...many.slice(0, 13), "b0"]),
     }).toStrictEqual({
       // Three requests a file, 50 a call.
       many: many.slice(0, 16).map((id) => [id, "file"]),
@@ -1402,11 +1406,21 @@ describe("the picked shared drives' content", () => {
         within: true,
       },
       full: { found: { t0: "text", t1: "text" }, reads: 1, within: true },
+      // The room it held is given back to the large file after it.
+      moved: {
+        found: {
+          moved: null,
+          ...Object.fromEntries(many.slice(0, 13).map((id) => [id, "file"])),
+          b0: "file",
+        },
+        reads: 1,
+        within: true,
+      },
     });
   });
 
   // Stubs again: only they can hold an answer back and see what is under way.
-  it("reads four files at once, and after one fails asks for no other, failing once those under way have ended", async () => {
+  it("reads three files at once, and after one fails asks for no other, failing once those under way have ended", async () => {
     const underWay = new Set<string>();
     const asked: string[] = [];
     let most = 0;
@@ -1422,7 +1436,8 @@ describe("the picked shared drives' content", () => {
       underWay.add(id);
       most = Math.max(most, underWay.size);
       asked.push(id);
-      await scheduler.wait(1);
+      // Once one is to fail, the others take longer than it does.
+      await scheduler.wait(failing.size > 0 && !failing.has(id) ? 50 : 1);
       underWay.delete(id);
       if (failing.has(id)) {
         throw new Error("Google is down");
@@ -1444,15 +1459,16 @@ describe("the picked shared drives' content", () => {
     const read = await readAll();
     expect({ ids: read.map(({ id }) => id), most }).toStrictEqual({
       ids,
-      most: 4,
+      most: 3,
     });
 
     asked.length = 0;
     failing.add("f1");
     await expect(readAll()).rejects.toThrow("Google is down");
-    expect({ underWay: underWay.size, tried: asked.length < 12 }).toStrictEqual(
-      { underWay: 0, tried: true }
-    );
+    expect({ underWay: underWay.size, asked }).toStrictEqual({
+      underWay: 0,
+      asked: ["f0", "f1", "f2"],
+    });
   });
 
   // The content read's own function, with a stub API: connect's isolate
