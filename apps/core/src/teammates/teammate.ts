@@ -99,6 +99,7 @@ import type {
   Taught,
   withTakenOut as WithTakenOut,
 } from "./lessons.ts";
+import { deleteDrafts, oldDrafts, unlistDeleted } from "./old-drafts.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./tally.ts";
 import {
   failureCodeOf,
@@ -1802,6 +1803,17 @@ export class Teammate extends CoreObject {
         "working"
       );
       await checkAddresses(this.env, teammateId, edges);
+      // Before an open one in the same words is taken for it: that is another request's.
+      if (
+        this.#sql
+          .exec(
+            "select 1 from erasure_cleanup where kind='request' and lookup=?",
+            request
+          )
+          .toArray().length
+      ) {
+        return refuse("excluded");
+      }
       const made = await this.#madeFor(
         teammateId,
         request,
@@ -1824,16 +1836,6 @@ export class Teammate extends CoreObject {
         if (may.includes(false)) {
           throw workflowResourceErrors.create("workflow.teammate_may_not_read");
         }
-      }
-      if (
-        this.#sql
-          .exec(
-            "select 1 from erasure_cleanup where kind='request' and lookup=?",
-            request
-          )
-          .toArray().length
-      ) {
-        return refuse("excluded");
       }
       await this.#reach({ teammateId, generation }, target, edges);
       const id = `tmmsg_${crypto.randomUUID()}`;
@@ -4209,12 +4211,37 @@ export class Teammate extends CoreObject {
       this.#sql.exec("delete from playbook_versions");
       this.#sql.exec("delete from facts");
       this.#sql.exec("delete from erasure_cleanup");
+      this.#sql.exec("delete from addressed_threads");
       this.#sql.exec("update meta set terminal=1,prepare_until=null");
     });
     for (const id of this.#writers.keys()) {
       this.#stop(id);
     }
     this.#wake();
+  }
+
+  /**
+   * Deletes a batch of what is past its time at `now` (`oldDrafts`), here and
+   * then, with nobody waiting for it, in the lists. Answers how many went
+   * from those.
+   */
+  async clearOld(now: number): Promise<number> {
+    const [meta] = this.#sql.exec("select 1 from meta").toArray();
+    if (meta === undefined) {
+      return 0;
+    }
+    await this.#serial(() => {
+      // Nothing is left to find in one that was erased.
+      const busy = [...this.#looks].map(({ draftId }) => draftId);
+      const ids = oldDrafts(this.#sql, now, busy);
+      this.ctx.storage.transactionSync(() => {
+        deleteDrafts(this.#sql, ids);
+      });
+      if (ids.length > 0) {
+        log.info("teammate.old_drafts_cleared", { count: ids.length });
+      }
+    });
+    return await unlistDeleted(this.env.DB, this.#sql, this.#id());
   }
 
   /**
@@ -4228,7 +4255,9 @@ export class Teammate extends CoreObject {
   }: Cleanup) {
     const said = this.#sql
       .exec<{ id: string }>(
-        "select t.id from threads t join drafts d on d.thread_id=t.id where (t.contact_hash=?1 or t.person_id=?1) and json_extract(d.mail,'$.addressed')",
+        `select t.id from threads t join drafts d on d.thread_id=t.id where (t.contact_hash=?1 or t.person_id=?1) and json_extract(d.mail,'$.addressed')
+        union
+        select thread_id id from addressed_threads where contact_hash=?1 or person_id=?1`,
         lookup
       )
       .toArray();
@@ -4306,6 +4335,10 @@ export class Teammate extends CoreObject {
           this.#unask();
           this.#sql.exec(
             `delete from facts where ${person ? "person_id=?1 or about_id=?1" : "contact_hash=?1"}`,
+            lookup
+          );
+          this.#sql.exec(
+            `delete from addressed_threads where ${person ? "person_id=?1" : "contact_hash=?1"}`,
             lookup
           );
           const affected = this.#sql

@@ -36,6 +36,7 @@ import { ThreadPlan } from "../cards/build-progress.tsx";
 import type { ThreadBuild } from "../cards/build-progress.tsx";
 import { ConnectorProposalCard } from "../cards/connector-proposal-card.tsx";
 import { DocumentCard, documentsIn } from "../cards/document-card.tsx";
+import { NameCard } from "../cards/name-card.tsx";
 import { NoteCard } from "../cards/note-card.tsx";
 import { ReplyCard } from "../cards/reply-card.tsx";
 import { SavedMemoryLine } from "../cards/saved-memory.tsx";
@@ -177,6 +178,8 @@ interface AnswerContext extends StepContext {
   waiting: string | undefined;
   /** The Soul waiting for the person's yes, by the message that proposed it. */
   soulWaiting: number | undefined;
+  /** The last name a Soul proposed for itself, by the result that holds it. */
+  renaming: number | undefined;
   /** The draft that what the person just asked may change (`askedOver`). */
   replyAsked: string | undefined;
   /** What Build it made of each plan, by the call that proposed it. */
@@ -208,6 +211,12 @@ const AnswerAfter = ({
     const note = context.results.get(callId)?.note;
     return note === undefined ? [] : [{ callId, note }];
   });
+  const renames = reply.tools.flatMap(({ callId }) => {
+    const result = context.results.get(callId);
+    return result?.rename === undefined || result.id !== context.renaming
+      ? []
+      : [{ callId, rename: result.rename }];
+  });
   const { appPlan } = reply;
   if (
     reply.secretRequest === undefined &&
@@ -215,7 +224,8 @@ const AnswerAfter = ({
     reply.soul === undefined &&
     appPlan === undefined &&
     proposals.length === 0 &&
-    notes.length === 0
+    notes.length === 0 &&
+    renames.length === 0
   ) {
     return null;
   }
@@ -236,6 +246,9 @@ const AnswerAfter = ({
       ))}
       {notes.map(({ callId, note }) => (
         <NoteCard key={callId} note={note} />
+      ))}
+      {renames.map(({ callId, rename }) => (
+        <NameCard key={callId} proposal={rename} />
       ))}
       {reply.planned === undefined ? null : (
         <ThreadPlan
