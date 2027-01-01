@@ -93,6 +93,12 @@ const styles = stylex.create({
     [frameVars.stageTop]: `calc(${size.sidebarCardGap} + ${notices} + ${studioBar})`,
     display: "contents",
   }),
+  // Beside a studio what reaches along the page's end starts at its stage.
+  besideStudio: {
+    [frameVars.edgeTop]: frameVars.stageTop,
+    [frameVars.touchEdgeTop]: `calc(${frameVars.stageTop} + ${space["4"]})`,
+    [frameVars.mistTop]: size.hairline,
+  },
   // Clip the banners independently of pages that clip themselves. The
   // sidebar trigger stands outside this box so it can sit below them.
   bannerEdges: {
@@ -378,7 +384,12 @@ export const AppFrame = ({
     // Damsko's Toaster (below) is the app's one place for toasts: a page
     // mounts none of its own and calls Damsko's `toast`.
     <HeaderPresenceProvider>
-      <div {...stylex.props(styles.shell(`${noticesHeight}px`, studioBar))}>
+      <div
+        {...stylex.props(
+          styles.shell(`${noticesHeight}px`, studioBar),
+          studioBarHeight !== null && styles.besideStudio
+        )}
+      >
         <SidebarProvider {...frameSidebar}>
           <AppSidebar core={core} identity={identity} />
           {panels === undefined ? (

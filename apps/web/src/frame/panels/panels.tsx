@@ -13,7 +13,6 @@
 // The group is always there, with or without panels: the page's card is the same element before,
 // while and after a panel stands beside it, so a page keeps its scroll place, its fields' text and
 // its state when a chat opens (the panels' side is simply at no width, with nothing in it).
-import { sidebarWrapperMarker } from "@grasp-os/ui/components/sidebar.stylex";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -47,8 +46,6 @@ import { afterMove, afterPaint } from "./move-time.ts";
 import { gutterMarker, panelFoot } from "./open-margin.stylex.ts";
 import { CARD, PAGE, SHELL } from "./shell.ts";
 
-/** A studio's page (frame/studio-frame.tsx), whose bar ends on its card's edge. */
-const STUDIO = ":has([data-own-card])";
 /** A window a finger can touch, whatever else points in it. */
 const TOUCH = "@media (any-pointer: coarse)";
 
@@ -366,11 +363,8 @@ const styles = stylex.create({
     marginBlockStart: {
       default: null,
       [media.lg]: {
-        default: null,
-        [stylex.when.ancestor(STUDIO, sidebarWrapperMarker)]: {
-          default: frameVars.stageTop,
-          [TOUCH]: `calc(${frameVars.stageTop} + ${space["4"]})`,
-        },
+        default: frameVars.edgeTop,
+        [TOUCH]: frameVars.touchEdgeTop,
       },
     },
     width: size.sidebarCardGap,

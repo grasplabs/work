@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { askedRound } from "./asked-styles.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import { chatFrom } from "./seeded-chats.ts";
@@ -147,25 +148,8 @@ test("no style asks what holds the whole page what is in it", async ({
   const page = await pageOf(member);
   await page.goto("/");
   await expect(page.getByRole("main")).toBeVisible();
-  // `.card:has(…) *`, StyleX's `when.ancestor(":has(…)", marker)`: with the
-  // marker round the page, the browser works out every style in it again on
-  // each popup, tooltip and streamed word.
-  const asked = await page.evaluate(() => {
-    const css = [...document.styleSheets]
-      .flatMap((sheet) => [...sheet.cssRules])
-      .map((rule) => rule.cssText)
-      .join("\n");
-    const markers = [
-      ...css.matchAll(/:where\(\.(?<marker>[\w-]+)[^\s),]*:has\(/gu),
-    ].map(({ groups }) => groups?.marker ?? "");
-    return {
-      found: markers.length > 0,
-      roundThePage: markers.filter(
-        (marker) => document.querySelector(`.${marker} main`) !== null
-      ),
-    };
-  });
-  expect(asked).toStrictEqual({ found: true, roundThePage: [] });
+  const asked = await askedRound(page, "main");
+  expect(asked).toStrictEqual({ found: true, round: [] });
 });
 
 test("over a Soul's dark page the frame's buttons are white, and in the page's own ink while it is scrolled away", async ({

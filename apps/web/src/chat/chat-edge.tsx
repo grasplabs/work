@@ -1,4 +1,3 @@
-import { sidebarWrapperMarker } from "@grasp-os/ui/components/sidebar.stylex";
 import {
   colors,
   duration,
@@ -19,8 +18,6 @@ import { useOpenChat } from "./chat-presence.ts";
 import { chatKey } from "./global-chat.tsx";
 
 const active = ":is(:hover, :focus-visible)";
-/** A studio's page (frame/studio-frame.tsx), whose bar ends on its card's edge. */
-const STUDIO = ":has([data-own-card])";
 const cardInnerRadius = `max(0px, calc(${radius.md} - ${size.hairline}))`;
 const cardEdgeOffset = {
   default: size.sidebarCardGap,
@@ -39,14 +36,7 @@ const styles = stylex.create({
     position: "fixed",
     // Beside a studio's stage alone, from its top edge, never over the end
     // of the bar above it, where Publish stands, however tall that bar is.
-    insetBlockStart: {
-      default: 0,
-      [media.lg]: {
-        default: 0,
-        [stylex.when.ancestor(STUDIO, sidebarWrapperMarker)]:
-          frameVars.stageTop,
-      },
-    },
+    insetBlockStart: { default: 0, [media.lg]: frameVars.edgeTop },
     insetBlockEnd: 0,
     insetInlineEnd: 0,
     // 6px inside the card + card border (lg+) + outer end shell gutter (13px at lg+,
@@ -76,13 +66,7 @@ const styles = stylex.create({
   // Feather-soft curved-edge paper-mist gradient flush with the card's inner end edge.
   mist: {
     // On a studio's stage it starts just inside the stage's own line.
-    insetBlockStart: {
-      default: 0,
-      [media.lg]: {
-        default: `calc(${size.sidebarCardGap} + ${size.hairline})`,
-        [stylex.when.ancestor(STUDIO, sidebarWrapperMarker)]: size.hairline,
-      },
-    },
+    insetBlockStart: { default: 0, [media.lg]: frameVars.mistTop },
     insetBlockEnd: {
       default: 0,
       [media.lg]: `calc(${size.sidebarCardGap} + ${size.hairline})`,

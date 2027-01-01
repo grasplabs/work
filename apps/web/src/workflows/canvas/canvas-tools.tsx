@@ -20,7 +20,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { canvasBehaviour } from "./canvas-behaviour.ts";
 import type { Edge } from "./canvas-behaviour.ts";
-import { canvasDock } from "./canvas-dock.stylex.ts";
+import { canvasDock, dockMarker } from "./canvas-dock.stylex.ts";
 import { styles } from "./canvas.styles.ts";
 import { FindStep } from "./find-step.tsx";
 
@@ -34,7 +34,7 @@ export const ROOM_ABOVE = 72;
 const BESIDE_FOOT = 18;
 
 /** A step's panel or a tool's window is open on the canvas (canvas-dock.stylex.ts). */
-const DOCK_OPEN = ":has([data-canvas-dock]:not(:empty))";
+const DOCK_OPEN = ":not(:empty)";
 
 /** Where each of the frame's arrows stands, clear of what floats there. */
 const edges = stylex.create({
@@ -47,7 +47,7 @@ const edges = stylex.create({
       [canvasDock.docked]: BESIDE_FOOT,
       [canvasDock.snug]: {
         default: BESIDE_FOOT,
-        [stylex.when.ancestor(DOCK_OPEN)]: ROOM_ABOVE,
+        [stylex.when.siblingBefore(DOCK_OPEN, dockMarker)]: ROOM_ABOVE,
       },
     },
   },
@@ -57,7 +57,7 @@ const edges = stylex.create({
       default: space["4"],
       [canvasDock.docked]: {
         default: space["4"],
-        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.clear,
+        [stylex.when.siblingBefore(DOCK_OPEN, dockMarker)]: canvasDock.clear,
       },
     },
   },
@@ -68,7 +68,7 @@ const edges = stylex.create({
       default: 0,
       [canvasDock.docked]: {
         default: 0,
-        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.reach,
+        [stylex.when.siblingBefore(DOCK_OPEN, dockMarker)]: canvasDock.reach,
       },
     },
   },
@@ -79,7 +79,7 @@ const edges = stylex.create({
       default: 0,
       [canvasDock.docked]: {
         default: 0,
-        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.reach,
+        [stylex.when.siblingBefore(DOCK_OPEN, dockMarker)]: canvasDock.reach,
       },
     },
   },

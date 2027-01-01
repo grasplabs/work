@@ -2,6 +2,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { askedRound } from "./asked-styles.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import { dockedChat } from "./side-chat.ts";
@@ -116,6 +117,10 @@ test("a builder sees the draft and someone who uses it the live version, recover
       .getByRole("listitem", { name: "Tell finance", exact: true })
   ).toBeAttached();
   await expect(built.step("Tell finance")).toBeVisible();
+  // Nor does a letter typed in a step's panel style every step anew.
+  expect(await askedRound(page, '[aria-label="Diagram"] li')).toMatchObject({
+    round: [],
+  });
 
   // From a step's menu on the canvas, its builder deletes it with the mouse.
   await built.step("Say thanks").hover();

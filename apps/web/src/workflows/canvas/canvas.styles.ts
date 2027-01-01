@@ -14,7 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { canvasBar } from "../../frame/canvas-bar.stylex.ts";
 import { corners } from "../corners.stylex.ts";
-import { canvasDock } from "./canvas-dock.stylex.ts";
+import { canvasDock, canvasVars, dockMarker } from "./canvas-dock.stylex.ts";
 
 // How a workflow's canvas looks (workflow-canvas.tsx): one set of styles, as
 // its cards, lines and controls share most of them.
@@ -30,7 +30,7 @@ const TOUCH = "@media (hover: none)";
 const COARSE = "@media (pointer: coarse)";
 
 /** A step's panel or a tool's window is open on the canvas (canvas-dock.stylex.ts). */
-const DOCK_OPEN = ":has([data-canvas-dock]:not(:empty))";
+const DOCK_OPEN = ":not(:empty)";
 /** A picker of a step to add is open on the canvas (action-picker.tsx's `data-step-picker`). */
 const PICKING = ":has([data-step-picker][aria-expanded='true'])";
 
@@ -66,6 +66,7 @@ export const styles = stylex.create({
     flexBasis: 0,
     minHeight: "24rem",
     overscrollBehavior: "none",
+    [canvasVars.notice]: { default: "flex", [PICKING]: "none" },
   },
   // The frame: it clips the drawing and takes the gestures, on the ground of
   // every builder (frame/blueprint-canvas.tsx), edge to edge in the page's
@@ -522,7 +523,7 @@ export const styles = stylex.create({
       default: space["4"],
       [canvasDock.docked]: {
         default: space["4"],
-        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.clear,
+        [stylex.when.siblingBefore(DOCK_OPEN, dockMarker)]: canvasDock.clear,
       },
     },
     display: "flex",
@@ -533,9 +534,8 @@ export const styles = stylex.create({
   // the picker of a step to add is open over it (action-picker.tsx).
   notice: {
     display: {
-      default: "flex",
+      default: canvasVars.notice,
       ":empty": "none",
-      [stylex.when.ancestor(PICKING)]: "none",
     },
     minWidth: 0,
     pointerEvents: "auto",
@@ -550,7 +550,7 @@ export const styles = stylex.create({
       default: space["4"],
       [canvasDock.docked]: {
         default: space["4"],
-        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.clear,
+        [stylex.when.siblingBefore(DOCK_OPEN, dockMarker)]: canvasDock.clear,
       },
     },
     insetBlockEnd: space["4"],

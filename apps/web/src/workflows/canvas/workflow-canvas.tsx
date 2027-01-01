@@ -18,6 +18,7 @@ import { firstPathOf } from "../choice-paths.ts";
 import { scopePaths, topSteps } from "../draft-document.ts";
 import type { StepListAt } from "../draft-document.ts";
 import { canvasBehaviour } from "./canvas-behaviour.ts";
+import { dockMarker } from "./canvas-dock.stylex.ts";
 import { Lines, Loops, Stages, Ways } from "./canvas-drawing.tsx";
 import { createHover } from "./canvas-hover.ts";
 import { END_ID, START_ID, layoutOf, ruleKey } from "./canvas-layout.ts";
@@ -840,7 +841,7 @@ export const WorkflowCanvas = ({
         }
       }}
       ref={canvasBox}
-      {...stylex.props(styles.canvas, stylex.defaultMarker())}
+      {...stylex.props(styles.canvas)}
     >
       <p id={help} {...stylex.props(visuallyHidden)}>
         {t`Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around.`}
@@ -848,9 +849,8 @@ export const WorkflowCanvas = ({
       {frame}
       {/* Right after the steps, so Tab reaches it before the bar at its foot. */}
       <div
-        data-canvas-dock=""
         ref={setDock}
-        {...stylex.props(styles.dock, barOver && styles.dockUnder)}
+        {...stylex.props(styles.dock, dockMarker, barOver && styles.dockUnder)}
       >
         {panel === undefined ? null : (
           <div ref={panelBox} {...stylex.props(styles.stepPanel)}>
