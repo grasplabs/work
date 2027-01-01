@@ -159,8 +159,8 @@ const styles = stylex.create({
   },
   // Over an open document the card it stands in gives it its place.
   footerOver: {
-    paddingInline: space["1"],
-    paddingBlockEnd: space["1"],
+    paddingInline: space["2"],
+    paddingBlockEnd: space["2"],
   },
   ideas: {
     display: "flex",

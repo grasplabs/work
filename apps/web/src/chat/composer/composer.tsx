@@ -131,11 +131,15 @@ const styles = stylex.create({
   },
   // Over an open document: a card from the start, its words on a line of
   // their own, in the same round as what it stands in, its lines as close as
-  // the capsule's.
+  // the capsule's. It lies flat in that card, with a line lighter than the
+  // card's own, also while someone writes in it.
   card: {
     display: "contents",
     pointerEvents: "auto",
-    "--damsko-prompt-input-radius": "18px",
+    "--damsko-prompt-input-radius": "16px",
+    "--damsko-shadow-color-soft": "transparent",
+    "--damsko-bevel-muted-border": colors.borderStrongColor,
+    "--damsko-prompt-input-border-focus": colors.border,
     "--damsko-control-sm": size.controlXs,
   },
   cardAbout: {

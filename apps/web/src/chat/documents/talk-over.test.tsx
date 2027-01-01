@@ -12,7 +12,13 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-const Talk = ({ said }: { said: { id: number; words: string } }) => {
+const Talk = ({
+  said,
+  withSoul,
+}: {
+  said: { id: number; words: string };
+  withSoul: boolean;
+}) => {
   const [expanded, setExpanded] = useState(false);
   return (
     <TalkOver
@@ -22,19 +28,20 @@ const Talk = ({ said }: { said: { id: number; words: string } }) => {
       said={said}
       soul={undefined}
       thread={<p data-thread />}
+      withSoul={withSoul}
       works={undefined}
     />
   );
 };
 
-const shows = (said: { id: number; words: string }) => {
+const shows = (said: { id: number; words: string }, withSoul = false) => {
   act(() => {
     const host = document.createElement("div");
     document.body.append(host);
     root ??= createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <Talk said={said} />
+        <Talk said={said} withSoul={withSoul} />
       </I18nProvider>
     );
   });
@@ -64,6 +71,11 @@ describe("the chat over a document", () => {
     press();
     press();
     expect(head()?.textContent).toBe("Grasp");
+  });
+
+  it("never says Grasp for a Soul that is still being read", () => {
+    shows({ id: 1, words: "Here is the plan." }, true);
+    expect(head()?.textContent).toBe("");
   });
 
   it("draws its thread once it is opened, and keeps it out of reach while folded", () => {

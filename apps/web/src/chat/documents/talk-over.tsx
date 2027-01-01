@@ -31,11 +31,13 @@ import { TurningWords } from "../thread/working-words.tsx";
 // the thread is folded shows its first words in that line until it is opened.
 
 /** How much of the document's foot the folded card covers, with a step over it, in CSS pixels. */
-export const talkCovers = 176;
+export const talkCovers = 180;
 
 /** How high the thread shows over the box: no higher than leaves the document its top. */
 const TALK = `min(23.5rem, calc(var(--visual-viewport-height, 100dvh) - 18rem))`;
 const EASE = duration.ease;
+/** The card's own line, darker than that of the box in it: the two lie close together. */
+const LINE = `0 0 0 ${size.hairline} color-mix(in oklab, ${colors.foreground} 8%, transparent)`;
 
 const comes = stylex.keyframes({ from: { opacity: 0 } });
 
@@ -49,21 +51,20 @@ const styles = stylex.create({
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
-    width: `min(558px, 100% - 2 * ${space["2"]})`,
-    borderRadius: "22px",
+    width: `min(566px, 100% - 2 * ${space["2"]})`,
+    borderRadius: "24px",
     overflow: "hidden",
     backgroundColor: colors.card,
-    boxShadow: shadow.sm,
+    boxShadow: `${LINE}, ${shadow.sm}`,
     fontFamily: font.sans,
-    transitionProperty: "width, inset-block-end, border-radius, box-shadow",
+    transitionProperty: "width, inset-block-end, box-shadow",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: EASE,
   },
   cardOpen: {
     insetBlockEnd: { default: "5px", [media.maxSm]: space["2"] },
-    width: `min(567px, 100% - 2 * ${space["2"]})`,
-    borderRadius: "24px",
-    boxShadow: shadow.lg,
+    width: `min(575px, 100% - 2 * ${space["2"]})`,
+    boxShadow: `${LINE}, ${shadow.lg}`,
   },
   folds: { transitionDuration: duration.leave },
   // The whole line opens and folds it.
@@ -166,8 +167,10 @@ const styles = stylex.create({
 
 /** What goes on in the chat now. */
 export interface TalkNow {
-  /** Who it is with: none for Grasp itself. */
+  /** The Soul it is with, once read. */
   soul: ThreadSoul | undefined;
+  /** Whether it is with a Soul, known before `soul` is read: else it is with Grasp itself. */
+  withSoul: boolean;
   /** What they do now, in words; none while they do nothing. */
   works: string | undefined;
   /** The chat's last answer, and how it starts. */
@@ -178,12 +181,13 @@ export interface TalkNow {
 const Head = ({
   id,
   soul,
+  withSoul,
   works,
   answered,
   expanded,
   drawn,
   onExpanded,
-}: Pick<TalkNow, "soul" | "works"> & {
+}: Pick<TalkNow, "soul" | "withSoul" | "works"> & {
   /** What it opens. */
   id: string;
   /** How the answer that came while the thread was folded starts. */
@@ -194,7 +198,8 @@ const Head = ({
 }) => {
   const { t } = useLingui();
   const now = expanded ? undefined : (works ?? answered);
-  const name = soul?.name ?? "Grasp";
+  // A Soul that is still being read is never shown as Grasp.
+  const name = soul?.name ?? (withSoul ? "" : "Grasp");
   return (
     <button
       aria-controls={id}
@@ -211,9 +216,8 @@ const Head = ({
       )}
     >
       <span {...stylex.props(styles.who)}>
-        {soul === undefined ? (
-          <Icon icon={GraspMark} />
-        ) : (
+        {soul === undefined && !withSoul ? <Icon icon={GraspMark} /> : null}
+        {soul === undefined ? null : (
           <SoulHead
             beside={works}
             look={lookOf(soul)}
@@ -254,6 +258,7 @@ const useUnseen = (
 
 export const TalkOver = ({
   soul,
+  withSoul,
   works,
   said,
   expanded,
@@ -292,6 +297,7 @@ export const TalkOver = ({
         id={id}
         onExpanded={onExpanded}
         soul={soul}
+        withSoul={withSoul}
         works={works}
       />
       <output {...stylex.props(visuallyHidden)}>{works ?? answered}</output>

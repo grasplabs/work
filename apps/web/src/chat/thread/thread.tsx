@@ -617,6 +617,7 @@ export const ChatThread = ({
   };
   const overDocument = overOf(renderOver, {
     soul,
+    withSoul,
     works: nowOf(isSettled, works, workingLabel),
     said: saidIn(messages),
   });
