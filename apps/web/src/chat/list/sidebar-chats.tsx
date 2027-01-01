@@ -92,9 +92,8 @@ const WaitingMark = () => {
 const recentCount = 5;
 
 /**
- * Renaming and archiving a chat from its row, then reading the page again,
- * so the sidebar's list and the chat show the change. A row has no place
- * of its own to say it failed: a toast says it.
+ * Renaming and archiving a chat from its row (`useChatChanged`). A row has
+ * no place of its own to say it failed: a toast says it.
  */
 const useRowChanges = () => {
   const { t } = useLingui();

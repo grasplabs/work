@@ -13,6 +13,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import type { Mock } from "vite-plus/test";
 
 import { useFrameRead } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
@@ -31,10 +32,13 @@ const waiting: FrameRead<number> = {
 };
 
 /**
- * Renames a chat on the page at `path`, which the frame shows once it read
- * its own again: how often the page's loader ran for it.
+ * The page at `path`, every page's loader `page`. `rename` renames a chat
+ * on it and waits until the frame read its own again for it.
  */
-const readAfterRename = async (path: string) => {
+const shownAt = async (
+  path: string,
+  page: Mock<(at: string) => Promise<null>>
+) => {
   const session = {
     chats: {
       rename: async () => {
@@ -48,7 +52,6 @@ const readAfterRename = async (path: string) => {
       action: (reached: typeof session) => Promise<T>
     ): Promise<T> => await action(session),
   };
-  const page = vi.fn<() => null>(() => null);
   const counted: FrameRead<number> = {
     ...waiting,
     read: async (reached) => {
@@ -80,7 +83,11 @@ const readAfterRename = async (path: string) => {
     component: Frame,
   });
   const under = (at: string) =>
-    createRoute({ getParentRoute: () => shell, path: at, loader: page });
+    createRoute({
+      getParentRoute: () => shell,
+      path: at,
+      loader: async () => await page(at),
+    });
   const router: AnyRouter = createRouter({
     routeTree: rootRoute.addChildren([
       shell.addChildren([
@@ -110,16 +117,17 @@ const readAfterRename = async (path: string) => {
     );
     await router.load();
   });
-  page.mockClear();
-  frameReads = 0;
-  await act(async () => {
-    host.querySelector("button")?.click();
-    await Promise.resolve();
-  });
-  await vi.waitFor(() => {
-    expect(frameReads).toBe(1);
-  });
-  return page.mock.calls.length;
+  const rename = async () => {
+    frameReads = 0;
+    await act(async () => {
+      host.querySelector("button")?.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(frameReads).toBeGreaterThan(0);
+    });
+  };
+  return { router, rename };
 };
 
 describe("a chat renamed beside a page", () => {
@@ -131,8 +139,15 @@ describe("a chat renamed beside a page", () => {
       "/apps/a-1",
       "/workflows/w-1",
     ]) {
+      const page = vi.fn<(at: string) => Promise<null>>(
+        async () => await Promise.resolve(null)
+      );
       // oxlint-disable-next-line no-await-in-loop -- one page after another
-      read[path] = await readAfterRename(path);
+      const { rename } = await shownAt(path, page);
+      page.mockClear();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await rename();
+      read[path] = page.mock.calls.length;
     }
     expect(read).toStrictEqual({
       "/chats/c-1": 1,
@@ -140,5 +155,31 @@ describe("a chat renamed beside a page", () => {
       "/apps/a-1": 0,
       "/workflows/w-1": 0,
     });
+  });
+
+  it("has Home read the chats again where one is renamed while Home is on its way", async () => {
+    const first = Promise.withResolvers<null>();
+    let homeReads = 0;
+    const page = vi.fn<(at: string) => Promise<null>>(async (at) => {
+      if (at !== "/inbox") {
+        return null;
+      }
+      homeReads += 1;
+      return homeReads === 1 ? await first.promise : null;
+    });
+    const { router, rename } = await shownAt("/apps/a-1", page);
+    act(() => {
+      void router.navigate({ to: "/inbox" });
+    });
+    await vi.waitFor(() => {
+      expect(homeReads).toBe(1);
+    });
+    await rename();
+    first.resolve(null);
+    await vi.waitFor(() => {
+      expect(router.state.location.pathname).toBe("/inbox");
+      expect(router.state.status).toBe("idle");
+    });
+    expect(homeReads).toBe(2);
   });
 });

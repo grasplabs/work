@@ -4,8 +4,9 @@ import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import { frameChanged } from "../frame/frame-read.ts";
 
 /**
- * The pages whose own read names the person's chats: a chat's own page, and
- * Home, which names the chat that asked for each change that waits.
+ * The pages whose own read shows the person's chats: a chat's own page, and
+ * Home, which names the chat that asked for each change that waits and
+ * leaves out the news of an archived one.
  */
 const pagesNamingChats: ReadonlySet<string> = new Set<
   RouteIds<RegisteredRouter["routeTree"]>
@@ -16,18 +17,19 @@ const pagesNamingChats: ReadonlySet<string> = new Set<
  * the archive: reads the page again where it names their chats, and on any
  * other only what the frame reads for itself (frame/frame-read.ts). Core
  * pushes the list of chats as it changes (list/chat-list.ts), so an App or
- * a workflow open beside it stays as it is. Every route of a page is read
- * again by `router.invalidate`, whatever its filter.
+ * a workflow open beside it stays as it is. On the way to another page both
+ * pages are read: the one on its way may have read the chats before.
  */
 export const useChatChanged = (): (() => Promise<void>) => {
   const router = useRouter();
   return async () => {
-    if (
-      router.state.matches.some(({ routeId }) => pagesNamingChats.has(routeId))
-    ) {
-      await router.invalidate();
-    } else {
+    const { matches, status } = router.state;
+    const named = matches.some(({ routeId }) => pagesNamingChats.has(routeId));
+    if (!named) {
       frameChanged();
+    }
+    if (named || status === "pending") {
+      await router.invalidate();
     }
   };
 };
