@@ -241,6 +241,9 @@ export const PictureTile = ({
         {kept === undefined ? null : (
           <img
             alt=""
+            // Core's copy is never cached, so a long chat would load every
+            // picture at each opening, the ones in view behind the rest.
+            loading="lazy"
             onError={own === undefined ? onError : undefined}
             onLoad={onKept}
             src={kept}
