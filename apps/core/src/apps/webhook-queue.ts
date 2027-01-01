@@ -33,7 +33,7 @@ import type { FunctionRequest } from "./functions/functions.ts";
 // a form's submission answered. Apart, so the App's own modules queue
 // without reaching the webhooks' settings. What is queued has the clock send
 // it in a moment (`sendWebhooksSoon`), never by whoever queued it. Behind a
-// backlog a lone new delivery can wait up to about twenty seconds for the
+// backlog a lone new delivery can wait up to about a minute for the
 // next drain (webhooks.ts `deliveryPaceMs`).
 //
 // How asking the clock can go wrong, and how each is closed:
@@ -52,8 +52,8 @@ import type { FunctionRequest } from "./functions/functions.ts";
 //   (webhooks.ts `webhooksDue`), and each failed delivery keeps its backoff.
 // - A receiver flooded: a webhook is sent one delivery at a time, the next
 //   once it answered. All the organization's webhooks together are sent about
-//   300 a minute while a backlog lasts (webhooks.ts `deliveryPaceMs`): three
-//   drains of a hundred, where the minute alone gave one.
+//   100 a minute while a backlog lasts (webhooks.ts `deliveryPaceMs`): one
+//   drain of a hundred, as the minute alone gave.
 
 /**
  * How long a form's submission told, and a delivery settled, is kept:
@@ -68,7 +68,7 @@ export const webhooksTask = "apps.webhooks";
 
 /**
  * Has the clock send the deliveries just committed in a moment, or behind a
- * backlog in up to about twenty seconds (webhooks.ts `deliveryPaceMs`).
+ * backlog in up to about a minute (webhooks.ts `deliveryPaceMs`).
  */
 export const sendWebhooksSoon = (env: Env): void => {
   runSoon(env, webhooksTask);

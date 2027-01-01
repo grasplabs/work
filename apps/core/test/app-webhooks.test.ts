@@ -955,7 +955,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     }
   );
 
-  it("keeps the next drain away as long as what the last one took is worth, a hundred for twenty seconds, and comes back for no more than waits", async () => {
+  it("keeps the next drain away as long as what the last one took is worth, a hundred for a minute, and comes back for no more than waits", async () => {
     const builder = await personApi("builder");
     const { app } = await notesApp(builder);
     const { webhook } = await builder.api.apps.webhooks.add(app, {
@@ -972,11 +972,11 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       return next === undefined ? undefined : next.getTime() - now;
     };
 
-    await expect(after(120)).resolves.toBe(20_000);
+    await expect(after(120)).resolves.toBe(60_000);
     // The twenty left; a drain that finds nothing is one taken too.
-    await expect(after(0)).resolves.toBeUndefined();
-    await expect(after(49)).resolves.toBe(10_000);
-    await expect(after(5)).resolves.toBeUndefined();
+    await expect(after(0)).resolves.toBe(12_600);
+    await expect(after(49)).resolves.toBe(30_000);
+    await expect(after(7)).resolves.toBeUndefined();
   });
 
   it("tries a failing receiver again under the same ID, and gives a delivery up after its last try, audited", async () => {

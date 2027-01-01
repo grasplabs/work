@@ -79,7 +79,7 @@ import { formKeptMs } from "./webhook-queue.ts";
 // `app_webhook_deliveries`, in the batch of the change it reports where
 // it can, signs it, and asks connect to send it (connect's
 // network/webhooks.ts); the clock drains it in a moment, or behind a backlog
-// in up to about twenty seconds, asked as a delivery is queued
+// in up to about a minute, asked as a delivery is queued
 // (webhook-queue.ts, with what can go wrong there), and every minute. Threat
 // model, and how each is closed:
 //
@@ -419,15 +419,16 @@ const deliveriesPerDrain = queriesPerInvocationMax / 10;
 
 /**
  * How long each turn a drain took keeps the next drain of its minute away,
- * counted from the drain's start: a hundred, twenty seconds. So a backlog
- * goes out at about 300 a minute over all webhooks, however fast they answer
- * and however often a drain is asked for, and a lone new delivery behind it
- * can wait up to about those twenty seconds. A turn that finds nothing, each
- * webhook's last, counts too: a drain that sent 24 to one webhook took 25
- * turns, the most that cost no more than the clock's own gap
- * (`clockSoonGapMs`).
+ * counted from the drain's start: a hundred, the whole minute. So a backlog
+ * goes out at about 100 a minute over all webhooks, as by the minute alone,
+ * however fast they answer and however often a drain is asked for, and a
+ * lone new delivery behind it can wait for the next minute. Only that
+ * minute's own drain comes sooner, so the first two can follow close on each
+ * other. A turn that finds nothing, each webhook's last, counts too: a drain
+ * that sent seven to one webhook took eight turns, the most that cost no
+ * more than the clock's own gap (`clockSoonGapMs`).
  */
-const deliveryPaceMs = 200;
+const deliveryPaceMs = 600;
 
 /** How many webhooks a drain sends to at once, one delivery each. */
 const webhooksAtOnce = 5;
