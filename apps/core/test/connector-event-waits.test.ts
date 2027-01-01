@@ -3736,6 +3736,46 @@ describe("a minute's delivery", () => {
     });
   });
 
+  it("asks to run again within seconds while events are left that the share for starts didn't reach, and at its next minute once none are", async () => {
+    const admin = await person("admin");
+    const busy = await connection();
+    // Two workflows, each within its room for live runs (`maxLiveRunsPerPrincipal`).
+    const triggers = [
+      await mailTrigger(admin, busy),
+      await mailTrigger(admin, busy),
+    ];
+    const events = 15;
+    await outboxed(
+      Array.from({ length: events }, (_, at) => mail(busy, `conv-${at}`))
+    );
+    const runs: { left: boolean; againMs: number | undefined }[] = [];
+    let { held } = await outboxOf(busy);
+    while (held > 0 && runs.length < 10) {
+      const at = new Date();
+      // oxlint-disable-next-line no-await-in-loop -- one run after another
+      const again = await pumpConnectorEvents(env, at);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      ({ held } = await outboxOf(busy));
+      runs.push({
+        left: held > 0,
+        againMs: again && again.getTime() - at.getTime(),
+      });
+    }
+
+    expect({
+      several: runs.length > 1,
+      runs,
+      started: await Promise.all(triggers.map(startedBy)),
+    }).toStrictEqual({
+      several: true,
+      runs: runs.map(({ left }) => ({
+        left,
+        againMs: left ? 5000 : undefined,
+      })),
+      started: [events, events],
+    });
+  });
+
   it("charges a minute's starts the drains their audited writes start, however many each start makes", async () => {
     const admin = await person("admin");
     // What one start refused for good costs a minute, its audited writes
@@ -3820,11 +3860,12 @@ describe("a minute's delivery", () => {
     const next = await mailTrigger(admin, quiet);
     await outboxed([mail(limited, "conv-held")]);
     await outboxed([mail(quiet, "conv-next")], { retryAt: 1 });
-    await pumpConnectorEvents(env);
+    const again = await pumpConnectorEvents(env);
     const first = {
       limited: await outboxOf(limited),
       quiet: await outboxOf(quiet),
       next: await startedBy(next),
+      again,
     };
     await pumpConnectorEvents(env);
 
@@ -3834,6 +3875,8 @@ describe("a minute's delivery", () => {
       limited: { held: 1, putOff: 0, attempts: 1 },
       quiet: { held: 1, putOff: 0, attempts: 0 },
       next: 0,
+      // No start got anywhere, so nothing is taken up before the minute.
+      again: undefined,
       later: 1,
     });
   });

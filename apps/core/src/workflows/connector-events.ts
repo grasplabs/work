@@ -270,11 +270,16 @@ export const startQueries = (queriesPerInvocationMax * 3) / 10;
 interface Started {
   /** Events to deliver again whole: a trigger's start may go another time. */
   failed: Set<string>;
-  /** Events the share ran out before: taken again next minute, as they are. */
+  /** Events the share ran out before: taken again by the next run, as they are. */
   left: Set<string>;
   /** Each event's stamp, as its triggers read it: its routing reuses it. */
   stampedOf: Map<string, Stamped>;
+  /** Whether any trigger's turn came to an end, rather than going another time. */
+  moved: boolean;
 }
+
+/** How soon a backlog the share for starts left is taken up again, as `runDue`'s. */
+const backlogAgainMs = 5000;
 
 /**
  * `taker`'s turn at `heard` (`startConnectorTrigger`); one that throws
@@ -310,7 +315,7 @@ const turnAt = async (
  * Once the share is spent, no other turn starts:
  * the event it stopped in, and every event after it, is left as connect
  * handed it (`left`), not acknowledged, neither routed nor settled, so
- * connect hands it again the next minute, counting no attempt; the
+ * connect hands it to the next run, counting no attempt; the
  * triggers that started drop out of its takers then (`connectorTakers`),
  * and those held back take their turn again first. An event cut off
  * where it was the minute's first to take turns, none of them getting
@@ -329,6 +334,7 @@ const triggersStarted = async (
     failed: new Set(),
     left: new Set(),
     stampedOf: new Map(),
+    moved: false,
   };
   const fresh = read.filter(({ outboxed: each }) => !each.triggered);
   let takers: Taker[][];
@@ -376,11 +382,12 @@ const triggersStarted = async (
         retry ||= outcome === "retry";
         moved ||= outcome !== "retry";
       }
+      started.moved ||= moved;
       // The minute's first to take turns, which spent its share on turns
       // that all go another time.
       const stuck = first && retry && !moved;
       if (stopped && !stuck) {
-        // Taken again next minute, its started triggers left out then.
+        // Taken again by the next run, its started triggers left out then.
         started.left.add(each.id);
       } else if (retry) {
         started.failed.add(each.id);
@@ -491,7 +498,8 @@ const routedAll = async (
 };
 
 /**
- * Every minute, from the clock (`at`, its time): tells connect who
+ * Every minute, and sooner while a burst lasts (below), from the clock
+ * (`at`, its time): tells connect who
  * listens for events where, and the classes on for anyone, by which
  * connect weighs a poll the vendor refuses (`classesOn`), takes the
  * events it read, and settles them.
@@ -504,7 +512,7 @@ const routedAll = async (
  * back by waits: the events of the first queue start their triggers, in
  * the order connect hands them, while the minute's share of D1 queries for
  * starts lasts (`startQueries`, `triggersStarted`); those it doesn't reach
- * are taken again the next minute, counting no attempt. Routing to waits spends the
+ * are taken again by the next run, counting no attempt. Routing to waits spends the
  * minute's share of D1 queries (event-waits.ts `deliveryQueries`), each
  * event charged the queries its routing actually made: the put-off ones
  * first, then those just triggered, only those with a use
@@ -519,11 +527,17 @@ const routedAll = async (
  * backlog a day long) is put off once its triggers start, so the next
  * minute drops it the same way. One on a connection whose entry an admin
  * hid since it was read is dropped too (`done`).
+ *
+ * Resolves to when it next needs to run: in a few seconds where the share
+ * for starts ran out with events left and some trigger's turn got
+ * somewhere, as the clock's other queues do with a backlog (clock-batch.ts
+ * `runDue`). Each run is an invocation with a share of its own, so a burst
+ * waits no minute for each share it takes. Otherwise at its next minute.
  */
 export const pumpConnectorEvents = async (
   source: Env,
   at: Date = new Date()
-): Promise<void> => {
+): Promise<Date | undefined> => {
   const started = Date.now();
   const { counted: env, spent } = countedWork(source);
   try {
@@ -536,7 +550,7 @@ export const pumpConnectorEvents = async (
   }
   const outboxed = await env.CONNECT.takeConnectorEvents();
   if (outboxed.length === 0) {
-    return;
+    return undefined;
   }
   const settled: Settled = {
     done: [],
@@ -617,4 +631,7 @@ export const pumpConnectorEvents = async (
       at.getTime() - Math.min(...outboxed.map((each) => each.createdAt)),
     elapsedMs: Date.now() - started,
   });
+  return triggers.left.size > 0 && triggers.moved
+    ? new Date(at.getTime() + backlogAgainMs)
+    : undefined;
 };
