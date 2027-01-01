@@ -6,50 +6,59 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
+import { SidebarTrigger, useSidebar } from "@grasp-os/ui/components/sidebar";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
-  duration,
   font,
   media,
   radius,
-  shadow,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Dialog, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { createContext, use, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useEffectEvent,
+  useLayoutEffect,
+  useState,
+} from "react";
+import type { ReactElement, ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { ArtifactWorkspace } from "../../frame/artifact-viewer/artifact-workspace.tsx";
+import { AroundViewer } from "../../frame/artifact-viewer/viewers/viewer-parts.tsx";
+import { useStage } from "../../frame/stage.tsx";
 import { useNarrow } from "../../hooks/use-narrow.ts";
 import { ChangesView } from "./changes-view.tsx";
 import { DocumentMark } from "./document-mark.tsx";
 import { OfficeView } from "./office-view.tsx";
 import { SaveButtons } from "./save-buttons.tsx";
-import { isSlides } from "./work-files.ts";
+import { talkCovers } from "./talk-over.tsx";
+import { isSlides, workFile } from "./work-files.ts";
 import { WorkView } from "./work-view.tsx";
 import { isSameVersion, titleKey, versionsIn } from "./written.ts";
 import type { Version } from "./written.ts";
 
-// Where what an agent wrote is read: over the whole window, as the file it
-// is (office-view.tsx), a Word file's pages, a deck's slides, a
-// spreadsheet's grid, with the chat's other documents as tabs beside it. It
-// shows any version the chat has, what is different in it, and saves it as a
-// file. A phone is too narrow for a page as it prints: there its words and
-// cells stand as wide as the phone does (work-view.tsx). It is UI SDK's
-// dialog, as a sent picture opens (picture-view.tsx).
-
-const ARRIVING = "@starting-style";
-const LEAVING = ":is([data-ending-style])";
+// Where what an agent wrote is read: in the whole room beside the sidebar,
+// which stays (frame/stage.tsx), on a phone over the whole window, as the
+// file it is (office-view.tsx), a Word file's words, a deck's slides, a
+// spreadsheet's grid, the chat's other documents behind its name, and the
+// chat itself going on over its foot (`over`, talk-over.tsx). It shows any
+// version the chat has, what is different in it, and saves it as a file. A
+// phone is too narrow for a page as it prints: there its words and cells
+// stand as wide as the phone does (work-view.tsx). It is UI SDK's dialog,
+// and it opens and closes at once: what is read is there right away.
 
 const styles = stylex.create({
   view: {
     position: "fixed",
     insetInline: 0,
     insetBlockStart: 0,
+    zIndex: 40,
     boxSizing: "border-box",
     width: "100%",
     height: "var(--visual-viewport-height, 100dvh)",
@@ -60,44 +69,67 @@ const styles = stylex.create({
     borderWidth: 0,
     outline: "none",
     overflow: "hidden",
-    backgroundColor: colors.background,
+    backgroundColor: colors.sidebar,
     color: colors.foreground,
     fontFamily: font.sans,
     "::backdrop": { backgroundColor: "transparent" },
-    opacity: { default: 1, [ARRIVING]: 0, [LEAVING]: 0 },
-    transitionProperty: "opacity",
-    transitionDuration: { default: motionVars.ui, [LEAVING]: motionVars.leave },
-    transitionTimingFunction: duration.ease,
+  },
+  // Beside the sidebar it is the page's own card: its room, edge and corners.
+  beside: {
+    position: { default: "fixed", [media.lg]: "absolute" },
+    insetInline: { default: 0, [media.lg]: size.sidebarCardGap },
+    insetBlockStart: { default: 0, [media.lg]: size.sidebarCardGap },
+    insetBlockEnd: { default: null, [media.lg]: size.sidebarCardGap },
+    width: { default: "100%", [media.lg]: "auto" },
+    height: {
+      default: "var(--visual-viewport-height, 100dvh)",
+      [media.lg]: "auto",
+    },
+    borderWidth: { default: 0, [media.lg]: size.hairline },
+    borderStyle: "solid",
+    borderColor: colors.sidebarCardBorder,
+    borderRadius: { default: 0, [media.lg]: radius.md },
+    cornerShape: radius.shape,
   },
   versions: { width: "auto" },
-  // A page to read, on the muted ground: as wide as is read well, a phone's whole width.
-  desk: {
-    boxSizing: "border-box",
-    minHeight: "100%",
-    paddingBlockStart: { default: space["8"], [media.maxSm]: 0 },
-    paddingBlockEnd: `max(${space["8"]}, env(safe-area-inset-bottom))`,
-    paddingInline: { default: space["6"], [media.maxSm]: 0 },
-  },
+  // A page to read: one column, as wide as is read well, a phone's whole
+  // width, all of it to be read clear of what floats at the foot.
   page: {
     boxSizing: "border-box",
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     gap: space["4"],
     width: "100%",
-    maxWidth: "50rem",
+    maxWidth: "47rem",
     marginInline: "auto",
-    paddingBlock: { default: space["12"], [media.maxSm]: space["6"] },
-    paddingInline: { default: space["16"], [media.maxSm]: space["4"] },
-    borderRadius: { default: radius.lg, [media.maxSm]: 0 },
-    backgroundColor: colors.card,
-    boxShadow: { default: shadow.sm, [media.maxSm]: "none" },
+    paddingBlockStart: { default: space["8"], [media.maxSm]: space["6"] },
+    paddingInline: { default: space["6"], [media.maxSm]: space["4"] },
   },
+  clear: (covered: number) => ({
+    paddingBlockEnd: `calc(${covered}px + ${space["8"]})`,
+  }),
 });
+
+/** A document as the chat names it. */
+export interface NamedDocument {
+  /** Its file's name. */
+  name: string;
+  mark: ReactNode;
+}
+
+/** The document that is open, and whether the chat over it shows its thread. */
+export interface OverDocument {
+  file: NamedDocument;
+  expanded: boolean;
+  onExpanded: (expanded: boolean) => void;
+}
 
 interface Documents {
   /** `document` as this chat has it, with the pages it cites; none where its message isn't here. */
   versionOf: (document: ChatDocumentWritten) => Version | undefined;
   open: (document: ChatDocumentWritten) => void;
+  /** The newest version of the document whose file is called `name`. */
+  named: (name: string) => ChatDocumentWritten | undefined;
 }
 
 const DocumentsContext = createContext<Documents | undefined>(undefined);
@@ -209,6 +241,7 @@ const Canvas = ({
   tab: number;
   onTab: (tab: number) => void;
 }) => {
+  const { covered } = use(AroundViewer);
   const { document } = version;
   if (office) {
     return (
@@ -221,16 +254,20 @@ const Canvas = ({
     );
   }
   return (
-    <div {...stylex.props(styles.desk)}>
-      <div {...stylex.props(styles.page)}>
-        {before === undefined ? (
-          <WorkView onTab={onTab} tab={tab} version={version} />
-        ) : (
-          <ChangesView after={version} before={before} />
-        )}
-      </div>
+    <div {...stylex.props(styles.page, styles.clear(covered))}>
+      {before === undefined ? (
+        <WorkView onTab={onTab} tab={tab} version={version} />
+      ) : (
+        <ChangesView after={version} before={before} />
+      )}
     </div>
   );
+};
+
+/** The sidebar's button, where the sidebar is folded: its own is away with it. */
+const FoldedSidebar = () => {
+  const { state, isMobile } = useSidebar();
+  return state === "collapsed" && !isMobile ? <SidebarTrigger /> : null;
 };
 
 /** One of the chat's `documents` open to read. */
@@ -240,6 +277,8 @@ const Reading = ({
   opened,
   onOpened,
   onClose,
+  over,
+  beside,
 }: {
   documents: readonly (readonly Version[])[];
   /** The versions of the one that is open. */
@@ -247,8 +286,11 @@ const Reading = ({
   opened: Opened;
   onOpened: (opened: Opened) => void;
   onClose: () => void;
+  /** The chat over it, by the file that is open. */
+  over: ((file: NamedDocument) => ReactElement) | undefined;
+  /** Whether it stands beside the sidebar. */
+  beside: boolean;
 }) => {
-  const { t } = useLingui();
   const narrow = useNarrow();
   const { picked, changes, tab, first } = opened;
   const at =
@@ -273,10 +315,21 @@ const Reading = ({
   return (
     <ArtifactWorkspace
       actions={<SaveButtons tab={tabShown} version={version} />}
-      backLabel={t`Back to the chat`}
+      start={beside ? <FoldedSidebar /> : null}
       notice={shown > 0 ? document.changed : undefined}
       onClose={onClose}
-      onTab={(id) => {
+      over={
+        over === undefined
+          ? undefined
+          : {
+              covers: talkCovers,
+              drawn: over({
+                name: workFile(document),
+                mark: <DocumentMark document={document} small />,
+              }),
+            }
+      }
+      onFile={(id) => {
         // The one that shows stays as it is, at its version and its sheet.
         if (id === keyOf(first)) {
           return;
@@ -292,7 +345,7 @@ const Reading = ({
       }}
       searchable={!office || (!isSheet && !isSlides(document))}
       shown={keyOf(first)}
-      tabs={documents.flatMap((all) => {
+      files={documents.flatMap((all) => {
         const [one] = all;
         const newest = all.at(-1);
         return one === undefined || newest === undefined
@@ -300,7 +353,7 @@ const Reading = ({
           : [
               {
                 id: keyOf(one.document),
-                title: newest.document.title,
+                name: workFile(newest.document),
                 icon: <DocumentMark document={newest.document} small />,
               },
             ];
@@ -339,17 +392,18 @@ const Reading = ({
   );
 };
 
-/** The chat's documents for the cards in `children`, and the one that is open, over the whole window. */
-export const ChatDocuments = ({
-  messages,
-  children,
-}: {
+interface ChatDocumentsProps {
   messages: readonly ChatMessage[];
+  /** The chat going on over the document that is open, where there is one to go on with. */
+  over?: ((about: OverDocument) => ReactElement) | undefined;
   children: ReactNode;
-}) => {
+}
+
+const OwnDocuments = ({ messages, over, children }: ChatDocumentsProps) => {
   const documents = versionsIn(messages);
   const [opened, setOpened] = useState<Opened>();
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const versionsOf = (
     document: ChatDocumentWritten | undefined
   ): Version[] | undefined =>
@@ -360,6 +414,40 @@ export const ChatDocuments = ({
         );
   const versions = versionsOf(opened?.first);
   const title = versions?.at(-1)?.document.title ?? "";
+  const close = () => {
+    setOpen(false);
+    setExpanded(false);
+  };
+  const stage = useStage();
+  const beside = stage !== undefined && stage.place !== null;
+  const reading = open && versions !== undefined;
+  const coverPage = useEffectEvent(() => stage?.cover(close));
+  // Before the dialog gives the focus back to the page, which is then in reach.
+  useLayoutEffect(() => (reading ? coverPage() : undefined), [reading]);
+  const content = (
+    <DialogContent
+      inline={beside}
+      // Its keys scroll what is read, and open no keyboard on a phone.
+      initialFocus="content"
+      {...stylex.props(styles.view, beside && styles.beside)}
+    >
+      <DialogTitle {...stylex.props(visuallyHidden)}>{title}</DialogTitle>
+      {opened === undefined || versions === undefined ? null : (
+        <Reading
+          beside={beside}
+          documents={documents}
+          onClose={close}
+          onOpened={setOpened}
+          opened={opened}
+          over={
+            over &&
+            ((file) => over({ file, expanded, onExpanded: setExpanded }))
+          }
+          versions={versions}
+        />
+      )}
+    </DialogContent>
+  );
   return (
     <DocumentsContext
       // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
@@ -375,25 +463,49 @@ export const ChatDocuments = ({
             setOpen(true);
           }
         },
+        named: (name) =>
+          documents
+            .map((all) => all.at(-1)?.document)
+            .findLast(
+              (document) =>
+                document !== undefined && workFile(document) === name
+            ),
       }}
     >
       {children}
-      <Dialog onOpenChange={setOpen} open={open && versions !== undefined}>
-        <DialogContent {...stylex.props(styles.view)}>
-          <DialogTitle {...stylex.props(visuallyHidden)}>{title}</DialogTitle>
-          {opened === undefined || versions === undefined ? null : (
-            <Reading
-              documents={documents}
-              onClose={() => {
-                setOpen(false);
-              }}
-              onOpened={setOpened}
-              opened={opened}
-              versions={versions}
-            />
-          )}
-        </DialogContent>
+      <Dialog
+        modal={!beside}
+        onOpenChange={(next, { reason }) => {
+          if (next) {
+            setOpen(true);
+          } else if (
+            expanded &&
+            (reason === "escape-key" || reason === "back")
+          ) {
+            // One step back at a time: the chat folds, then the document closes.
+            setExpanded(false);
+          } else {
+            close();
+          }
+        }}
+        open={reading}
+      >
+        {beside && stage.place !== null
+          ? createPortal(content, stage.place)
+          : content}
       </Dialog>
     </DocumentsContext>
   );
 };
+
+/**
+ * The chat's documents for the cards in `children`, and the one that is
+ * open, over the page. Inside another of these, in the chat over an
+ * open document, the cards open theirs in that one's place.
+ */
+export const ChatDocuments = (props: ChatDocumentsProps): ReactNode =>
+  use(DocumentsContext) === undefined ? (
+    <OwnDocuments {...props} />
+  ) : (
+    props.children
+  );

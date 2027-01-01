@@ -5,7 +5,6 @@ import {
   Icon,
   PanelLeftIcon,
   PlayIcon,
-  ScanIcon,
 } from "@grasp-os/ui/lib/icons";
 import {
   colors,
@@ -18,12 +17,13 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type * as PptxPreviewModule from "pptx-preview";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useNarrow } from "../../../hooks/use-narrow.ts";
 import { plainSlides } from "./plain-slides.ts";
 import {
+  AroundViewer,
   clampZoom,
   ControlBar,
   ControlRule,
@@ -38,12 +38,11 @@ import {
   ViewerFailed,
   ViewerLoading,
   ViewerRoot,
-  ZoomButtons,
   zoomStepOf,
 } from "./viewer-parts.tsx";
 
 // A PowerPoint deck's slides, drawn by pptx-preview (loaded only with a
-// deck), one at a time on a 16:9 stage on the canvas's muted ground, fitted
+// deck), one at a time on a 16:9 stage on the canvas's ground, fitted
 // to the view and zoomed from 50% to 200%; its thumbnails down the left
 // (folded away on asking, and on a narrow window), each a press to its
 // slide; ← and →, Space, Home and End to move through it; and Present (F),
@@ -71,8 +70,7 @@ const styles = stylex.create({
     overflowY: "auto",
     boxSizing: "border-box",
     padding: space["3"],
-    paddingBlockEnd: space["20"],
-    backgroundColor: colors.card,
+    backgroundColor: colors.sidebar,
     borderInlineEndWidth: size.hairline,
     borderInlineEndStyle: "solid",
     borderInlineEndColor: colors.border,
@@ -117,7 +115,7 @@ const styles = stylex.create({
     minHeight: 0,
     overflow: "auto",
     backgroundColor: {
-      default: colors.muted,
+      default: colors.sidebar,
       ":fullscreen": colors.brandNight,
     },
     outline: "none",
@@ -130,6 +128,10 @@ const styles = stylex.create({
     boxShadow: shadow.md,
     backgroundColor: colors.card,
   },
+  // The slide stands in what nothing covers; presented, in the whole screen.
+  clear: (covered: number) => ({
+    paddingBlockEnd: { default: `${covered}px`, ":fullscreen": 0 },
+  }),
   zoomed: (zoom: number) => ({ zoom }),
 });
 
@@ -230,7 +232,7 @@ const SlideThumb = ({
   );
 };
 
-/** The view's size, followed as it changes (and as it goes to the whole screen). */
+/** The view's size, without what is covered at its foot, followed as it changes (and as it goes to the whole screen). */
 const useViewSize = (target: RefObject<HTMLElement | null>) => {
   const [view, setView] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -239,7 +241,11 @@ const useViewSize = (target: RefObject<HTMLElement | null>) => {
       return holdNothing;
     }
     const watcher = new ResizeObserver(() => {
-      setView({ width: element.clientWidth, height: element.clientHeight });
+      const { paddingBottom } = getComputedStyle(element);
+      setView({
+        width: element.clientWidth,
+        height: element.clientHeight - Number(paddingBottom.replace("px", "")),
+      });
     });
     watcher.observe(element);
     return () => {
@@ -258,6 +264,7 @@ export const PptxViewer = ({
   title: string;
 }) => {
   const { t } = useLingui();
+  const { covered } = use(AroundViewer);
   const [deck, setDeck] = useState<{
     of: ArrayBuffer;
     deck: Deck | undefined;
@@ -322,7 +329,7 @@ export const PptxViewer = ({
       : clampZoom(
           Math.min(
             (view.width - 48) / stageWidth,
-            (view.height - 112) / stageHeight
+            (view.height - 48) / stageHeight
           ),
           0.2,
           maxZoom
@@ -424,7 +431,7 @@ export const PptxViewer = ({
         <section
           aria-label={t`Slide ${number} of ${count}`}
           ref={stageFrame}
-          {...stylex.props(styles.stage)}
+          {...stylex.props(styles.stage, styles.clear(covered))}
         >
           {shown === undefined ? (
             <ViewerLoading label={t`Opening the document`} />
@@ -478,26 +485,6 @@ export const PptxViewer = ({
             variant="ghost"
           >
             <Icon icon={ChevronRightIcon} />
-          </Button>
-          <ControlRule />
-          <ZoomButtons
-            onReset={() => {
-              zoomTo(1);
-            }}
-            onZoomIn={zoomIn}
-            onZoomOut={zoomOut}
-            zoom={zoom}
-          />
-          <Button
-            aria-label={t`Zoom to fit`}
-            aria-pressed={manual === undefined}
-            onClick={() => {
-              setManual(undefined);
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Icon icon={ScanIcon} />
           </Button>
           <ControlRule />
           <Button onClick={present} size="xs" variant="ghost">

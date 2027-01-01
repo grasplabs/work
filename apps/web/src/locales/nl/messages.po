@@ -1959,10 +1959,6 @@ msgstr "{ownerName} voegt de tijden toe"
 msgid "{ownerName} will check it."
 msgstr "{ownerName} controleert het straks."
 
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "{pageCount, plural, one {# page} other {# pages}}"
-msgstr "{pageCount, plural, one {# pagina} other {# pagina's}}"
-
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} geslaagd"
@@ -3167,6 +3163,7 @@ msgid "About two weeks later we wrap up, once I’ve heard from each of them."
 msgstr "Zo’n twee weken later ronden we af, als ik iedereen heb gesproken."
 
 #: src/chat/composer/quoted.tsx
+#: src/chat/documents/about-file.tsx
 msgid "About:"
 msgstr "Over:"
 
@@ -3348,10 +3345,6 @@ msgstr "Handelt namens {who}"
 msgctxt "whose access a run has"
 msgid "Acts for you"
 msgstr "Handelt namens jou"
-
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
-msgid "Actual size"
-msgstr "Ware grootte"
 
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
@@ -5822,10 +5815,6 @@ msgstr "Terug naar Souls"
 msgid "Back to sources"
 msgstr "Terug naar bronnen"
 
-#: src/chat/documents/reader.tsx
-msgid "Back to the chat"
-msgstr "Terug naar de chat"
-
 #: ../research/client/screens.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
@@ -6955,6 +6944,10 @@ msgctxt "kind of app"
 msgid "Chat"
 msgstr "Chat"
 
+#: src/chat/documents/talk-over.tsx
+msgid "Chat about this document"
+msgstr "Chat over dit document"
+
 #: src/settings/erasures.tsx
 msgid "Chat accounts, invitations and notifications"
 msgstr "Chataccounts, uitnodigingen en meldingen"
@@ -7547,6 +7540,7 @@ msgstr "Inklokken, verlof aanvragen en collega's opzoeken"
 #: src/connections/requested-connectors.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/panels/head.tsx
 #: src/frame/top-error.tsx
 #: src/frame/ui-words.tsx
@@ -9926,10 +9920,6 @@ msgstr "Document: {title}"
 msgid "Documents"
 msgstr "Documenten"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Documents in this chat"
-msgstr "Documenten in deze chat"
-
 #: src/settings/erasures.tsx
 msgid "Documents they or others shared with a team or the company stay, and their text can still name them."
 msgstr "Documenten die zij of anderen met een team of het bedrijf deelden blijven, en hun tekst kan hen nog steeds noemen."
@@ -9963,6 +9953,10 @@ msgstr "Niet toevoegen"
 #: src/apps/field-editor.tsx
 msgid "Don’t allow it while this record links to it"
 msgstr "Niet toestaan zolang dit record ernaar linkt"
+
+#: src/chat/documents/about-file.tsx
+msgid "Don't ask about {name}"
+msgstr "Niet over {name} vragen"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Don’t let it hold you up, you can set it up later in Settings."
@@ -13801,6 +13795,10 @@ msgstr "Afspraak verbergen"
 msgid "Hide password"
 msgstr "Wachtwoord verbergen"
 
+#: src/chat/documents/talk-over.tsx
+msgid "Hide the chat"
+msgstr "Chat verbergen"
+
 #: src/brain/brain-suggestion.tsx
 msgid "Hide this suggestion"
 msgstr "Deze suggestie verbergen"
@@ -16873,6 +16871,10 @@ msgstr "Bericht"
 #: src/teammates/creator.tsx
 msgid "Message {name}…"
 msgstr "Stuur {name} een bericht…"
+
+#: src/chat/chat-body.tsx
+msgid "Message about “{name}”"
+msgstr "Bericht over “{name}”"
 
 #: src/chat/thread/talk-bubble.tsx
 #: src/frame/ui-words.tsx
@@ -20436,10 +20438,6 @@ msgstr "Pagina's verschijnen hier zodra Grasp meer over het bedrijf leert: uit i
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
 msgstr "Pagina’s van {label}"
-
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "Pages of {title}"
-msgstr "Pagina's van {title}"
 
 #: src/activity/audit-log.tsx
 msgid "Pages of events"
@@ -25326,6 +25324,10 @@ msgstr "Wachtwoord tonen"
 #: src/pages/preview-failed.tsx
 msgid "Show the app anyway"
 msgstr "App toch tonen"
+
+#: src/chat/documents/talk-over.tsx
+msgid "Show the chat"
+msgstr "Chat tonen"
 
 #: src/frame/ui-words.tsx
 msgid "Show the choices"
@@ -34001,10 +34003,6 @@ msgstr "Een wachtende run gewekt waarvan de wekker niet was aangekomen"
 msgid "Word"
 msgstr "Woord"
 
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "Word file controls"
-msgstr "Bediening van het Word-bestand"
-
 #: src/apps/field-kinds.tsx
 msgid "Words and sentences"
 msgstr "Woorden en zinnen"
@@ -35578,22 +35576,15 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent}%"
 
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom in"
 msgstr "Inzoomen"
 
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom out"
 msgstr "Uitzoomen"
-
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
-msgid "Zoom to fit"
-msgstr "Passend maken"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx

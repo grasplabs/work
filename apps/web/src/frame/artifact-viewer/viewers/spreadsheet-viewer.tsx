@@ -13,11 +13,16 @@ import type {
   IWorkbookData,
   Theme,
 } from "@univerjs/presets";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { lightness, themeColour } from "../../../paint.ts";
 import { onResolvedThemeChange } from "../../theme.ts";
-import { ViewerFailed, ViewerLoading, ViewerRoot } from "./viewer-parts.tsx";
+import {
+  AroundViewer,
+  ViewerFailed,
+  ViewerLoading,
+  ViewerRoot,
+} from "./viewer-parts.tsx";
 
 // As text, with this chunk: the build keeps one stylesheet of the app's
 // own (lean-parts.ts), and Univer's rules, some of them global, hold only
@@ -46,6 +51,11 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: 0,
   },
+  // Its tabs stand at its foot's start: where there is no room beside what
+  // floats over that, they stand over it.
+  clear: (covered: number) => ({
+    marginBlockEnd: { default: 0, "@media (width < 64rem)": `${covered}px` },
+  }),
   // Univer's own mount in it, made fresh each time.
   mount: { position: "absolute", inset: 0 },
 });
@@ -326,6 +336,7 @@ export const SpreadsheetViewer = ({
 }) => {
   const { t, i18n } = useLingui();
   const { locale } = i18n;
+  const { covered } = use(AroundViewer);
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const went = useEffectEvent(onSheet);
@@ -368,7 +379,14 @@ export const SpreadsheetViewer = ({
       {state === "failed" ? (
         <ViewerFailed />
       ) : (
-        <div data-slot="sheet-grid" ref={host} {...stylex.props(styles.grid)} />
+        <div
+          data-slot="sheet-grid"
+          ref={host}
+          {...stylex.props(
+            styles.grid,
+            snapshot.sheetOrder.length > 1 && styles.clear(covered)
+          )}
+        />
       )}
     </ViewerRoot>
   );

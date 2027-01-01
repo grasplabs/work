@@ -8,7 +8,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 
@@ -151,15 +151,11 @@ export const groundToBox = stylex.create({
   },
 }).under;
 
-/** A thread as `children`, with its `foot`, the box, floating over it. */
-export const OverLog = ({
-  foot,
-  children,
-}: {
-  foot: ReactNode;
-  children: ReactNode;
-}) => {
-  const floats = useRef<HTMLDivElement>(null);
+/**
+ * How high `floats`, the box over a thread's foot, is, and how the thread
+ * under it is laid out so that it ends behind that box.
+ */
+export const useLogUnder = (floats: RefObject<HTMLElement | null>) => {
   const [measured, setMeasured] = useState<{
     height: number;
     below: number | null;
@@ -198,19 +194,29 @@ export const OverLog = ({
       sizes.disconnect();
       changes.disconnect();
     };
-  }, []);
+  }, [floats]);
+  return {
+    height: measured.height,
+    look:
+      measured.below === null
+        ? heights.over(`${measured.height}px`)
+        : heights.raised(`${measured.height}px`, `${measured.below}px`),
+  };
+};
+
+/** A thread as `children`, with its `foot`, the box, floating over it. */
+export const OverLog = ({
+  foot,
+  children,
+}: {
+  foot: ReactNode;
+  children: ReactNode;
+}) => {
+  const floats = useRef<HTMLDivElement>(null);
+  const { look } = useLogUnder(floats);
   return (
     <div {...stylex.props(styles.whole)}>
-      <div
-        {...stylex.props(
-          styles.log,
-          measured.below === null
-            ? heights.over(`${measured.height}px`)
-            : heights.raised(`${measured.height}px`, `${measured.below}px`)
-        )}
-      >
-        {children}
-      </div>
+      <div {...stylex.props(styles.log, look)}>{children}</div>
       <div ref={floats} {...stylex.props(styles.foot)}>
         {foot}
       </div>

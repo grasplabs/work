@@ -38,7 +38,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 
 import { appIdeaOf, appIdeas } from "../apps/app-ideas.ts";
 import type { AppIdea } from "../apps/app-ideas.ts";
@@ -73,6 +73,8 @@ import type {
 import { quoteOf, withQuote } from "./composer/quote.ts";
 import { BoundBadge, useSubjectBar } from "./composer/subject-bar.tsx";
 import { useBoxDraft } from "./composer/use-ask.ts";
+import { askedAbout } from "./documents/about-file.tsx";
+import type { AboutFile } from "./documents/about-file.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
@@ -154,6 +156,11 @@ const styles = stylex.create({
     paddingBlock: space["8"],
     // On a phone what it stands in has no sides of its own.
     paddingInline: { default: null, [PHONE]: space["4"] },
+  },
+  // Over an open document the card it stands in gives it its place.
+  footerOver: {
+    paddingInline: space["1"],
+    paddingBlockEnd: space["1"],
   },
   ideas: {
     display: "flex",
@@ -915,6 +922,7 @@ export const ChatConversation = ({
   compact,
   focusBox,
   seen,
+  renderOver,
 }: {
   chat: GlobalChat;
   /** Narrow, beside the page: the thread's own reading column is left out. */
@@ -926,6 +934,8 @@ export const ChatConversation = ({
    * (unread.ts).
    */
   seen: boolean;
+  /** The chat going on over a document of its own that is open (chat-over-document.tsx). */
+  renderOver?: ComponentProps<ThreadComponent>["renderOver"];
 }) => {
   const { i18n } = useLingui();
   const {
@@ -1053,6 +1063,7 @@ export const ChatConversation = ({
         held={heldStepsOf(view.waits, view.messages)}
         changeWaits={changeWaitsIn(view.waits)}
         greeting={greetingOver(chat, pending, stephen)}
+        renderOver={renderOver}
         tools={view.tools}
         reading={view.reading}
       >
@@ -1124,6 +1135,8 @@ interface FooterProps {
   chat: GlobalChat;
   listening: boolean;
   inColumn?: boolean;
+  /** Over an open document: a card, its questions about that while `about` stands. */
+  over?: { about: AboutFile | undefined } | undefined;
 }
 
 /** What the box is called, and what it says while it is empty. */
@@ -1153,21 +1166,81 @@ const usePlaceholder = ({
   return { label: placeholder, placeholder };
 };
 
+/** Whether nothing is asked yet where a new App starts. */
+const startsAppIn = ({ slot, chatId }: GlobalChat): boolean =>
+  slot === newAppSlot && chatId === undefined;
+
+/** What the box is called, how it stands, and what its questions are about: a document open under it, or nothing in particular. */
+const useAsksAbout = (
+  chat: GlobalChat,
+  onSend: (question: string) => void,
+  over: FooterProps["over"]
+) => {
+  const { t } = useLingui();
+  const own = usePlaceholder(chat);
+  const about = over?.about;
+  if (about === undefined) {
+    return { ...own, card: over !== undefined, onSend };
+  }
+  const { name } = about;
+  const words = t`Message about “${name}”`;
+  return {
+    label: words,
+    placeholder: words,
+    card: true,
+    about,
+    onSend: (question: string) => {
+      onSend(askedAbout(question, name));
+    },
+  };
+};
+
+/** The place of the box, and of what stands with it. */
+const BoxFoot = ({
+  inColumn,
+  over,
+  ref,
+  children,
+}: Pick<FooterProps, "inColumn" | "over"> & {
+  ref?: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}) => (
+  <div
+    // The box the chat's own move in and out of full screen glides on its
+    // own (chat-layout.ts `expandChat`, styles.css), and in the column the
+    // box Chat's start asked in glides to (`chat-ask`). The one over an open
+    // document glides nowhere.
+    data-slot={over === undefined ? "chat-footer" : undefined}
+    data-in-column={inColumn === true ? "" : undefined}
+    ref={ref}
+    {...stylex.props(
+      styles.footer,
+      inColumn === true && styles.footerInColumn,
+      over && styles.footerOver
+    )}
+  >
+    {children}
+  </div>
+);
+
 const ActiveFooter = ({
   chat,
   listening,
-  inColumn = false,
+  inColumn,
+  over,
   scope: { bound, viewing },
 }: FooterProps & { scope: ChatScope }) => {
   const { t } = useLingui();
   const { builds, chatId, view, asking, ask, modelsUnavailable, retry, box } =
     chat;
   const composer = useBoxDraft(chat.composer);
+  const asks = useAsksAbout(chat, composer.onSend, over);
   // Only an untouched idea in this box can be replaced by another.
   const [picked, setPicked] = useState<{ box: number; text: string }>();
   const canPick =
     composer.text.trim() === "" ||
     (picked?.box === box && picked.text === composer.text);
+  const startsApp = startsAppIn(chat);
   const work = workOf(builds);
   const offer = askOfferOf(chat);
   const unavailable = unavailableText(modelsUnavailable);
@@ -1176,7 +1249,6 @@ const ActiveFooter = ({
     composer.models === undefined,
     composer.busy
   );
-  const { label, placeholder } = usePlaceholder(chat);
   const answer = answerUnderWay(view);
   // When the running turn began: its question's time.
   const turnSince = view.running
@@ -1202,18 +1274,12 @@ const ActiveFooter = ({
     since: turnSince,
   });
   return (
-    <div
-      // The box the chat's own move in and out of full screen glides on its
-      // own (chat-layout.ts `expandChat`, styles.css), and in the column the
-      // box Chat's start asked in glides to (`chat-ask`).
-      data-slot="chat-footer"
-      data-in-column={inColumn ? "" : undefined}
-      ref={foot}
-      {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
-    >
+    <BoxFoot inColumn={inColumn} over={over} ref={foot}>
       <BuildsFailure read={builds} />
-      <SoulReady running={view.running} soulId={chat.soulId} />
-      {chat.slot === newAppSlot && chatId === undefined ? (
+      {over === undefined ? (
+        <SoulReady running={view.running} soulId={chat.soulId} />
+      ) : null}
+      {startsApp ? (
         <AppIdeas
           loading={composer.models === undefined}
           reason={
@@ -1228,6 +1294,7 @@ const ActiveFooter = ({
       ) : null}
       <AskOrCompose
         {...composer}
+        {...asks}
         onText={(text) => {
           setPicked(undefined);
           composer.onText(text);
@@ -1237,24 +1304,22 @@ const ActiveFooter = ({
         personalUnavailable={modelsUnavailable?.why === "personal"}
         {...(unavailable === undefined ? {} : { unavailable })}
         onRetry={retry}
-        {...(bar === undefined ? {} : { subject: bar })}
+        {...(bar === undefined || over !== undefined ? {} : { subject: bar })}
         // A Soul asks in its bubble (`useSoulAsking`).
         asking={chat.soulId === undefined ? asking : undefined}
         dictates={listening}
         style={styles.box}
-        label={label}
         onAnswer={async (text) => await ask(text)}
         // The box's editor takes its words as it starts, so another chat's
         // draft (whose mentions may differ in the same words) starts it
         // afresh; the chat a question made from this draft keeps it, and
         // its cursor.
         key={box}
-        placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
         unlit={chat.soul !== undefined}
         {...modelsIn(chat)}
       />
-    </div>
+    </BoxFoot>
   );
 };
 
@@ -1265,22 +1330,18 @@ const ActiveFooter = ({
  * says so instead.
  */
 export const ChatFooter = (props: FooterProps) => {
-  const { chat, inColumn = false } = props;
+  const { chat, inColumn, over } = props;
   const scope = useChatScope(chat);
   if (scope.bound?.kind === "agent") {
     return (
-      <div
-        data-slot="chat-footer"
-        data-in-column={inColumn ? "" : undefined}
-        {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
-      >
+      <BoxFoot inColumn={inColumn} over={over}>
         <div {...stylex.props(styles.ended, ownGround)}>
           <BoundBadge bound={scope.bound} chatId={chat.chatId} />
           <Text size="sm">
             <Trans>This setup has ended. Open a new chat.</Trans>
           </Text>
         </div>
-      </div>
+      </BoxFoot>
     );
   }
   return <ActiveFooter {...props} scope={scope} />;

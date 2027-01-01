@@ -1959,10 +1959,6 @@ msgstr "{ownerName} añade los horarios"
 msgid "{ownerName} will check it."
 msgstr "{ownerName} lo revisará."
 
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "{pageCount, plural, one {# page} other {# pages}}"
-msgstr "{pageCount, plural, one {# página} other {# páginas}}"
-
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} superadas"
@@ -3167,6 +3163,7 @@ msgid "About two weeks later we wrap up, once I’ve heard from each of them."
 msgstr "Unas dos semanas después cerramos, cuando haya hablado con cada uno."
 
 #: src/chat/composer/quoted.tsx
+#: src/chat/documents/about-file.tsx
 msgid "About:"
 msgstr "Sobre:"
 
@@ -3348,10 +3345,6 @@ msgstr "Actúa en nombre de {who}"
 msgctxt "whose access a run has"
 msgid "Acts for you"
 msgstr "Actúa en tu nombre"
-
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
-msgid "Actual size"
-msgstr "Tamaño real"
 
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
@@ -5822,10 +5815,6 @@ msgstr "Volver a Souls"
 msgid "Back to sources"
 msgstr "Volver a las fuentes"
 
-#: src/chat/documents/reader.tsx
-msgid "Back to the chat"
-msgstr "Volver al chat"
-
 #: ../research/client/screens.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
@@ -6955,6 +6944,10 @@ msgctxt "kind of app"
 msgid "Chat"
 msgstr "Chat"
 
+#: src/chat/documents/talk-over.tsx
+msgid "Chat about this document"
+msgstr "Chat sobre este documento"
+
 #: src/settings/erasures.tsx
 msgid "Chat accounts, invitations and notifications"
 msgstr "Cuentas de chat, invitaciones y notificaciones"
@@ -7547,6 +7540,7 @@ msgstr "Ficha, pide vacaciones y busca a compañeros"
 #: src/connections/requested-connectors.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/panels/head.tsx
 #: src/frame/top-error.tsx
 #: src/frame/ui-words.tsx
@@ -9926,10 +9920,6 @@ msgstr "Documento: {title}"
 msgid "Documents"
 msgstr "Documentos"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Documents in this chat"
-msgstr "Documentos de este chat"
-
 #: src/settings/erasures.tsx
 msgid "Documents they or others shared with a team or the company stay, and their text can still name them."
 msgstr "Los documentos que esa persona u otras compartieron con un equipo o con la empresa se conservan, y su texto aún puede nombrarla."
@@ -9963,6 +9953,10 @@ msgstr "No añadir"
 #: src/apps/field-editor.tsx
 msgid "Don’t allow it while this record links to it"
 msgstr "No permitirlo mientras este registro lo enlace"
+
+#: src/chat/documents/about-file.tsx
+msgid "Don't ask about {name}"
+msgstr "No preguntar sobre {name}"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Don’t let it hold you up, you can set it up later in Settings."
@@ -13801,6 +13795,10 @@ msgstr "Ocultar reunión"
 msgid "Hide password"
 msgstr "Ocultar contraseña"
 
+#: src/chat/documents/talk-over.tsx
+msgid "Hide the chat"
+msgstr "Ocultar el chat"
+
 #: src/brain/brain-suggestion.tsx
 msgid "Hide this suggestion"
 msgstr "Ocultar esta sugerencia"
@@ -16873,6 +16871,10 @@ msgstr "Mensaje"
 #: src/teammates/creator.tsx
 msgid "Message {name}…"
 msgstr "Escribe a {name}…"
+
+#: src/chat/chat-body.tsx
+msgid "Message about “{name}”"
+msgstr "Mensaje sobre «{name}»"
 
 #: src/chat/thread/talk-bubble.tsx
 #: src/frame/ui-words.tsx
@@ -20436,10 +20438,6 @@ msgstr "Las páginas aparecen aquí a medida que Grasp aprende sobre la empresa:
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
 msgstr "Páginas de {label}"
-
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "Pages of {title}"
-msgstr "Páginas de {title}"
 
 #: src/activity/audit-log.tsx
 msgid "Pages of events"
@@ -25326,6 +25324,10 @@ msgstr "Mostrar contraseña"
 #: src/pages/preview-failed.tsx
 msgid "Show the app anyway"
 msgstr "Mostrar la app de todos modos"
+
+#: src/chat/documents/talk-over.tsx
+msgid "Show the chat"
+msgstr "Mostrar el chat"
 
 #: src/frame/ui-words.tsx
 msgid "Show the choices"
@@ -34001,10 +34003,6 @@ msgstr "Despertó una ejecución en espera cuyo aviso no había llegado"
 msgid "Word"
 msgstr "Palabra"
 
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-msgid "Word file controls"
-msgstr "Controles del archivo de Word"
-
 #: src/apps/field-kinds.tsx
 msgid "Words and sentences"
 msgstr "Palabras y frases"
@@ -35578,22 +35576,15 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent} %"
 
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom in"
 msgstr "Acercar"
 
-#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom out"
 msgstr "Alejar"
-
-#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
-#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
-msgid "Zoom to fit"
-msgstr "Ajustar a la ventana"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx

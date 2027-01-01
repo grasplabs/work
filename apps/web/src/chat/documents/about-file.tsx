@@ -1,0 +1,130 @@
+import { Button } from "@grasp-os/ui/components/button";
+import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Trans, useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import type { ReactNode } from "react";
+
+import { quoteOf, withQuote } from "../composer/quote.ts";
+import { DocumentMark } from "./document-mark.tsx";
+import { useDocuments } from "./reader.tsx";
+
+// The document a question is about, by its mark and its file's name: in the
+// box over an open document, and in the bubble once it is asked. It goes
+// with the question as the first line quoted over it (composer/quote.ts), so
+// core keeps it and the model reads which document is meant.
+
+const styles = stylex.create({
+  file: {
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    minWidth: 0,
+    maxWidth: "100%",
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
+  name: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  // Over the words in a bubble, in the bubble's own ink; pressed, it opens.
+  asked: {
+    marginBlock: 0,
+    marginInline: 0,
+    marginBlockEnd: space["1"],
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: "inherit",
+    cursor: "pointer",
+    textAlign: "start",
+    textDecorationLine: { default: "none", ":hover": "underline" },
+    textUnderlineOffset: "3px",
+  },
+  // No line of its own for the way out: it is as high as the name.
+  wayOut: {
+    marginBlock: `calc(-1 * ${space["1"]})`,
+    marginInlineStart: `calc(-1 * ${space["1"]})`,
+  },
+});
+
+/** What the question in the box is about. */
+export interface AboutFile {
+  name: string;
+  mark: ReactNode;
+  onRemove: () => void;
+}
+
+/** The file in the box, and the way to ask about nothing in particular. */
+export const AboutInBox = ({
+  about: { name, mark, onRemove },
+  onRemoved,
+}: {
+  about: AboutFile;
+  onRemoved: () => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <div data-slot="about-file" {...stylex.props(styles.file)}>
+      {mark}
+      <span {...stylex.props(visuallyHidden)}>
+        <Trans>About:</Trans>{" "}
+      </span>
+      <span title={name} {...stylex.props(styles.name)}>
+        {name}
+      </span>
+      <Button
+        aria-label={t`Don't ask about ${name}`}
+        onClick={() => {
+          onRemove();
+          onRemoved();
+        }}
+        size="icon-xs"
+        style={styles.wayOut}
+        variant="ghost"
+      >
+        <Icon icon={XIcon} />
+      </Button>
+    </div>
+  );
+};
+
+/** `question` about the file called `name`, whatever else it quotes. */
+export const askedAbout = (question: string, name: string): string => {
+  const { quote, words } = quoteOf(question);
+  return withQuote(words, name, quote);
+};
+
+/** The file `quote` names first, where this chat has it, and what else it quotes. */
+export const useAboutIn = (
+  quote: string | undefined
+): { file: ReactNode; quote: string | undefined } => {
+  const documents = useDocuments();
+  const [name = "", ...rest] = quote?.split("\n") ?? [];
+  const document = documents?.named(name);
+  if (documents === undefined || document === undefined) {
+    return { file: null, quote };
+  }
+  const others = rest.join("\n").trim();
+  return {
+    file: (
+      <button
+        onClick={() => {
+          documents.open(document);
+        }}
+        title={name}
+        type="button"
+        {...stylex.props(styles.file, styles.asked, focusRingText)}
+      >
+        <DocumentMark document={document} small />
+        <span {...stylex.props(styles.name)}>{name}</span>
+      </button>
+    ),
+    quote: others === "" ? undefined : others,
+  };
+};

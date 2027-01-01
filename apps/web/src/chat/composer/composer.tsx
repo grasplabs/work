@@ -42,7 +42,7 @@ import {
   WrenchIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -52,7 +52,7 @@ import type { TokenInputController } from "@ui-sdk/react/token-input";
 import { createTriggerMenuController } from "@ui-sdk/react/trigger-menu";
 import type { TriggerMenuController } from "@ui-sdk/react/trigger-menu";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useAdmin } from "../../hooks/use-admin.ts";
 import { loadVoiceHill } from "../../voice/voice-hill-load.ts";
@@ -61,6 +61,8 @@ import type { CardFile } from "../chat-files.tsx";
 import { promptStatusOf } from "../chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "../chat-states.ts";
 import { ConnectAiProvider } from "../connect-ai-provider.tsx";
+import { AboutInBox } from "../documents/about-file.tsx";
+import type { AboutFile } from "../documents/about-file.tsx";
 import { takesPointer } from "../over-log.tsx";
 import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
@@ -127,6 +129,22 @@ const styles = stylex.create({
     "--damsko-info-subtle": colors.bubbleTinted,
     "--damsko-info": colors.mintDeep,
   },
+  // Over an open document: a card from the start, its words on a line of
+  // their own, in the same round as what it stands in, its lines as close as
+  // the capsule's.
+  card: {
+    display: "contents",
+    pointerEvents: "auto",
+    "--damsko-prompt-input-radius": "18px",
+    "--damsko-control-sm": size.controlXs,
+  },
+  cardAbout: {
+    marginBlockStart: `calc(-1 * ${space["1"]})`,
+    marginInline: `calc(-1 * ${space["1"]})`,
+    marginBlockEnd: `calc(-1 * ${space["2"]})`,
+  },
+  cardBody: { marginInline: `calc(-1 * ${space["1"]})` },
+  cardFoot: { marginBlockStart: space["2"] },
   planIcon: { display: "inline-flex", color: colors.mint },
 });
 
@@ -545,10 +563,11 @@ export const NoModelNotice = ({
   );
 
 /**
- * Over the words in the box: the words of an answer it asks about, then
+ * Over the words in the box: the document it is about, the words of an answer it asks about, then
  * the files; neither to be taken out while the question is on its way.
  */
 const overWords = ({
+  about,
   files,
   quote,
   busy,
@@ -556,6 +575,7 @@ const overWords = ({
   onRemoveQuote,
   toWords,
 }: {
+  about: AboutFile | undefined;
   files: readonly CardFile[];
   quote: string | undefined;
   busy: boolean;
@@ -564,8 +584,11 @@ const overWords = ({
   /** Puts the cursor in the words, once what held the focus is taken out. */
   toWords: () => void;
 }) =>
-  files.length === 0 && quote === undefined ? null : (
-    <PromptInputHeader>
+  files.length === 0 && quote === undefined && about === undefined ? null : (
+    <PromptInputHeader style={about !== undefined && styles.cardAbout}>
+      {about === undefined ? null : (
+        <AboutInBox about={about} onRemoved={toWords} />
+      )}
       {quote === undefined ? null : (
         <QuotedInBox
           onRemove={
@@ -974,6 +997,29 @@ const statusesOf = ({
   };
 };
 
+/** The words' place in the box, and that of its tools. */
+const BoxWords = ({
+  card,
+  ...words
+}: { card: boolean | undefined } & ComponentProps<
+  typeof PromptInputTextarea
+>) => (
+  <PromptInputBody style={card === true && styles.cardBody}>
+    <PromptInputTextarea {...words} />
+  </PromptInputBody>
+);
+const BoxFoot = ({
+  card,
+  children,
+}: {
+  card: boolean | undefined;
+  children: ReactNode;
+}) => (
+  <PromptInputFooter style={card === true && styles.cardFoot}>
+    {children}
+  </PromptInputFooter>
+);
+
 /** The box to ask in. Controlled: the page keeps the text and the model. */
 export const Composer = ({
   text: whole,
@@ -1017,6 +1063,8 @@ export const Composer = ({
   onAttach,
   onRemoveFile,
   plan,
+  card,
+  about,
   style,
 }: {
   text: string;
@@ -1100,6 +1148,10 @@ export const Composer = ({
   onRemoveFile?: (id: string) => void;
   /** Plan mode: only in an App's chat, where the box turns it on and off. */
   plan?: BoxPlan;
+  /** A card from the start, its words over its tools: where it stands over an open document. */
+  card?: boolean;
+  /** The open document the question is about. */
+  about?: AboutFile | undefined;
   /** Layout only: where the box sits and how wide it is (Damsko's PromptInput's own width at most, by default). */
   style?: LayoutStyle;
 }) => {
@@ -1200,10 +1252,10 @@ export const Composer = ({
     );
   }
   return (
-    <div {...stylex.props(takesPointer)}>
+    <div {...stylex.props(takesPointer, card === true && styles.card)}>
       <PromptInput
         accent={light}
-        compact
+        compact={card !== true}
         controller={controller}
         codec={boxCodec}
         onFiles={(chosen, insert) => {
@@ -1237,6 +1289,7 @@ export const Composer = ({
       >
         {trayOver(subject, offer)}
         {overWords({
+          about,
           files,
           quote,
           busy,
@@ -1254,13 +1307,12 @@ export const Composer = ({
         {note === undefined ? null : (
           <PromptInputNote action={note.action}>{note.words}</PromptInputNote>
         )}
-        <PromptInputBody>
-          <PromptInputTextarea
-            aria-label={label ?? t`Your question`}
-            {...(placeholder === undefined ? {} : { placeholder })}
-          />
-        </PromptInputBody>
-        <PromptInputFooter>
+        <BoxWords
+          card={card}
+          aria-label={label ?? t`Your question`}
+          {...(placeholder === undefined ? {} : { placeholder })}
+        />
+        <BoxFoot card={card}>
           <BoxTools
             before={before}
             answerer={answerer}
@@ -1278,7 +1330,7 @@ export const Composer = ({
           >
             {children}
           </BoxTools>
-        </PromptInputFooter>
+        </BoxFoot>
       </PromptInput>
       {/* Beside the form, so nothing pressed in it sends the question. */}
       {mentioning ? (

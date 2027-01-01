@@ -27,6 +27,7 @@ import {
   preloadThread,
 } from "./chat-body.tsx";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
+import { ChatOverDocument } from "./chat-over-document.tsx";
 import { soulTint, tintOf, useSentTo } from "./chat-soul.ts";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
@@ -294,6 +295,9 @@ export const ChatPage = ({
             }
           >
             <ChatConversation
+              renderOver={(about) => (
+                <ChatOverDocument {...about} chat={chat} />
+              )}
               chat={
                 gone === true
                   ? {

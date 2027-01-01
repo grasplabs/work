@@ -79,6 +79,17 @@ const press = (button: Element | null | undefined) => {
   });
 };
 
+const escape = () => {
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+  });
+};
+
+const over = () =>
+  document.querySelector<HTMLElement>("[data-over]")?.dataset.over;
+
 const pressed = () => document.querySelector("[aria-pressed]");
 
 const sheet = (names: readonly string[], amount: number): ChatSheet => ({
@@ -125,6 +136,46 @@ describe("where a document is read", () => {
       "Letter"
     );
     expect(pressed()?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("opens the cards of the chat over a document in that document's place, and folds the chat before it closes", () => {
+    const messages = [
+      ...wrote(1, "p1", "Plan", 2),
+      ...wrote(4, "l1", "Letter", 2),
+    ];
+    shows(
+      <ChatDocuments
+        messages={messages}
+        over={({ file, expanded, onExpanded }) => (
+          <section data-expanded={expanded}>
+            <button
+              data-over={file.name}
+              onClick={() => {
+                onExpanded(true);
+              }}
+              type="button"
+            >
+              {file.name}
+            </button>
+            <ChatDocuments messages={messages}>
+              <Opens callId="l1" title="Letter" />
+            </ChatDocuments>
+          </section>
+        )}
+      >
+        <Opens callId="p1" title="Plan" />
+      </ChatDocuments>
+    );
+    press(document.querySelector('[data-title="Plan"]'));
+    expect(over()).toBe("Plan.docx");
+    press(document.querySelector('[role=dialog] [data-title="Letter"]'));
+    expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
+    expect(over()).toBe("Letter.docx");
+    press(document.querySelector("[data-over]"));
+    escape();
+    expect(document.querySelector('[data-expanded="false"]')).not.toBeNull();
+    escape();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
   });
 
   it("names the tabs of changed cells where a version has another, and says how many it leaves out", () => {

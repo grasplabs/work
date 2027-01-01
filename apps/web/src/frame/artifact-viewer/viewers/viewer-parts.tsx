@@ -1,32 +1,35 @@
-import { Button } from "@grasp-os/ui/components/button";
-import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, ZoomInIcon, ZoomOutIcon } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  font,
-  radius,
-  shadow,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect } from "react";
+import { createContext, use, useEffect } from "react";
 import type { ReactNode, RefObject } from "react";
+import { createPortal } from "react-dom";
 
-import { formatPercent } from "../../../format.ts";
 import { nearFonts } from "./near-fonts.ts";
 
 // What the viewers of a file share (docx-viewer.tsx and the others beside
-// it): the ground, edge to edge under the workspace's bar; the calm
-// controls floating at the foot of the canvas, so the bar stays quiet; the
-// zoom's steps, its keys (⌘+, ⌘−, ⌘0) and its wheel (⌘ or Ctrl and the
-// wheel, or a trackpad's pinch); what a link in a file does; and how a
-// viewer waits or says why it can't draw the file.
+// it): the ground, edge to edge under the workspace's bar; their few
+// controls, which stand in that bar and not over the file; the zoom's
+// steps, its keys (⌘+, ⌘−, ⌘0) and its wheel (⌘ or Ctrl and the wheel, or
+// a trackpad's pinch); what a link in a file does; and how a viewer waits
+// or says why it can't draw the file.
+
+/** What a viewer knows of the workspace around it. */
+export interface Around {
+  /** Where its controls stand, once that is drawn. */
+  controls: HTMLElement | null;
+  /** How much of its foot something floating over it covers, in CSS pixels. */
+  covered: number;
+}
+
+export const AroundViewer = createContext<Around>({
+  controls: null,
+  covered: 0,
+});
 
 const styles = stylex.create({
-  // The viewer's ground: the canvas's muted one, from edge to edge.
+  // The viewer's ground: the page's own, from edge to edge.
   root: {
     position: "relative",
     display: "flex",
@@ -35,10 +38,10 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: 0,
     height: "100%",
-    backgroundColor: colors.muted,
+    backgroundColor: colors.sidebar,
     outline: "none",
   },
-  // What the viewer draws, scrolling both ways, room at its foot for the controls.
+  // What the viewer draws, scrolling both ways.
   scroller: {
     position: "relative",
     flexGrow: 1,
@@ -48,24 +51,7 @@ const styles = stylex.create({
     overscrollBehavior: "contain",
     outline: "none",
   },
-  // The controls: one calm pill floating at the foot of the canvas.
-  bar: {
-    position: "absolute",
-    insetBlockEnd: space["4"],
-    insetInlineStart: "50%",
-    transform: "translateX(-50%)",
-    zIndex: 2,
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-    maxWidth: `calc(100% - 2 * ${space["4"]})`,
-    overflowX: "auto",
-    boxSizing: "border-box",
-    padding: space["1"],
-    borderRadius: radius.full,
-    backgroundColor: colors.card,
-    boxShadow: shadow.md,
-  },
+  controls: { display: "flex", alignItems: "center", gap: space["1"] },
   // A hairline between the bar's groups.
   rule: {
     flexShrink: 0,
@@ -96,7 +82,10 @@ const styles = stylex.create({
     paddingInline: space["4"],
     textAlign: "center",
   },
+  // Level with the middle of what shows over what floats at the foot.
+  clear: (covered: number) => ({ paddingBlockEnd: `${covered}px` }),
 });
+
 /** An effect's cleanup when it started nothing. */
 export const holdNothing = () => {
   // Nothing was started.
@@ -249,81 +238,52 @@ export const ViewerScroller = ({
   </section>
 );
 
-/** A viewer's controls: a calm pill at the foot of the canvas. */
+/** A viewer's controls, in the workspace's bar. */
 export const ControlBar = ({
   label,
   children,
 }: {
   label: string;
   children: ReactNode;
-}) => (
-  <div aria-label={label} role="toolbar" {...stylex.props(styles.bar)}>
-    {children}
-  </div>
-);
+}) => {
+  const { controls } = use(AroundViewer);
+  return controls === null
+    ? null
+    : createPortal(
+        <div
+          aria-label={label}
+          role="toolbar"
+          {...stylex.props(styles.controls)}
+        >
+          {children}
+        </div>,
+        controls
+      );
+};
 
 /** A hairline between the bar's groups. */
 export const ControlRule = () => (
   <span aria-hidden="true" {...stylex.props(styles.rule)} />
 );
 
-/** Quiet words in the bar: the zoom, the page of how many. */
+/** Quiet words in the bar: the slide of how many. */
 export const ControlWords = ({ children }: { children: ReactNode }) => (
   <output aria-live="polite" {...stylex.props(styles.words)}>
     {children}
   </output>
 );
 
-/** The zoom in the bar: out, how far, in. */
-export const ZoomButtons = ({
-  zoom,
-  onZoomIn,
-  onZoomOut,
-  onReset,
-}: {
-  zoom: number;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
-  /** Back to the file's own size, from the zoom's words. */
-  onReset: () => void;
-}) => {
-  const { t } = useLingui();
+/** The viewer while its file is read: in words, quietly, in the middle. */
+export const ViewerLoading = ({ label }: { label: string }) => {
+  const { covered } = use(AroundViewer);
   return (
-    <>
-      <Button
-        aria-label={t`Zoom out`}
-        onClick={onZoomOut}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Icon icon={ZoomOutIcon} />
-      </Button>
-      <Button
-        aria-label={t`Actual size`}
-        onClick={onReset}
-        size="xs"
-        variant="ghost"
-      >
-        {formatPercent(zoom)}
-      </Button>
-      <Button
-        aria-label={t`Zoom in`}
-        onClick={onZoomIn}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Icon icon={ZoomInIcon} />
-      </Button>
-    </>
+    <output {...stylex.props(styles.centre, styles.clear(covered))}>
+      <Text color="muted" size="sm">
+        {label}
+      </Text>
+    </output>
   );
 };
-
-/** The viewer while its file is read. */
-export const ViewerLoading = ({ label }: { label: string }) => (
-  <div {...stylex.props(styles.centre)}>
-    <Spinner aria-label={label} size="lg" />
-  </div>
-);
 
 /** What a viewer says when the file couldn't be drawn. */
 export const ViewerFailed = () => {

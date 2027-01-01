@@ -83,7 +83,8 @@ const fly = (log: HTMLElement, id: string): void => {
   });
   words.append(...copy.childNodes);
   copy.append(words);
-  document.body.append(copy);
+  // What lies over the page, such as an open document, is over its body too.
+  (log.closest("dialog") ?? document.body).append(copy);
   const began = performance.now();
   let frame = 0;
   let hidden: HTMLElement | null = null;

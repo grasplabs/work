@@ -26,6 +26,7 @@ import type { CardFile } from "../chat-files.tsx";
 import { MentionText } from "../composer/mention-pills.tsx";
 import { quoteOf } from "../composer/quote.ts";
 import { QuotedOver } from "../composer/quoted.tsx";
+import { useAboutIn } from "../documents/about-file.tsx";
 import { StarterTip } from "../starter-tip.tsx";
 import { answeredOf } from "./answered.ts";
 import { LongWords } from "./long-words.tsx";
@@ -212,7 +213,8 @@ export const Question = ({
 }) => {
   const answered =
     asked === undefined ? undefined : answeredOf(asked, message.text);
-  const { quote, words } = quoteOf(message.text);
+  const { quote: quoted, words } = quoteOf(message.text);
+  const { file, quote } = useAboutIn(quoted);
   const visible = bubbleText(words, message.files);
   const talks = use(TalkContext) !== undefined;
   const said =
@@ -247,12 +249,16 @@ export const Question = ({
         {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
           <TalkBubble actions={{ copyText: visible }} own>
+            {file}
             <LongWords text={visible}>{said}</LongWords>
           </TalkBubble>
         ) : null}
         {visible === "" || talks ? null : (
           <Bubble align="end" variant="tinted" style={styles.question}>
-            <BubbleContent>{said}</BubbleContent>
+            <BubbleContent>
+              {file}
+              {said}
+            </BubbleContent>
             <SentAt at={message.at} style={styles.sentAt} />
           </Bubble>
         )}

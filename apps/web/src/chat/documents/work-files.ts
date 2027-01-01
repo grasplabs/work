@@ -48,6 +48,19 @@ export const formatsOf = (
   return ["word", "pdf", "markdown"];
 };
 
+const extensions: Readonly<Record<WorkFormat, string>> = {
+  word: "docx",
+  pdf: "pdf",
+  markdown: "md",
+  powerpoint: "pptx",
+  excel: "xlsx",
+  csv: "csv",
+};
+
+/** What `work` is called as a file, in one line, such as "Plan.docx". */
+export const workFile = (work: ChatWork & { title: string }): string =>
+  `${work.title.replaceAll(/\s+/gu, " ").trim()}.${extensions[formatsOf(work)[0]]}`;
+
 /** Whether `work` is slides. */
 export const isSlides = (work: ChatWork): boolean =>
   !isChatSheet(work) && work.format === "powerpoint";

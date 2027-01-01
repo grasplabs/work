@@ -20,7 +20,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Suspense, lazy, useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../../brain/thinking/play.ts";
 import { formatDuration } from "../../format.ts";
@@ -31,7 +31,10 @@ import { pendingSoul } from "../cards/soul-card.tsx";
 import type { HeldStatus } from "../chat-states.ts";
 import { modelName } from "../composer/model-names.ts";
 import type { PendingQuestion } from "../composer/pending-question.ts";
+import { startOf } from "../composer/quote.ts";
 import { ChatDocuments } from "../documents/reader.tsx";
+import type { OverDocument } from "../documents/reader.tsx";
+import type { TalkNow } from "../documents/talk-over.tsx";
 import { readingStyles } from "../reading.stylex.ts";
 import { useAnswerThinking, useThinkingStep } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
@@ -71,6 +74,7 @@ import {
 } from "./thread-rows.ts";
 import type { AnswerTurn, NotTaken, Row } from "./thread-rows.ts";
 import { turnsOf, workedFor } from "./turns.ts";
+import { linesOf } from "./web-citations.ts";
 import { readingFileOf } from "./work-state.ts";
 import type { WorkState } from "./work-state.ts";
 
@@ -343,6 +347,30 @@ const isWithSoul = (
   soul: ThreadSoul | undefined
 ): boolean => soulId !== undefined || soul !== undefined;
 
+/** What is done now, in words, while something is. */
+const nowOf = (
+  isSettled: boolean,
+  works: string | null | undefined,
+  label: string
+): string | undefined => (isSettled ? undefined : (works ?? label));
+
+/** The last answer that says something, and how it starts. */
+const saidIn = (messages: readonly ChatMessage[]): TalkNow["said"] => {
+  const last = messages.findLast(
+    (message) => message.role === "assistant" && message.text.trim() !== ""
+  );
+  return last === undefined
+    ? undefined
+    : { id: last.id, words: linesOf(startOf(last.text)).split("\n")[0] ?? "" };
+};
+
+/** What `renderOver` draws over an open document, where that is given: with what goes on `now`. */
+const overOf = (
+  renderOver: ((about: OverDocument & TalkNow) => ReactElement) | undefined,
+  now: TalkNow
+): ((about: OverDocument) => ReactElement) | undefined =>
+  renderOver && ((about) => renderOver({ ...about, ...now }));
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
@@ -378,6 +406,7 @@ export const ChatThread = ({
   greeting,
   forYou,
   onQuote,
+  renderOver,
   openedUnread,
   unreadOpen,
   children,
@@ -474,6 +503,8 @@ export const ChatThread = ({
    * it, nothing offers to.
    */
   onQuote?: ((text: string) => void) | undefined;
+  /** The chat itself, going on over a document of its own that is open. */
+  renderOver?: ((about: OverDocument & TalkNow) => ReactElement) | undefined;
   /** Open at the latest unread turn. Undecided while catching up. */
   openedUnread?: boolean | undefined;
   unreadOpen?: number | undefined;
@@ -584,6 +615,11 @@ export const ChatThread = ({
       isNewest: isLast && isSettled,
     };
   };
+  const overDocument = overOf(renderOver, {
+    soul,
+    works: nowOf(isSettled, works, workingLabel),
+    said: saidIn(messages),
+  });
   const logId = useId();
   const talk = useTalk(withSoul, onQuote);
   // The question just sent flies from the box to its place in the thread.
@@ -623,7 +659,7 @@ export const ChatThread = ({
     <div {...stylex.props(styles.room)}>
       <AnswerLinks>
         <TalkContext value={talk}>
-          <ChatDocuments messages={messages}>
+          <ChatDocuments messages={messages} over={overDocument}>
             <MessageScrollerProvider
               autoScroll
               defaultScrollPosition={position}

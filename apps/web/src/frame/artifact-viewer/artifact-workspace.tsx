@@ -1,41 +1,53 @@
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import { Input } from "@grasp-os/ui/components/input";
 import {
-  ArrowLeftIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   Icon,
   SearchIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
-  duration,
   font,
   media,
   radius,
-  size as sizes,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { highlights, isAside, matchesIn } from "./find.ts";
+import { AroundViewer } from "./viewers/viewer-parts.tsx";
 
-// A file open as the whole window. One quiet bar: Back, the files there
-// are beside it as tabs, each its mark and its name, the one shown a calm
-// pill; at its end what the page has for it (its versions, its views, how
-// it is saved) and find (⌘F). Under it, what the page draws: `viewer`, a
-// viewer of its own (viewers/) from edge to edge, which scrolls and zooms
-// itself, else a page on the paper or the muted ground. Find marks its
-// matches with the browser's highlights. On a phone what the page has
-// stands on a line of its own under the tabs.
+// A file open, filling its room. One quiet bar: the file's mark and its
+// name, which is the way to the other files there are where there are more;
+// at its end what the page has for it (its versions, the viewer's own
+// controls), find (⌘F), how it is saved, and the way out. Under it, what
+// the page draws: `viewer`, a viewer of its own (viewers/) from edge to
+// edge, which scrolls and zooms itself, else a page to read. Over its foot,
+// what the page lets float there (`over`), which covers so much of it
+// (`AroundViewer`). Find marks its matches with the browser's highlights.
+// On a phone what the page has stands on a line of its own under the name.
 
 /** The highlights find draws, by their names in the canvas's styles. */
 const MATCHES = "artifact-workspace-match";
 const CURRENT = "artifact-workspace-match-current";
+
+/** The bar's height. */
+const BAR = "60px";
 
 const styles = stylex.create({
   root: {
@@ -57,13 +69,14 @@ const styles = stylex.create({
     rowGap: space["2"],
     boxSizing: "border-box",
     minWidth: 0,
-    minHeight: sizes.appShellBar,
+    minHeight: BAR,
     paddingBlockStart: `max(${space["2"]}, env(safe-area-inset-top))`,
     paddingBlockEnd: space["2"],
-    paddingLeft: `max(${space["3"]}, env(safe-area-inset-left))`,
+    // The file's mark and the last button's cross stand as far in.
+    paddingLeft: `max(${space["5"]}, env(safe-area-inset-left))`,
     paddingRight: `max(${space["3"]}, env(safe-area-inset-right))`,
-    backgroundColor: colors.card,
-    borderBlockEndWidth: sizes.hairline,
+    backgroundColor: colors.sidebar,
+    borderBlockEndWidth: size.hairline,
     borderBlockEndStyle: "solid",
     borderBlockEndColor: {
       default: colors.border,
@@ -79,78 +92,57 @@ const styles = stylex.create({
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
-    backgroundColor: colors.card,
-    borderBlockEndWidth: sizes.hairline,
+    backgroundColor: colors.sidebar,
+    borderBlockEndWidth: size.hairline,
     borderBlockEndStyle: "solid",
     borderBlockEndColor: colors.border,
   },
-  // The files, as tabs: they scroll sideways where there are many.
-  tabs: {
+  // The file, by its mark and its name, which ends in an ellipsis.
+  file: {
     display: "flex",
-    alignItems: "center",
-    gap: space["1"],
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,
     minWidth: 0,
-    overflowX: "auto",
-    overflowY: "hidden",
-    scrollbarWidth: "none",
   },
-  tab: {
+  title: {
     display: "flex",
     alignItems: "center",
     gap: space["2"],
-    flexShrink: 0,
-    maxWidth: "16rem",
     minWidth: 0,
-    height: sizes.controlSm,
     margin: 0,
-    paddingBlock: 0,
-    paddingInline: space["2"],
+    paddingBlock: space["1"],
+    paddingInline: space["1"],
+    fontFamily: font.sans,
+    fontSize: size.messageText,
+    lineHeight: size.messageTextLine,
+    color: colors.foreground,
+  },
+  others: {
     borderWidth: 0,
     borderRadius: radius.md,
-    cornerShape: radius.shape,
     backgroundColor: {
       default: "transparent",
-      ":hover": colors.accent,
+      ":hover": { default: null, [media.hover]: colors.accent },
+      ":is([data-open])": colors.accent,
     },
     cursor: "pointer",
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.mutedForeground,
-    outline: {
-      default: "none",
-      ":focus-visible": `2px solid ${colors.ring}`,
-    },
-    outlineOffset: "-2px",
-    transitionProperty: "background-color",
-    transitionDuration: duration.mark,
-    transitionTimingFunction: duration.ease,
-  },
-  tabShown: {
-    backgroundColor: {
-      default: colors.muted,
-      ":hover": colors.muted,
-    },
-    color: colors.foreground,
-    fontWeight: font.weightMedium,
-  },
-  // One file alone is no choice: its name.
-  tabAlone: {
-    maxWidth: "100%",
-    backgroundColor: "transparent",
-    cursor: "default",
+    textAlign: "start",
   },
   mark: { display: "flex", flexShrink: 0 },
+  quiet: {
+    display: "flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+    [iconVars.size]: size.iconSm,
+  },
   name: {
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  // On a phone a line of their own, under the tabs.
+  // On a phone a line of their own, under the name.
   tools: {
     display: "flex",
     flexWrap: { default: "nowrap", [media.maxSm]: "wrap" },
@@ -161,6 +153,7 @@ const styles = stylex.create({
     width: { default: "auto", [media.maxSm]: "100%" },
     ":empty": { display: "none" },
   },
+  controls: { display: "flex", ":empty": { display: "none" } },
   words: {
     paddingInline: space["1"],
     fontFamily: font.sans,
@@ -178,14 +171,16 @@ const styles = stylex.create({
     flexShrink: 1,
   },
   findField: { width: "14rem", minWidth: "6rem", flexShrink: 1 },
+  ground: { position: "relative", minWidth: 0, minHeight: 0 },
   canvas: {
-    position: "relative",
-    minWidth: 0,
-    minHeight: 0,
+    position: "absolute",
+    inset: 0,
+    // What a viewer stacks, such as the grid's layers, stays under what floats over it.
+    isolation: "isolate",
     overflow: "auto",
     overscrollBehavior: "contain",
     boxSizing: "border-box",
-    backgroundColor: { default: colors.muted, [media.maxSm]: colors.card },
+    backgroundColor: colors.sidebar,
     outline: "none",
     "::highlight(artifact-workspace-match)": {
       backgroundColor: colors.warningSubtle,
@@ -203,11 +198,12 @@ const styles = stylex.create({
   },
 });
 
-/** One of the files there are, as its tab shows it. */
-export interface ArtifactTab {
-  /** Which file it is: one tab each. */
+/** One of the files there are, as the bar names it. */
+export interface ArtifactFile {
+  /** Which file it is. */
   id: string;
-  title: string;
+  /** Its file's name. */
+  name: string;
   icon: ReactNode;
 }
 
@@ -320,77 +316,78 @@ const FindBar = ({
   );
 };
 
-/** The files there are, as tabs, the one shown brought into view. */
-const TabStrip = ({
-  tabs,
+/** The file shown, which is the way to the others where there are more. */
+const FileName = ({
+  files,
   shown,
-  onTab,
+  onFile,
 }: {
-  tabs: readonly ArtifactTab[];
+  files: readonly ArtifactFile[];
   shown: string;
-  onTab: (id: string) => void;
+  onFile: (id: string) => void;
 }) => {
-  const { t } = useLingui();
-  const strip = useRef<HTMLElement>(null);
-  useEffect(() => {
-    strip.current
-      ?.querySelector(`[data-tab="${CSS.escape(shown)}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [shown]);
-  const [only] = tabs;
-  return tabs.length === 1 && only !== undefined ? (
-    <div {...stylex.props(styles.tabs)}>
-      <span {...stylex.props(styles.tab, styles.tabShown, styles.tabAlone)}>
-        <span {...stylex.props(styles.mark)}>{only.icon}</span>
-        <span {...stylex.props(styles.name)}>{only.title}</span>
+  const file = files.find(({ id }) => id === shown);
+  if (file === undefined) {
+    return null;
+  }
+  const said = (
+    <>
+      <span {...stylex.props(styles.mark)}>{file.icon}</span>
+      <span title={file.name} {...stylex.props(styles.name)}>
+        {file.name}
       </span>
-    </div>
-  ) : (
-    <nav
-      aria-label={t`Documents in this chat`}
-      ref={strip}
-      {...stylex.props(styles.tabs)}
-    >
-      {tabs.map(({ id, title, icon }) => (
+    </>
+  );
+  if (files.length === 1) {
+    return <p {...stylex.props(styles.title)}>{said}</p>;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
         <button
-          aria-current={id === shown ? "page" : undefined}
-          data-tab={id}
-          key={id}
-          onClick={() => {
-            onTab(id);
-          }}
-          title={title}
           type="button"
-          {...stylex.props(styles.tab, id === shown && styles.tabShown)}
+          {...stylex.props(styles.title, styles.others, focusRing)}
         >
-          <span {...stylex.props(styles.mark)}>{icon}</span>
-          <span {...stylex.props(styles.name)}>{title}</span>
+          {said}
+          <span {...stylex.props(styles.quiet)}>
+            <Icon icon={ChevronDownIcon} />
+          </span>
         </button>
-      ))}
-    </nav>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuRadioGroup onValueChange={onFile} value={shown}>
+          {files.map(({ id, name }) => (
+            <DropdownMenuRadioItem closeOnSelect key={id} value={id}>
+              {name}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
-/** A file open as the whole window (see the file's head). */
+/** A file open, filling its room (see the file's head). */
 export const ArtifactWorkspace = ({
-  tabs,
+  start,
+  files,
   shown,
-  onTab,
-  backLabel,
+  onFile,
   onClose,
   tools,
   actions,
   notice,
   searchable = false,
   viewer = false,
+  over,
   children,
 }: {
+  /** Before the file's name: the way to the sidebar, where that is folded. */
+  start?: ReactNode;
   /** The files there are, and the `id` of the one shown. */
-  tabs: readonly ArtifactTab[];
+  files: readonly ArtifactFile[];
   shown: string;
-  onTab: (id: string) => void;
-  /** Back's name: where it leads. */
-  backLabel: string;
+  onFile: (id: string) => void;
   onClose: () => void;
   /** What the page has for the file: its versions, its views. */
   tools?: ReactNode;
@@ -402,6 +399,8 @@ export const ArtifactWorkspace = ({
   searchable?: boolean;
   /** The canvas is a viewer, edge to edge, which scrolls and zooms itself. */
   viewer?: boolean;
+  /** What floats over the canvas's foot, and how much of that it covers at rest, in CSS pixels. */
+  over?: { covers: number; drawn: ReactNode } | undefined;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -412,6 +411,7 @@ export const ArtifactWorkspace = ({
   const field = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const [controls, setControls] = useState<HTMLElement | null>(null);
   const findOpen = searchable && findAsked;
   useMarks(ranges, current);
   // The matches, found again whenever the words or what is drawn change
@@ -484,15 +484,10 @@ export const ArtifactWorkspace = ({
     >
       <div>
         <div {...stylex.props(styles.bar)}>
-          <Button
-            aria-label={backLabel}
-            onClick={onClose}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon icon={ArrowLeftIcon} />
-          </Button>
-          <TabStrip onTab={onTab} shown={shown} tabs={tabs} />
+          {start}
+          <div {...stylex.props(styles.file)}>
+            <FileName files={files} onFile={onFile} shown={shown} />
+          </div>
           <div {...stylex.props(styles.tools)}>
             {findOpen ? (
               <FindBar
@@ -506,28 +501,42 @@ export const ArtifactWorkspace = ({
               />
             ) : null}
             {tools}
+            <div ref={setControls} {...stylex.props(styles.controls)} />
           </div>
           {searchable && !findOpen ? (
             <Button
               aria-label={t`Find in the file`}
               onClick={openFind}
-              size="icon-sm"
+              size="icon"
               variant="ghost"
             >
               <Icon icon={SearchIcon} />
             </Button>
           ) : null}
           {actions}
+          <Button
+            aria-label={t`Close`}
+            onClick={onClose}
+            size="icon"
+            variant="ghost"
+          >
+            <Icon icon={XIcon} />
+          </Button>
         </div>
         {notice === undefined ? null : (
           <p {...stylex.props(styles.notice)}>{notice}</p>
         )}
       </div>
-      <div
-        ref={canvas}
-        {...stylex.props(styles.canvas, viewer && styles.viewer)}
-      >
-        {children}
+      <div {...stylex.props(styles.ground)}>
+        <div
+          ref={canvas}
+          {...stylex.props(styles.canvas, viewer && styles.viewer)}
+        >
+          <AroundViewer value={{ controls, covered: over?.covers ?? 0 }}>
+            {children}
+          </AroundViewer>
+        </div>
+        {over?.drawn}
       </div>
     </div>
   );
