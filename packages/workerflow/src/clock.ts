@@ -160,6 +160,7 @@ const askedSooner = (
   known !== undefined &&
   known.runningSince === null &&
   known.failures === 0 &&
+  known.dueAt <= now &&
   known.dueAt % clockPeriods[period] !== 0 &&
   nextSlotAfter(period, known.dueAt) > now;
 

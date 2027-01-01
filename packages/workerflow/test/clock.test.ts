@@ -234,8 +234,9 @@ describe("a clock with daily tasks only", () => {
   it("runs `runSooner` only in the slot of the run that asked for it, never as the first of a slot nor after a failure", async () => {
     const clock = freshClock();
     const now = morning();
-    const slot = Math.floor(now / minuteMs) * minuteMs;
-    dailyPeriods.set("first", "minute");
+    const quarter = clockPeriods.quarterHour;
+    const slot = (Math.floor(now / quarter) + 1) * quarter;
+    dailyPeriods.set("first", "quarterHour");
     const told: boolean[] = [];
     /** Runs the clock at `ms`, its run asking for one 5 seconds on, or failing. */
     const runAt = async (ms: number, fails = false) => {
@@ -249,15 +250,15 @@ describe("a clock with daily tasks only", () => {
       });
       await alarm(clock);
     };
-    const minute = slot + minuteMs;
     await clock.ensure();
-    await runAt(minute + 1000);
-    await runAt(minute + 7000);
-    await runAt(minute + 13_000);
-    // Asked for at 18 seconds past, its alarm came in the next minute.
-    await runAt(minute + minuteMs + 1000);
-    await runAt(minute + minuteMs + 7000, true);
-    await runAt(minute + 2 * minuteMs + 8000);
+    await runAt(slot + 1000);
+    await runAt(slot + 7000);
+    await runAt(slot + 13_000);
+    // Asked for at 18 seconds past, its alarm came in the next slot.
+    await runAt(slot + quarter + 1000);
+    await runAt(slot + quarter + 7000, true);
+    // Tried again a minute after it failed, in the same slot.
+    await runAt(slot + quarter + minuteMs + 9000);
 
     expect(told).toStrictEqual([false, true, true, false, true, false]);
   });
