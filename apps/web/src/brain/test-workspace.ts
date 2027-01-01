@@ -895,7 +895,6 @@ export const testWorkspace = (): Workspace => ({
       id: "email-triage",
       name: "Email triage",
       teamId: "team-service",
-      processId: "r2c",
       status: "drawn",
       baseline: {
         steps: [
@@ -911,7 +910,6 @@ export const testWorkspace = (): Workspace => ({
       name: "Client onboarding",
       teamId: "team-onboarding",
       goalId: "goal-answer",
-      processId: "o2c",
       status: "running",
       baseline: {
         steps: [{ tool: "Onboarding portal" }],

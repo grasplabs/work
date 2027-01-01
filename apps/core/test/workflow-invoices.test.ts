@@ -311,7 +311,7 @@ describe("an invoice mailed to a workflow", { timeout: 120_000 }, () => {
     const { runId, pdf, again } = await receive("INV-101", "240.50");
 
     const end = await ended(runId);
-    const waiting = await admin.api.decisions.waiting();
+    const { items: waiting } = await admin.api.decisions.waiting();
     const redelivered = await again();
 
     expect({
@@ -347,7 +347,7 @@ describe("an invoice mailed to a workflow", { timeout: 120_000 }, () => {
 
     const decision = await decisionOf(admin, runId);
     await again();
-    const waiting = await admin.api.decisions.waiting();
+    const { items: waiting } = await admin.api.decisions.waiting();
     const before = await effects();
     await confirmedAnswer(admin, decision, { approved: true });
     const end = await ended(runId);
@@ -395,7 +395,7 @@ describe("an invoice mailed to a workflow", { timeout: 120_000 }, () => {
     await confirmedAnswer(admin, decision, { approved: false });
     const end = await ended(runId);
     await again();
-    const waiting = await admin.api.decisions.waiting();
+    const { items: waiting } = await admin.api.decisions.waiting();
 
     expect({
       end,

@@ -1,4 +1,4 @@
-import type { DecisionView } from "@grasp-os/shared/decisions";
+import type { DecisionPage, DecisionView } from "@grasp-os/shared/decisions";
 // @vitest-environment happy-dom
 import {
   runIdSchema,
@@ -37,14 +37,15 @@ import {
 import type { Loaded } from "../core/load-from-core.tsx";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { useLiveRuns } from "./live-runs.ts";
+import { ReaderActions } from "./reader-actions.tsx";
 import { WorkflowRunsPanel } from "./runs-panel.tsx";
-import { WorkflowMenu } from "./workflow-menu.tsx";
+import { pageOf } from "./test-waiting.ts";
 
 // A workflow's runs beside its canvas as they go, against core's
 // workflowResources and decisions faked as core answers them: a run the
 // page read going is followed (`watchRun`), and when core tells it
 // changed, the runs and what waits on the reader are read again. A
-// decision it raises shows under Waiting for you and in the menu's count, and
+// decision it raises shows under Waiting for you and in Recent runs' count, and
 // once it ends the panel shows it done, with no reload of the page; then
 // nothing is followed any more. A run started on the page stays followed
 // however many start after it, and a read that failed says so only while
@@ -92,6 +93,13 @@ const raised: DecisionView = {
   revision: "revision-1",
 };
 
+/** One of many decisions, for supplier `index`. */
+const asking = (index: number): DecisionView => ({
+  ...raised,
+  id: `decision-${index}`,
+  description: `Pay supplier ${index}?`,
+});
+
 /** What core lists now: the workflow's runs, and what waits on the reader. */
 let listed: WorkflowResourceRun[] = [];
 let waiting: DecisionView[] = [];
@@ -130,7 +138,11 @@ const workflowResources = {
   },
 };
 const decisions = {
-  waiting: async (): Promise<DecisionView[]> => await Promise.resolve(waiting),
+  waiting: async (
+    _workflow: string,
+    _run?: string,
+    cursor?: string
+  ): Promise<DecisionPage> => await Promise.resolve(pageOf(waiting, cursor)),
 };
 
 const core = {
@@ -145,7 +157,7 @@ const core = {
 /** What the page read, as its route reads it. */
 interface PageRead {
   runs: Loaded<WorkflowResourceRun[]>;
-  decisions: Loaded<DecisionView[]>;
+  decisions: Loaded<DecisionPage>;
 }
 
 /** The run Start starts, as core answers it. */
@@ -157,7 +169,10 @@ let opening: AnyRouter | undefined;
 const isRead = (value: unknown): value is PageRead =>
   typeof value === "object" && value !== null && "runs" in value;
 
-/** The workflow's canvas: the menu in its bar and the runs beside it, as they go. */
+/** What waits before the page read any. */
+const unreadYet: Loaded<DecisionPage> = { state: "ready", data: pageOf([]) };
+
+/** The workflow's canvas: Recent runs in its bar and the runs beside it, as they go. */
 const WorkflowPage = () => {
   const loaded: unknown = useRouterState<AnyRouter>({
     select: ({ matches }) => matches.at(-1)?.loaderData,
@@ -166,21 +181,16 @@ const WorkflowPage = () => {
   const live = useLiveRuns(
     "wf-invoices",
     read?.runs ?? { state: "ready", data: [] },
-    read?.decisions ?? { state: "ready", data: [] }
+    read?.decisions ?? unreadYet
   );
   return (
     <>
-      <WorkflowMenu
-        workflow="wf-invoices"
-        name="Invoices"
+      <ReaderActions
         view={undefined}
-        admin={false}
-        builder={true}
-        paused={false}
-        blocked={null}
         waiting={
-          live.decisions.state === "ready" ? live.decisions.data.length : 0
+          live.decisions.state === "ready" ? live.decisions.data.total : 0
         }
+        workflow="wf-invoices"
       />
       {/* Run's start, as the canvas's makes it: the run it started taken first. */}
       <button
@@ -195,13 +205,9 @@ const WorkflowPage = () => {
         Start
       </button>
       <WorkflowRunsPanel
-        builder={false}
         decisions={live.decisions}
         failure={live.failure}
         names={{ people: new Map([["ada", "Ada"]]), me: "ada" }}
-        onAllRuns={() => {
-          // Not offered to a reader.
-        }}
         onRetry={() => {
           live.retry();
         }}
@@ -244,7 +250,7 @@ const opened = async (): Promise<void> => {
       pageReads += 1;
       return await Promise.resolve({
         runs: { state: "ready" as const, data: listed },
-        decisions: { state: "ready" as const, data: waiting },
+        decisions: { state: "ready" as const, data: pageOf(waiting) },
       });
     },
     component: WorkflowPage,
@@ -282,7 +288,7 @@ const told = async (runId: string): Promise<void> => {
   await settled();
 };
 
-/** What the panel shows: the cards that wait, each recent run's status, and the menu's name. */
+/** What the panel shows: the cards that wait, each recent run's status, and the name of what counts them. */
 const shown = () => ({
   waiting: [...document.querySelectorAll('aside[aria-label="Runs"] h4')].map(
     (heading) => heading.textContent
@@ -293,7 +299,7 @@ const shown = () => ({
     ),
   ].map((status) => status.textContent),
   toggle: document
-    .querySelector('button[aria-label^="Workflow menu"]')
+    .querySelector('button[aria-label^="Recent runs"]')
     ?.getAttribute("aria-label"),
 });
 
@@ -365,17 +371,17 @@ describe("a workflow's runs beside its canvas, as they go", () => {
       first: {
         waiting: [],
         runs: ["Running"],
-        toggle: "Workflow menu",
+        toggle: "Recent runs",
       },
       asked: {
         waiting: [raised.description],
         runs: ["Waiting"],
-        toggle: "Workflow menu, 1 thing waiting for you",
+        toggle: "Recent runs, 1 thing waiting for you",
       },
       ended: {
         waiting: [],
         runs: ["Done"],
-        toggle: "Workflow menu",
+        toggle: "Recent runs",
       },
       pageReads: 1,
       followed: [],
@@ -413,6 +419,36 @@ describe("a workflow's runs beside its canvas, as they go", () => {
       // Its own first, then the newest of the others: three at most.
       followed: ["run-2", "run-4", "run-5"],
       waiting: [raised.description],
+    });
+  });
+
+  it("reads the next page of what waits as asked, and keeps the pages read as a run's change reads them again", async () => {
+    waiting = Array.from({ length: 51 }, (_, index) => asking(index + 1));
+    await opened();
+    const first = shown();
+    await act(async () => {
+      button("Show more").click();
+      await Promise.resolve();
+    });
+    await settled();
+    const all = shown().waiting;
+    // The run asks once more, so the first page ends one earlier.
+    waiting = [asking(0), ...waiting];
+    await told("run-2");
+
+    expect({
+      first: { cards: first.waiting.length, toggle: first.toggle },
+      all: { cards: all.length, last: all.at(-1) },
+      again: shown().waiting,
+      toggle: shown().toggle,
+      more: hasButton("Show more"),
+    }).toStrictEqual({
+      // How many wait in all, not how many are read.
+      first: { cards: 50, toggle: "Recent runs, 51 things waiting for you" },
+      all: { cards: 51, last: "Pay supplier 51?" },
+      again: Array.from({ length: 52 }, (_, index) => `Pay supplier ${index}?`),
+      toggle: "Recent runs, 52 things waiting for you",
+      more: false,
     });
   });
 

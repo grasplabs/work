@@ -246,7 +246,7 @@ const useLacks = (card: DraftCard, name: string): string[] => {
 const useNotes = (card: DraftCard, name: string, text: string): string[] => {
   const { t } = useLingui();
   const { noReplyReason, reasons, failure, failureCode, lines } = card;
-  const { timesUntil, slots } = card;
+  const { timesUntil, slots, mailsRead, to } = card;
   const lacks = useLacks(card, name);
   const factNotes = useFactNotes(
     card.notes.filter((note) => isStillIn(text, card.body ?? "", note)),
@@ -298,6 +298,16 @@ const useNotes = (card: DraftCard, name: string, text: string): string[] => {
   if (timesUntil !== null && slots.length === 0) {
     const date = formatDay(timesUntil);
     notes.push(t`${name} can suggest times up to ${date}.`);
+  }
+  if (mailsRead.length > 0) {
+    const count = mailsRead.length;
+    const days = formatList([...new Set(mailsRead.map(formatDay))]);
+    notes.push(
+      plural(count, {
+        one: `${name} read your mail with ${to} of ${days} for this.`,
+        other: `${name} read your mails with ${to} of ${days} for this.`,
+      })
+    );
   }
   for (const { asked, item, quantity } of lines) {
     // Never broken apart at the end of a line.

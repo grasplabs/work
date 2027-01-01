@@ -6,7 +6,7 @@ import { useId } from "react";
 
 import { createHover, useHovered } from "./canvas-hover.ts";
 import type { HoverStore } from "./canvas-hover.ts";
-import { PATH_IN, PATH_LEAD } from "./canvas-layout.ts";
+import { PATH_IN, PATH_LEAD, PATH_WORDS } from "./canvas-layout.ts";
 import type {
   Box,
   CanvasLayout,
@@ -27,14 +27,14 @@ import type { TestPath } from "./test-path.ts";
 const WORDS_AT = 46;
 const WORDS_AT_GRIP = 52;
 
-/** A block's frame, and its header: its name, and whose way it is on. For the eye: its cards say what it holds. */
+/** A block's frame, and the header of a way's first: the way's name, and whose way it is. For the eye: its cards say what it holds. */
 const StageFrame = ({
   stage,
   label,
   of,
 }: {
   stage: PlacedStage;
-  label: string;
+  label?: string | undefined;
   of?: string | undefined;
 }) => (
   <div
@@ -46,16 +46,23 @@ const StageFrame = ({
       place.size(stage.width, stage.height)
     )}
   >
-    <span {...stylex.props(styles.stageHead)}>
-      <span {...stylex.props(styles.stageName)}>{label}</span>
-      {of === undefined ? null : (
-        <span {...stylex.props(styles.stageOf)}>{of}</span>
-      )}
-    </span>
+    {label === undefined ? null : (
+      <span {...stylex.props(styles.stageHead)}>
+        <span {...stylex.props(styles.stageName)}>{label}</span>
+        {of === undefined ? null : (
+          <span {...stylex.props(styles.stageOf)}>{of}</span>
+        )}
+      </span>
+    )}
   </div>
 );
 
-/** Every block of steps: a way's first named by the way. */
+/**
+ * Every block of steps. A header names a way (Pro plan, Otherwise, Yes),
+ * over its first block: no way's name, no header (canvas-layout.ts
+ * `STAGE_HEAD`), so the first block and one that goes on after a branch
+ * are their cards alone.
+ */
 export const Stages = ({
   stages,
   tasks,
@@ -63,33 +70,13 @@ export const Stages = ({
   stages: readonly PlacedStage[];
   tasks: ReadonlyMap<string, DiagramTask>;
 }) => {
-  const { t } = useLingui();
   const wayOf = useWayWords();
   const framed = stages.filter(({ isBare }) => !isBare);
   return framed.map((stage) => {
     const { way, before } = stage;
     const task = way === null ? undefined : tasks.get(way.step);
-    if (before !== null) {
-      return (
-        <StageFrame
-          key={stage.id}
-          label={t({
-            message: "Then",
-            context: "the next group of a workflow's steps on its canvas",
-          })}
-          stage={stage}
-        />
-      );
-    }
-    return way === null || task === undefined ? (
-      <StageFrame
-        key={stage.id}
-        label={t({
-          message: "Steps",
-          context: "a workflow's steps, drawn as a flow",
-        })}
-        stage={stage}
-      />
+    return before !== null || way === null || task === undefined ? (
+      <StageFrame key={stage.id} stage={stage} />
     ) : (
       <StageFrame
         key={stage.id}
@@ -301,7 +288,8 @@ export const Ways = ({
             {...stylex.props(
               styles.placed,
               styles.way,
-              rule === null && styles.wayFrom(isPath ? PATH_IN + 8 : words),
+              rule === null &&
+                styles.wayFrom(isPath ? PATH_IN + PATH_WORDS : words),
               place.at(from, branch.y),
               place.size(branch.port.x - from, branch.height)
             )}

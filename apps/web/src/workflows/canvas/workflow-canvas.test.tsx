@@ -13,8 +13,9 @@ import type {
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import { act, Profiler, useEffect, useRef, useState } from "react";
+import { act, Profiler, useLayoutEffect, useState } from "react";
 import type { ComponentProps } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -24,7 +25,7 @@ import { messages as dutch } from "../../locales/nl/messages.po";
 import { wordsOf } from "../../testing/test-words.ts";
 import { firstPathOf } from "../choice-paths.ts";
 import { layoutOf, END_ID, START_ID } from "./canvas-layout.ts";
-import { useUnderFlow } from "./panel-place.ts";
+import { useCanvasDock } from "./panel-place.ts";
 import { catalogOf } from "./step-app.tsx";
 import { WorkflowCanvas } from "./workflow-canvas.tsx";
 
@@ -107,6 +108,7 @@ const drawn = async (
     | "panel"
     | "summaries"
     | "tools"
+    | "toolWindow"
     | "trigger"
     | "unsaved"
   > = {}
@@ -188,7 +190,7 @@ const movedFrom = (from: { x: number; y: number }) => {
 
 /** Gives the frame the size a page would, `width` by `height`. */
 const sized = (width: number, height: number): void => {
-  Object.defineProperty(frame(), "getBoundingClientRect", {
+  const box = {
     configurable: true,
     value: () => ({
       left: 0,
@@ -198,7 +200,12 @@ const sized = (width: number, height: number): void => {
       right: width,
       bottom: height,
     }),
-  });
+  };
+  Object.defineProperty(frame(), "getBoundingClientRect", box);
+  const canvas = frame().closest("section");
+  if (canvas !== null) {
+    Object.defineProperty(canvas, "getBoundingClientRect", box);
+  }
 };
 
 /** Where step `id` of `diagram` stands in the frame now, top and bottom. */
@@ -224,43 +231,34 @@ const boxOfCard = (id: string) => {
   return { left, right: left + (placed?.width ?? 0) * zoom };
 };
 
-/** Where the open step's panel, an `aside`, stands in the frame, and how tall it may be where it says so. */
-const panelPlace = (): { left: number; top: number; most: number } => {
-  const [left = 0, top = 0, most = 0] = [
-    ...(document
-      .querySelector("aside")
-      ?.parentElement?.getAttribute("style")
-      ?.matchAll(/(?<px>-?[\d.]+)px/gu) ?? []),
-  ].map(({ groups }) => Number(groups?.px));
-  return { left, top, most };
-};
-
-type Under = ReturnType<typeof useUnderFlow>;
-
-/** A tool on the canvas that opens a window: `onStand` hears where that stands under the flow. */
-const Tool = ({
-  tall,
-  onStand,
-}: {
-  /** How tall that window is with all it holds. */
-  tall: number;
-  onStand: (under: Under) => void;
-}) => {
-  const button = useRef<HTMLButtonElement>(null);
+/** A tool on the canvas whose window docks in the open step's place, as Test's does (test-draft.tsx). */
+const Tool = () => {
+  const canvas = useCanvasDock();
   const [open, setOpen] = useState(false);
-  const under = useUnderFlow(button, open, tall);
-  useEffect(() => {
-    onStand(under);
-  }, [onStand, under]);
+  const hold = canvas?.hold;
+  useLayoutEffect(() => {
+    if (!open) {
+      return nothing;
+    }
+    hold?.(true);
+    return () => {
+      hold?.(false);
+    };
+  }, [hold, open]);
+  const dock = canvas?.dock ?? null;
   return (
-    <button
-      aria-label="Try it"
-      onClick={() => {
-        setOpen(!open);
-      }}
-      ref={button}
-      type="button"
-    />
+    <>
+      <button
+        aria-label="Try it"
+        onClick={() => {
+          setOpen(!open);
+        }}
+        type="button"
+      />
+      {open && dock !== null
+        ? createPortal(<p id="tool-window">Its window</p>, dock)
+        : null}
+    </>
   );
 };
 
@@ -333,13 +331,8 @@ const press = async (name: string): Promise<void> => {
   });
 };
 
-/** The canvas of `diagram` in a frame `width` by `height`, with a tool on it: its view as it opened, and where the tool's window stands once open. */
-const withTool = async (
-  diagram: WorkflowDiagram,
-  width: number,
-  height: number,
-  tall = 0
-) => {
+/** Stubs `ResizeObserver` and returns a trigger that fires every active observer. */
+const stubResizeObserver = () => {
   const told: (() => void)[] = [];
   vi.stubGlobal(
     "ResizeObserver",
@@ -352,22 +345,31 @@ const withTool = async (
       }
     }
   );
+  return () => {
+    act(() => {
+      for (const each of told) {
+        each();
+      }
+    });
+  };
+};
+
+/**
+ * The canvas of `diagram` in a frame `width` by `height`, with a tool on it:
+ * its view as it opened.
+ */
+const withTool = async (
+  diagram: WorkflowDiagram,
+  width: number,
+  height: number
+) => {
+  const tell = stubResizeObserver();
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, width, height)
   );
-  let under: Under;
-  const onStand = (now: Under) => {
-    under = now;
-  };
-  await drawn(diagram, [], { tools: <Tool onStand={onStand} tall={tall} /> });
-  act(() => {
-    for (const tell of told) {
-      tell();
-    }
-  });
-  const opened = view();
-  await press("Try it");
-  return { opened, under };
+  await drawn(diagram, [], { toolWindow: <Tool /> });
+  tell();
+  return { opened: view() };
 };
 
 /** A pointer's `type` event at `x`, `y` on `target`. */
@@ -408,6 +410,16 @@ const pointerClick = async (item: HTMLElement): Promise<void> => {
     await Promise.resolve();
   });
 };
+
+/** Whether the drawing runs on past the frame's right, or under what is docked there. */
+const runsOn = () =>
+  document
+    .querySelector("button[aria-label='More to the right']")
+    ?.hasAttribute("hidden") === false;
+
+/** Whether the tools at the canvas's foot are there. */
+const hasFoot = () =>
+  document.querySelector("button[aria-label='Zoom in']") !== null;
 
 /** The names of the buttons that add a step or a way, in the order of the page. */
 const addButtons = () =>
@@ -497,6 +509,29 @@ const markOf = (id: string) => {
 /** What draws the tile of step `id`'s mark in its colour. */
 const colourOf = (id: string): string | undefined =>
   card(id).querySelector("svg")?.closest("span[aria-hidden='true']")?.className;
+
+/** What shows on the bar at the canvas's foot, a line as "|". */
+const onBar = (): string[] =>
+  [
+    ...(document
+      .querySelector("button[aria-label='Fit to the screen']")
+      ?.closest("fieldset")
+      ?.parentElement?.querySelectorAll(
+        "button, fieldset, [data-slot='separator']"
+      ) ?? []),
+  ]
+    .filter(
+      (each) =>
+        each.closest("[hidden]") === null &&
+        each.parentElement?.closest("fieldset") === null
+    )
+    .map((each) =>
+      each.matches("button, fieldset")
+        ? (each.getAttribute("aria-label") ??
+          each.querySelector("legend")?.textContent ??
+          each.textContent)
+        : "|"
+    );
 
 describe("a workflow's canvas", () => {
   afterEach(() => {
@@ -603,7 +638,7 @@ describe("a workflow's canvas", () => {
     ]);
   });
 
-  it("opens with what starts it over its steps where all of it then shows at a size that reads, beside them where that shows it too or nothing does, and leaves it there as steps come", async () => {
+  it("always lays Start out beside the first steps at every viewport width", async () => {
     const simple = {
       tasks: [
         step("read"),
@@ -614,58 +649,27 @@ describe("a workflow's canvas", () => {
       Element.prototype,
       "getBoundingClientRect"
     );
+    const { lines, start } = layoutOf(simple);
+    const horizontal = lines.find(({ from }) => from === start.id)?.d ?? "";
     const opens = async (width: number, height: number) => {
       Object.defineProperty(Element.prototype, "getBoundingClientRect", {
         configurable: true,
         value: () => new DOMRect(0, 0, width, height),
       });
-      const { redraw } = await drawn(simple);
-      const isOver = () => {
-        const { lines, start } = layoutOf(simple, { stacked: true });
-        const down = lines.find(({ from }) => from === start.id)?.d;
-        return document.querySelector(`path[d="${down ?? ""}"]`) !== null;
-      };
-      const over = isOver();
-      const { bounds } = layoutOf(simple, { stacked: over });
-      const { x, zoom } = view();
-      const pane = document.querySelector("[data-slot='workflow-canvas-pane']");
-      const left = x - (pane?.scrollLeft ?? 0);
-      await redraw(
-        {
-          tasks: [
-            ...simple.tasks,
-            step("next"),
-            step("last", "if", [scope("then", [step("more")])]),
-          ],
-        },
-        null
-      );
-      const stays = isOver() === over;
+      await drawn(simple);
+      const beside = document.querySelector(`path[d="${horizontal}"]`) !== null;
       act(() => {
         root?.unmount();
       });
       document.body.replaceChildren();
-      return {
-        over,
-        whole: left >= 0 && left + bounds.right * zoom <= width,
-        reads: zoom >= 0.85,
-        stays,
-      };
+      return beside;
     };
     try {
       expect({
         wide: await opens(1500, 900),
         medium: await opens(931, 940),
-        low: await opens(931, 400),
-        small: await opens(700, 900),
         phone: await opens(390, 760),
-      }).toStrictEqual({
-        wide: { over: false, whole: true, reads: true, stays: true },
-        medium: { over: true, whole: true, reads: true, stays: true },
-        low: { over: false, whole: false, reads: true, stays: true },
-        small: { over: false, whole: false, reads: true, stays: true },
-        phone: { over: true, whole: false, reads: true, stays: true },
-      });
+      }).toStrictEqual({ wide: true, medium: true, phone: true });
     } finally {
       Object.defineProperty(
         Element.prototype,
@@ -675,51 +679,75 @@ describe("a workflow's canvas", () => {
     }
   });
 
-  it("stands a tool's window under the whole flow, clear of the canvas's tools, moving the view up alone", async () => {
-    const { opened, under } = await withTool(routing, 610, 740);
-    const { bounds } = layoutOf(routing);
-    const { x, y, zoom } = view();
-    const rest =
-      document.querySelector("[data-slot='workflow-canvas-pane']")?.scrollTop ??
-      0;
-    const down = (at: number) => at * zoom + y - rest;
-    const { y: top = 0, most = 0 } = under ?? {};
+  it("docks a tool's window over the frame in the open step's place: the view stays where it stood, what is gone to comes clear of it, and its room is given back as it closes", async () => {
+    // All of it shows, its last step where the window will stand.
+    const wide = 1600;
+    const { opened } = await withTool(routing, wide, 740);
+    const before = { runsOn: runsOn(), right: boxOfCard("finished").right };
+    await press("Try it");
+    const window = document.querySelector("#tool-window");
+    const docked = {
+      in: window?.parentElement?.parentElement?.tagName,
+      says: window?.textContent,
+      view: view(),
+      runsOn: runsOn(),
+    };
+    // Its line pressed, the last step comes into view.
+    const { lines, cards } = layoutOf(routing);
+    const to = cards.find(({ task }) => task.id === "finished")?.stage;
+    const line = lines.find((each) => each.to === to)?.d ?? "";
+    await act(async () => {
+      [...document.querySelectorAll(`path[d="${line}"]`)]
+        .at(-1)
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const { left, right } = boxOfCard("finished");
+    const gone = view();
+    await press("Try it");
+
     expect({
-      underFlow: top > down(bounds.bottom),
-      underTools: down(bounds.top) >= 72,
-      overZoom: top + most <= 740 - 72,
-      usable: most >= 320,
-      up: y < opened.y,
-      x,
-      zoom,
+      wasBehind: before.right > wide - 444 - 12,
+      before: before.runsOn,
+      docked,
+      clear: left >= 12 && right <= wide - 444 - 12,
+      closed: { view: view(), runsOn: runsOn() },
     }).toStrictEqual({
-      underFlow: true,
-      underTools: true,
-      overZoom: true,
-      usable: true,
-      up: true,
-      x: opened.x,
-      zoom: opened.zoom,
+      wasBehind: true,
+      before: false,
+      // The frame is as wide as it was: the window stands over it.
+      docked: {
+        in: "SECTION",
+        says: "Its window",
+        view: opened,
+        runsOn: true,
+      },
+      clear: true,
+      closed: { view: gone, runsOn: false },
     });
   });
 
   it.each([
-    { why: "the frame is low", width: 610, height: 420, tall: 0 },
-    { why: "the frame is a phone's", width: 390, height: 760, tall: 0 },
-    {
-      why: "the window holds more than there is room for",
-      width: 610,
-      height: 740,
-      tall: 600,
-    },
+    { width: 390, open: false },
+    { width: 719, open: false },
+    { width: 720, open: true },
+    { width: 1200, open: true },
   ])(
-    "leaves a tool's window at its button, and the view where it was, where $why",
-    async ({ width, height, tall }) => {
-      const { opened, under } = await withTool(routing, width, height, tall);
-      expect({ under, view: view() }).toStrictEqual({
-        under: undefined,
-        view: opened,
-      });
+    "has the tools at its foot while a step is open on a canvas $width wide: $open, as they'd be out of sight under its sheet, where Tab would reach them; and always with none open",
+    async ({ width, open }) => {
+      const tell = stubResizeObserver();
+      const adding: Parameters<typeof drawn>[2] = {};
+      const { redraw } = await drawn(routing, [], adding);
+      sized(width, 740);
+      tell();
+      const before = hasFoot();
+      adding.panel = { content: <aside>Its fields</aside>, onClose: nothing };
+      await redraw(routing, "ada");
+      const during = hasFoot();
+      delete adding.panel;
+      await redraw(routing, null);
+
+      expect([before, during, hasFoot()]).toStrictEqual([true, open, true]);
     }
   );
 
@@ -856,116 +884,67 @@ describe("a workflow's canvas", () => {
     expect(movedFrom(start)).toStrictEqual({ dx: 0, dy: 0, zoom: 1 });
   });
 
-  it("opens a step's panel beside its card where there is no room under its block: at its end, clear of the steps before it, where the frame has room to spare, else on the side that moves the view least", async () => {
+  it("floats a step's panel over a wide full-bleed canvas and pans a step that would sit behind it clear of the overlay", async () => {
+    const tell = stubResizeObserver();
     const { redraw } = await drawn(routing, [], {
       panel: { content: "Its fields", onClose: nothing },
     });
-    const { right } = boxOfCard("ada");
-    /** How far the view moves as the step opens in a frame `width` wide. */
-    const movedIn = async (width: number) => {
-      await redraw(routing, null);
-      const from = boxOfCard("ada").right;
-      sized(width, 500);
-      await redraw(routing, "ada");
-      return { from, to: boxOfCard("ada").right };
-    };
-    const wide = await movedIn(right - 100);
-    const tight = await movedIn(680);
-    expect({ wide, tight }).toStrictEqual({
-      // The panel's 360, its gap to the card and the room round it after it.
-      wide: { from: right, to: right - 100 - 396 },
-      // Whole there already: on, for the panel before it, rather than the
-      // longer way back for it after.
-      tight: { from: right - 100 - 396, to: 396 + 272 },
+    // A full-bleed 1200 canvas: `finished` sits in the right zone where the
+    // 420px floating overlay + 12px margin lands, so opening it glides it
+    // clear to the left of the overlay.
+    sized(1200, 700);
+    const before = boxOfCard("finished");
+    await redraw(routing, "finished");
+    const { left, right } = boxOfCard("finished");
+    // Resizing narrower to 800 keeps it clear of the overlay too.
+    sized(800, 600);
+    tell();
+    const narrow = boxOfCard("finished");
+    expect({
+      wasBehind: before.right > 1200 - 444 - 12,
+      left: left >= 12,
+      right: right <= 1200 - 444 - 12,
+      narrowLeft: narrow.left >= 12,
+      narrowRight: narrow.right <= 800 - 444 - 12,
+    }).toStrictEqual({
+      wasBehind: true,
+      left: true,
+      right: true,
+      narrowLeft: true,
+      narrowRight: true,
     });
   });
 
-  it.each(["over", "review"])(
-    "opens the panel of %s under its block where there is room, over no block and no line, and keeps it there as it grows",
-    async (id) => {
-      const invoice: WorkflowDiagram = {
-        tasks: [
-          step("read"),
-          step("over", "if", [scope("then", [step("review")])]),
-        ],
-      };
-      const { redraw } = await drawn(invoice, [], {
-        editing: builder,
-        panel: { content: <aside>Its fields</aside>, onClose: nothing },
-      });
-      sized(1500, 800);
-      const tall = vi
-        .spyOn(HTMLElement.prototype, "offsetHeight", "get")
-        .mockReturnValue(400);
-      await redraw(invoice, id);
-      const opened = { ...panelPlace(), view: view() };
-      // More of it opens, and the draft is saved.
-      tall.mockReturnValue(700);
-      await redraw({ ...invoice }, id);
-      const grown = { ...panelPlace(), view: view() };
-      tall.mockRestore();
+  it("opens on a step already open (a link to it) with the drawing across the frame as it opens with none, never from the frame's corner", async () => {
+    const { redraw } = await drawn(routing, [], {
+      panel: { content: <aside>Its fields</aside>, onClose: nothing },
+    });
+    sized(3000, 1000);
+    await redraw(routing, "ada");
+    const { bounds } = layoutOf(routing);
+    const { x, zoom } = view();
+    const rest =
+      document.querySelector("[data-slot='workflow-canvas-pane']")
+        ?.scrollLeft ?? 0;
+    const left = bounds.left * zoom + x - rest;
+    const right = bounds.right * zoom + x - rest;
+    // Its card and its panel fit beside the drawing: nothing moved it.
+    expect(left).toBeCloseTo(3000 - right);
+  });
 
-      const { stages, start, end, branches } = layoutOf(invoice, {
-        adding: true,
-      });
-      const pane = document.querySelector("[data-slot='workflow-canvas-pane']");
-      const { x, y, zoom } = view();
-      const across = (at: number) => at * zoom + x - (pane?.scrollLeft ?? 0);
-      const down = (at: number) => at * zoom + y - (pane?.scrollTop ?? 0);
-      const over = [start, end, ...stages].filter(
-        (box) =>
-          across(box.x) < opened.left + 360 &&
-          across(box.x + box.width) > opened.left &&
-          down(box.y + box.height) > opened.top
-      );
-      // The way with no steps runs on under the block of the other.
-      const line = down(branches.at(-1)?.port.y ?? Number.NaN);
-      expect({
-        over,
-        clearOfLine: opened.top - line >= 24,
-        whole: opened.most >= 400 && opened.top + opened.most <= 800 - 72,
-        grown,
-      }).toStrictEqual({
-        over: [],
-        clearOfLine: true,
-        whole: true,
-        grown: opened,
-      });
-    }
-  );
-
-  it.each([
-    { frame: "a laptop's, its chat beside it", width: 610, wide: 400 },
-    { frame: "a phone's", width: 390, wide: 366 },
-  ])(
-    "opens a branch's panel under the whole of its card where neither fits beside the other, $wide wide in $frame, in the middle under it or as near as the frame lets it",
-    async ({ width, wide }) => {
-      const { redraw } = await drawn(routing, [], {
-        panel: { content: <aside>Its fields</aside>, onClose: nothing },
-      });
-      sized(width, 740);
-      await redraw(routing, "route");
-      const [ways] = layoutOf(routing).groups;
-      const { x, y, zoom } = view();
-      const pane = document.querySelector("[data-slot='workflow-canvas-pane']");
-      const middle =
-        ((ways?.x ?? 0) + (ways?.width ?? 0) / 2) * zoom +
-        x -
-        (pane?.scrollLeft ?? 0);
-      const foot =
-        ((ways?.y ?? 0) + (ways?.height ?? 0)) * zoom +
-        y -
-        (pane?.scrollTop ?? 0);
-      const { left, top } = panelPlace();
-
-      expect([Math.round(left), Math.round(top)]).toStrictEqual([
-        Math.round(
-          Math.max(12, Math.min(width - wide - 12, middle - wide / 2))
-        ),
-        Math.round(foot + 12),
-      ]);
-    }
-  );
+  it("opens a step's panel as a sheet over a narrow canvas's foot and brings its card over it", async () => {
+    const { redraw } = await drawn(routing, [], {
+      panel: { content: <aside>Its fields</aside>, onClose: nothing },
+    });
+    sized(390, 740);
+    await redraw(routing, "ada");
+    const { top, bottom } = onScreen(routing, "ada");
+    // The sheet takes 60% of the frame and the 8 round it on either side.
+    expect({ top: top >= 72, bottom: bottom <= 740 - 444 - 16 }).toStrictEqual({
+      top: true,
+      bottom: true,
+    });
+  });
 
   it("keeps the whole card in a phone's frame as its panel opens under it, where the browser scrolled to the card and has yet to say so", async () => {
     const { redraw } = await drawn(routing, [], {
@@ -993,13 +972,10 @@ describe("a workflow's canvas", () => {
     }).toStrictEqual({ whole: true, moved: 0, zoom: 1 });
   });
 
-  it("brings a step's block header clear of what floats over the canvas's top as its panel opens under it, where the frame is tall enough, and keeps the whole card in view where it isn't", async () => {
+  it("brings a step's block header clear of what floats over the canvas's top as its sheet opens under it, where the frame is tall enough, and keeps the whole card in view where it isn't", async () => {
     const { redraw } = await drawn(routing, [], {
       panel: { content: <aside>Its fields</aside>, onClose: nothing },
     });
-    const tall = vi
-      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
-      .mockReturnValue(300);
     /** Where the card of `id` and its block's header stand once it opens in a frame `height` tall. */
     const opened = async (height: number) => {
       await redraw(routing, null);
@@ -1018,22 +994,23 @@ describe("a workflow's canvas", () => {
         foot: ((placed?.y ?? 0) + (placed?.height ?? 0)) * zoom + y - rest,
       };
     };
-    const roomy = await opened(580);
-    const short = await opened(500);
-    tall.mockRestore();
+    const roomy = await opened(640);
+    const short = await opened(460);
 
-    // The tools end 56 down; the panel, 12 under the card, stands on the foot's 72.
+    // The tools end 56 down; the sheet takes 60% of the frame and 16 round it.
     expect({
-      roomy: [roomy.header >= 72, roomy.foot <= 580 - 300 - 84],
-      short: [short.top >= 72, short.foot <= 500 - 275 - 84],
+      roomy: [roomy.header >= 72, roomy.foot <= 640 * 0.4 - 16],
+      short: [short.top >= 72, short.foot <= 460 * 0.4 - 16],
     }).toStrictEqual({ roomy: [true, true], short: [true, true] });
   });
 
   it("goes back to a size that reads as a step is opened from the whole of a drawing shown small", async () => {
+    const tell = stubResizeObserver();
     const { redraw } = await drawn(routing, [], {
       panel: { content: "Its fields", onClose: nothing },
     });
     sized(760, 500);
+    tell();
     await press("Fit to the screen");
     const small = view().zoom;
     await redraw(routing, "ada");
@@ -1045,6 +1022,7 @@ describe("a workflow's canvas", () => {
 
   it("closes the open step as it fits the whole drawing, by its own Close, and leaves focus on Fit", async () => {
     let closed = 0;
+    const tell = stubResizeObserver();
     const { redraw } = await drawn(routing, [], {
       panel: {
         content: "Its fields",
@@ -1054,6 +1032,7 @@ describe("a workflow's canvas", () => {
       },
     });
     sized(1200, 800);
+    tell();
     await redraw(routing, "ada");
     const fit = document.querySelector<HTMLButtonElement>(
       "button[aria-label='Fit to the screen']"
@@ -1118,6 +1097,31 @@ describe("a workflow's canvas", () => {
       finds.push(button === undefined ? null : !button.closest("[hidden]"));
     }
     expect(finds).toStrictEqual([false, true]);
+  });
+
+  it("offers to find one of a few steps while an open panel leaves the drawing too little room, with a line either side of it and never two together", async () => {
+    const few: WorkflowDiagram = {
+      tasks: [
+        step("route", "if", [scope("then", [step("yes")]), scope("else", [])]),
+      ],
+    };
+    const tell = stubResizeObserver();
+    const { redraw } = await drawn(few, [], {
+      panel: { content: "Its fields", onClose: nothing },
+      tools: <button type="button">Undo</button>,
+    });
+    sized(1400, 800);
+    tell();
+    const closed = onBar();
+    await redraw(few, "yes");
+    const open = onBar();
+    await redraw(few, null);
+
+    expect({ closed, open, after: onBar() }).toStrictEqual({
+      closed: ["Undo", "|", "Zoom"],
+      open: ["Undo", "|", "Find a step", "|", "Zoom"],
+      after: ["Undo", "|", "Zoom"],
+    });
   });
 
   it("finds a step by its name, tells two of one name apart by the way they are on, and opens the one picked as its card does", async () => {
@@ -1278,7 +1282,7 @@ describe("a workflow's canvas", () => {
       trigger: "email" as const,
       moreTriggers: 1,
       startsBlocked: true,
-      line: "When an email arrives · Not active yet",
+      line: "Not active yet · When an email arrives",
     },
     // Not told to this reader: nothing is said twice instead.
     { trigger: undefined, line: undefined },
@@ -1970,7 +1974,8 @@ describe("a workflow's canvas", () => {
       row: "Large",
       words: [],
       first: "",
-      finishes: false,
+      // An outcome says what it does as every Finish card does.
+      finishes: true,
       end: false,
     });
   });
@@ -2176,21 +2181,15 @@ describe("a workflow's canvas", () => {
     ).toStrictEqual(["routeYes or no, by a rule", "Yes"]);
   });
 
-  it("opens what the workflow gives back from what starts it, where no way comes to its End", async () => {
-    let opened = 0;
-    await drawn({ tasks: [step("done", "end")] }, [], {
-      onEnd: () => {
-        opened += 1;
-      },
-    });
-    const gives = document.querySelector<HTMLElement>(
-      '[data-slot="workflow-canvas-step"][aria-label="What it gives back"]'
-    );
-    await act(async () => {
-      gives?.click();
-      await Promise.resolve();
-    });
-    expect(opened).toBe(1);
+  it("draws no End where no way comes to it: each Finish step says what it returns", async () => {
+    await drawn({ tasks: [step("done", "end")] });
+    const steps = [
+      ...document.querySelectorAll('[data-slot="workflow-canvas-step"]'),
+    ].map((each) => each.textContent);
+
+    expect(
+      steps.filter((words) => words.includes("Workflow finishes"))
+    ).toStrictEqual([]);
   });
 
   it("moves a path of a choice by hand and adds one, only as its builder may", async () => {
@@ -2213,8 +2212,8 @@ describe("a workflow's canvas", () => {
     };
     await drawn(diagram, [], { editing });
     const plain = [
-      document.body.textContent.split("Takes the first path that fits").length -
-        1,
+      document.body.textContent.split("Takes the first path that matches")
+        .length - 1,
       rowOf("one")?.getAttribute("draggable"),
       document.querySelector('[aria-label="Add a path to one"]'),
       document.querySelector('[aria-label="More for two"]'),

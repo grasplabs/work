@@ -8,7 +8,6 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "@grasp-os/ui/components/message-scroller";
-import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -59,8 +58,6 @@ const styles = stylex.create({
     insetBlockEnd: space["1"],
   },
   scroller: {
-    // Its rows run up to the message box, whose edge alone ends them.
-    [messageScrollerVars.fadeBottom]: "black, black",
     flexGrow: 1,
     minHeight: 0,
   },
@@ -182,15 +179,20 @@ export const Desk = ({
   const pages = usePages(
     first,
     ({ draftId }) => draftId,
-    async (api, cursor) =>
-      await api.threads({ teammateId, generation, cursor }),
+    async ({ teammates }, cursor) =>
+      await teammates.threads({ teammateId, generation, cursor }),
     <Trans>Show earlier</Trans>
   );
   const closed = usePages(
     firstClosed,
     ({ draftId }) => draftId,
-    async (api, cursor) =>
-      await api.threads({ teammateId, generation, cursor, state: "closed" }),
+    async ({ teammates }, cursor) =>
+      await teammates.threads({
+        teammateId,
+        generation,
+        cursor,
+        state: "closed",
+      }),
     <Trans>Show earlier</Trans>
   );
   const listed = new Set(pages.items.map(({ draftId }) => draftId));

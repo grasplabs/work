@@ -174,7 +174,7 @@ describe("the release's general contracts", { timeout: 60_000 }, () => {
 
     const runId = await startedBy(builder, workflow.id);
     const asked = await vi.waitFor(async () => {
-      const waiting = await admin.api.decisions.waiting();
+      const { items: waiting } = await admin.api.decisions.waiting();
       const found = waiting.find(({ run }) => run === runId);
       if (found === undefined) {
         throw new Error("No decision yet");

@@ -207,8 +207,15 @@ const styles = stylex.create({
     minWidth: 0,
   },
   // Room at the page bar's end for the chat's button, which the frame lays
-  // over the card's end at the bar's height (app-frame.tsx).
-  chatButtonRoom: { [appShellVars.barEndRoom]: size.sidebarIconButton },
+  // over the card's end at the bar's height (app-frame.tsx), its icon on the
+  // page's edge: for a finger up to where its 44px begins, which reaches past
+  // its own box by more than its empty rim hangs out past the page's.
+  chatButtonRoom: {
+    [appShellVars.barEndRoom]: {
+      default: size.sidebarIconButton,
+      [media.pointerCoarse]: `calc((${size.tapTarget} + ${size.sidebarIcon}) / 2)`,
+    },
+  },
   // The page's column while the panel takes the card in its place: out of
   // sight, of reach (`inert`) and of the flow, its box and scroll kept, so
   // the page is as it was when the panel closes.
