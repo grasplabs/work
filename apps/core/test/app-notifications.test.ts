@@ -28,9 +28,9 @@ import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { appNotificationsPerHour } from "@grasp-os/shared/notifications";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
@@ -58,6 +58,7 @@ import { racingDb, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { grantSharedMail } from "./mail-connection.ts";
 import { person } from "./sealed-apps.ts";
+import { holdStoreAlarms } from "./store-alarms.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 
@@ -303,8 +304,20 @@ const messageFeeds = async (recipient: Identity, runEnv: Env = env) => {
 };
 
 /** Hands the store's outbox over, as its alarm does. */
-const drain = async (fx: Fixture): Promise<void> => {
-  await runDurableObjectAlarm(env.DATA_STORES.getByName(fx.store.id));
+const drain = async (
+  fx: Fixture,
+  runEnv: Env = env,
+  now = new Date()
+): Promise<void> => {
+  await runInDurableObject(
+    env.DATA_STORES.getByName(fx.store.id),
+    async (_instance, state) => {
+      await new StoreHost(state, env).outbox.drain(
+        storeOutboxConsumers(runEnv),
+        { now }
+      );
+    }
+  );
 };
 
 /** The audit events of `name` on App `app`, oldest first: actor and detail. */
@@ -733,6 +746,8 @@ describe("an action's ctx.notifyPeople", () => {
 });
 
 describe("a mutation's ctx.notifyPeople", () => {
+  beforeEach(holdStoreAlarms);
+
   it("tells a member once the commit lands and its outbox hands it over, audited", async () => {
     const fx = await fixture();
     const placed = await call(fx, fx.bob, "orders.place", {
@@ -778,18 +793,7 @@ describe("a mutation's ctx.notifyPeople", () => {
       const fx = await fixture();
       await grantSharedMail(fx.app);
       await call(fx, fx.bob, "orders.place", { to: fx.ada.userId });
-      const dispatch = async (runEnv: Env, now: Date) => {
-        await runInDurableObject(
-          env.DATA_STORES.getByName(fx.store.id),
-          async (_instance, state) => {
-            await new StoreHost(state, env).outbox.drain(
-              storeOutboxConsumers(runEnv),
-              { now }
-            );
-          }
-        );
-      };
-      await dispatch(connectionOwnerOutage(allowed), new Date());
+      await drain(fx, connectionOwnerOutage(allowed));
       expect({
         queued: await settledOf(fx.store),
         notified: await titlesTo(fx.ada),
@@ -799,7 +803,7 @@ describe("a mutation's ctx.notifyPeople", () => {
         notified: [],
         refused: 0,
       });
-      await dispatch(env, new Date(Date.now() + 60_000));
+      await drain(fx, env, new Date(Date.now() + 60_000));
       expect({
         outbox: await settledOf(fx.store),
         notified: await titlesTo(fx.ada),

@@ -153,17 +153,24 @@ const inHost = async <T>(
     async (_instance, state) => await work(new StoreHost(state, env))
   );
 
-/** Commits `commit` with `consumers` taking its intents, inside the object. */
+/**
+ * Commits `commit` with `consumers` taking its intents, inside the object.
+ * The drains are the test's own: the alarm the commit set is deleted
+ * before it can fire.
+ */
 const commitWith = async (
   store: OpenStore,
   commit: Omit<Commit, "storeId">,
   consumers: OutboxConsumers
 ): Promise<Committed> =>
-  await inHost(
-    store,
-    async (host) =>
-      await host.commit({ ...commit, storeId: store.id }, consumers)
-  );
+  await runInDurableObject(objectOf(store), async (_instance, state) => {
+    const committed = await new StoreHost(state, env).commit(
+      { ...commit, storeId: store.id },
+      consumers
+    );
+    await state.storage.deleteAlarm();
+    return committed;
+  });
 
 describe("receipts", () => {
   it("commit once: a retry answers the outcome, and other input under the key is refused", async () => {
@@ -722,25 +729,15 @@ describe("outbox", () => {
   it("leases each entry when its turn comes, so a drain started meanwhile hands none over again", async () => {
     const store = await newStore();
     const held = heldBy(await store.claim(await claimOf("k1", {})));
-    // The drains here are the test's own: the store's alarm stays away.
-    const staged = await runInDurableObject(
-      objectOf(store),
-      async (_instance, state) => {
-        const committed = await new StoreHost(state, env).commit(
-          {
-            ...insertOf(held, "Launch", {
-              intents: Array.from({ length: 6 }, (_, n) => ({
-                kind: "workflow.start" as const,
-                data: { n },
-              })),
-            }),
-            storeId: store.id,
-          },
-          { "workflow.start": taker([]) }
-        );
-        await state.storage.deleteAlarm();
-        return committed;
-      }
+    const staged = await commitWith(
+      store,
+      insertOf(held, "Launch", {
+        intents: Array.from({ length: 6 }, (_, n) => ({
+          kind: "workflow.start" as const,
+          data: { n },
+        })),
+      }),
+      { "workflow.start": taker([]) }
     );
     const receiptId = await onlyReceiptOf(store);
     const ids = Array.from(

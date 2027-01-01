@@ -226,11 +226,12 @@ import { keepStoreEvent } from "./store-events.ts";
 //   died before telling is found as core opens each watch's socket again,
 //   which compares generations as it is accepted (watches.ts).
 // - The alarm spins, or stops: it is set only for what it can act on (an
-//   owed entry, a receipt the sweep may expire, a tombstone), never
-//   sooner than a second away, again after work that failed (a while
-//   later), and on every wake-up, so a commit whose object died before
-//   setting it is still drained. Its drain and sweep are each bounded in
-//   time; the next alarm continues.
+//   owed entry, a receipt the sweep may expire, a tombstone): by its own
+//   rounds never sooner than a second away, by a commit that starts or
+//   sends something for at once, so no faster than people commit. Again
+//   after work that failed (a while later), and on every wake-up, so a
+//   commit whose object died before setting it is still drained. Its
+//   drain and sweep are each bounded in time; the next alarm continues.
 // - A schema is crafted to break the host, or to pass for another: the
 //   manifest is read as untrusted text (bounded, strict, declared again
 //   through the SDK's own checks, runtime/src/app/schema/schema-manifest.ts),

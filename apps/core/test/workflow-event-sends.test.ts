@@ -33,7 +33,7 @@ import { decode } from "@grasp-os/workerflow/codec";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps/apps.ts";
@@ -89,6 +89,7 @@ import { grantSharedMail } from "./mail-connection.ts";
 import { liveStatus, runObject } from "./runs.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
+import { holdStoreAlarms } from "./store-alarms.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -782,6 +783,8 @@ describe(
   "a mutation sending a workflow's run an event",
   { timeout: 120_000 },
   () => {
+    beforeEach(holdStoreAlarms);
+
     it("is delivered once from the store's outbox after its commit, with the host's source, the same event when a dispatch dies after the inbox took it", async () => {
       const fx = await fixture();
       const runId = await startedRun(fx, fx.ada);

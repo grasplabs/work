@@ -35,7 +35,7 @@ import type {
   WorkflowStart,
 } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -58,6 +58,7 @@ import { personOf } from "../src/connections/person.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
+import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
 import {
   grantPermission,
   requestPermission,
@@ -109,6 +110,7 @@ import { grantSharedMail } from "./mail-connection.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
+import { holdStoreAlarms } from "./store-alarms.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -682,22 +684,14 @@ const settledOf = async (store: OpenStore) => {
   }));
 };
 
-/**
- * Runs the store's alarm and waits until its outbox has no entry left
- * owed. A commit arms the store's own alarm a second later, which on a
- * busy machine can fire first: `runDurableObjectAlarm` then finds none
- * set and returns while that alarm is still handing the entries over.
- */
+/** Hands the store's outbox over, as its alarm does, leaving nothing owed. */
 const delivered = async (store: OpenStore) => {
-  await runDurableObjectAlarm(objectOf(store));
-  await vi.waitFor(
-    async () => {
-      const entries = await settledOf(store);
-      // Whatever is still owed shows in the failure, not just that one is.
-      expect(entries.filter(({ settled }) => !settled)).toStrictEqual([]);
-    },
-    { timeout: 30_000, interval: 100 }
-  );
+  await runInDurableObject(objectOf(store), async (_instance, state) => {
+    await new StoreHost(state, env).outbox.drain(storeOutboxConsumers(env));
+  });
+  const entries = await settledOf(store);
+  // Whatever is still owed shows in the failure, not just that one is.
+  expect(entries.filter(({ settled }) => !settled)).toStrictEqual([]);
 };
 
 /** A dispatch that admits the start, then dies before it acknowledges. */
@@ -710,8 +704,8 @@ const killedDispatch: OutboxConsumer = async (entry) => {
 const dispatch: OutboxConsumer = async (entry) =>
   await dispatchStartIntent(env, entry);
 
-// Each test settles what it started. A commit's starts are handed over by
-// its store's alarm a second after it, and a run is activated by its own
+// Each test settles what it started. A commit's starts were handed over by
+// its store's alarm (held here now), and a run is activated by its own
 // alarm, neither of which a test waited for: from the middle of this file
 // on, the runtime fired those alarms only once the tests stopped, and
 // about 60 runs (26 of them started by the last three tests' commits)
@@ -736,40 +730,15 @@ const runIds = async (): Promise<Set<string>> => {
 const givenUp: OutboxConsumer = async () =>
   await Promise.resolve({ undeliverable: "test.ended" });
 
-/** The store's alarm deleted, so nothing it owes is handed over later. */
-const disarmed = async (store: OpenStore): Promise<void> => {
-  await runInDurableObject(objectOf(store), async (_instance, state) => {
-    await state.storage.deleteAlarm();
-  });
-};
-
-/** How long settling a test's leftovers waits for one store or run. */
+/** How long settling a test's leftovers waits for one run. */
 const settleWaitMs = 10_000;
 
 /**
- * Gives up every start the store still owes, leaving its alarm nothing to
- * hand over. Its alarm is disarmed first; one already running keeps the
- * entries it leased (unsettled, never tried, due again only once its
- * lease is up) and is waited for, so the run it starts is one this test
- * started. Then what backs off is given up too, its drain's clock a day
- * on, and the alarm that one armed again is disarmed.
+ * Gives up every start the store still owes, one that backs off or was
+ * leased by a drain that died too: the drain's clock is a day on.
  */
 const nothingOwed = async (store: OpenStore): Promise<void> => {
-  await disarmed(store);
-  await drainWith(store, givenUp);
-  await vi.waitFor(
-    async () => {
-      const entries = await outboxOf(store);
-      expect(
-        entries.filter(
-          ({ settled_at, attempts }) => settled_at === null && attempts === 0
-        )
-      ).toStrictEqual([]);
-    },
-    { timeout: settleWaitMs, interval: 50 }
-  );
   await drainWith(store, givenUp, Date.now() + 24 * hour);
-  await disarmed(store);
   const entries = await outboxOf(store);
   expect(entries.filter(({ settled_at }) => settled_at === null)).toStrictEqual(
     []
@@ -824,15 +793,16 @@ const atRest = async (id: string): Promise<void> => {
 };
 
 /**
- * The settling hook's timeout: above its wait for the test's store and
- * then the one for its runs (together), so a start or a run that doesn't
- * settle fails with what it is, not with the hook's own timeout.
+ * The settling hook's timeout: well above its wait for the test's runs
+ * (together), so a run that doesn't settle fails with what it is, not with
+ * the hook's own timeout.
  */
 const settleHookMs = 2 * settleWaitMs + 5000;
 
 /** Has each test of the block settle what it started, as it ends. */
 const settledAfterEach = (): void => {
   beforeEach(async () => {
+    holdStoreAlarms();
     runsBefore = await runIds();
   });
   afterEach(async () => {
@@ -2612,7 +2582,6 @@ describe("what a start rechecks, and records", () => {
   it("keeps one unreadable audit across a lost write reply and a retry after the drain", async () => {
     const fx = await fixture();
     await call(fx, fx.bob, "requests.submit", { who: "Bob" });
-    await disarmed(fx.store);
     // The store can still read the envelope even if the workflow data no longer parses.
     const entry = await runInDurableObject(
       objectOf(fx.store),
