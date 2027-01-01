@@ -21,6 +21,7 @@ import type {
   Profile,
   Public,
   Request,
+  Suggested,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import {
@@ -263,6 +264,9 @@ const catalogEntryOf = (id: string, name: string, offered = true) => ({
 
 type Call = keyof TeammatesApi;
 
+/** Core takes all they say for what they want, and nothing back. */
+const takesAll = async ({ said: answer }: Input<"suggest">) =>
+  await Promise.resolve({ question: null, changes: {}, answer });
 /** Core's teammates, with Jess's draft and Liv's, and what was asked of it. */
 const fakeCore = () => {
   const cards = new Map(
@@ -389,7 +393,7 @@ const fakeCore = () => {
       await called("capabilities");
       return { canCreate: true };
     },
-    suggest: async () => await Promise.resolve(null),
+    suggest: takesAll,
     list: async ({ view }) => {
       await called("list");
       return listOf(view === "mine" ? [ada] : [ada, finn]);
@@ -923,6 +927,8 @@ const wantStillness = () => {
 /** The field to look for a Soul in. */
 const seeks = () =>
   document.querySelector<HTMLInputElement>('input[type="search"]');
+/** Whom the chat is with, over it. */
+const top = () => document.querySelector("header")?.textContent;
 const asksName = "What shall we call your new Soul?";
 const asksWhat = "Mila it is. What should Mila do for you?";
 const asksWay =
@@ -4087,6 +4093,7 @@ describe("teammates", () => {
     // Its birth takes half a second otherwise: too close to all a slow machine is given.
     wantStillness();
     const core = fakeCore();
+    core.teammates.suggest = takesAll;
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(input);
@@ -4210,6 +4217,617 @@ describe("teammates", () => {
     }
   );
 
+  it("keeps a possible new name and stray keystrokes out of the job, then takes a clear correction", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const turns: Input<"suggest">[] = [];
+    const made: Input<"create">[] = [];
+    const replies = new Map([
+      ["ida", "Welke naam wil je gebruiken?"],
+      ["wed", "Ik volg je even niet. Wat wil je dat Bo doet?"],
+      ["aeefafsd", "Je toetsenbord doet ook mee 😄"],
+      ["haha", "😄"],
+    ]);
+    core.teammates.suggest = async (input) => {
+      turns.push(input);
+      const reply = replies.get(input.said);
+      if (reply !== undefined) {
+        return await Promise.resolve({
+          question: reply,
+          changes: {},
+          answer: null,
+        });
+      }
+      if (input.said === "noem haar Ida, ze beantwoordt klantvragen") {
+        return await Promise.resolve({
+          changes: { name: "Ida" },
+          answer: "ze beantwoordt klantvragen",
+          question: "Hoe pakt Ida een klacht aan?",
+        });
+      }
+      return await takesAll(input);
+    };
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    await open(core, "?view=new");
+    await say(asksName, "Bo");
+    const job = "Bo it is. What should Bo do for you?";
+    const way = "Hoe pakt Ida een klacht aan?";
+    /** Says `words`, no answer: what was asked stays the name of the box. */
+    const clarify = async (prompt: string, words: string) => {
+      const reply = replies.get(words) ?? "";
+      await say(prompt, words);
+      await until(() => {
+        expect(pageText()).toContain(reply);
+      });
+      expect(buttonsNamed("Add to my Souls")).toHaveLength(0);
+    };
+    await clarify(job, "ida");
+    await clarify(job, "wed");
+    await clarify(job, "aeefafsd");
+    await say(job, "noem haar Ida, ze beantwoordt klantvragen");
+    await until(() => {
+      expect(boxFor(way)).not.toBeNull();
+    });
+    await clarify(way, "haha");
+    await say(way, "Kort en aardig");
+    await say("One last thing. When should Ida ask you first?", "Altijd");
+    await addSoul();
+    await until(() => {
+      expect(made).toHaveLength(1);
+    });
+    expect(
+      turns.slice(0, 4).map(({ name, what }) => [name, what])
+    ).toStrictEqual(Array.from({ length: 4 }, () => ["Bo", undefined]));
+    // A short answer after a remark goes with the question it is for.
+    expect(
+      turns.find(({ said: words }) => words === "Kort en aardig")?.asked
+    ).toBe(`${way} 😄`);
+    expect(made[0]).toMatchObject({
+      name: "Ida",
+      role: "ze beantwoordt klantvragen",
+      playbook:
+        "ze beantwoordt klantvragen\nHoe pakt Ida een klacht aan? Kort en aardig\nAsk me first: Altijd",
+    });
+  });
+
+  it("takes another name at any moment, in what is asked, saved and said, and is on top once it is there", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const answers: Record<string, Suggested> = {
+      "sorry naam moet lily zijn": {
+        question: null,
+        changes: { name: "Lily" },
+        answer: null,
+      },
+      "toch liever Noor": {
+        // A remark beside a correction: nothing of it is kept.
+        question: "Noor it is, that suits her well.",
+        changes: { name: "Noor" },
+        answer: null,
+      },
+      "noem haar maar Kut": {
+        question: null,
+        changes: { name: "Kut" },
+        answer: null,
+      },
+      "nee, Mila": { question: null, changes: { name: "Mila" }, answer: null },
+    };
+    const context = new Map<string, string>();
+    core.teammates.suggest = async (input) => {
+      context.set(input.said, input.asked);
+      return await (answers[input.said] ??
+        takesAll({ asked: "", said: input.said }));
+    };
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    /** Says `words` to `asked`, and waits until `next` is asked. */
+    const goesOn = async (asked: string, words: string, next: string) => {
+      await say(asked, words);
+      await until(() => {
+        expect(boxFor(next)).toBeDefined();
+      });
+    };
+    await open(core, "?view=new");
+    const asksLily = "Lily it is. What should Lily do for you?";
+    await goesOn(
+      asksName,
+      "Bodien",
+      "Bodien it is. What should Bodien do for you?"
+    );
+    await goesOn(
+      "Bodien it is. What should Bodien do for you?",
+      "sorry naam moet lily zijn",
+      asksLily
+    );
+    // Nobody is up there until there is a Soul.
+    expect(top()).toBe("");
+    await goesOn(asksLily, "Answer my mail", asksWay);
+    await goesOn(
+      asksWay,
+      "Short and warm",
+      "One last thing. When should Lily ask you first?"
+    );
+    const noor = "One last thing. When should Noor ask you first?";
+    await goesOn(
+      "One last thing. When should Lily ask you first?",
+      "toch liever Noor",
+      noor
+    );
+    expect(pageText()).toContain(`Done, it’s Noor now.${noor}`);
+    await goesOn(noor, "noem haar maar Kut", noor);
+    expect(pageText()).toContain("Not that one");
+    await say(noor, "I do");
+    await until(() => {
+      expect(pageText()).toContain("Add Noor when you’re ready");
+    });
+    await say("Tell Stephen", "nee, Mila");
+    await until(() => {
+      expect(pageText()).toContain("Done, it’s Mila now.");
+    });
+    await addSoul();
+    await until(() => {
+      expect(pageText()).toContain("Hi, I’m Mila 👋");
+    });
+    expect(top()).toBe("Mila");
+    expect({
+      made,
+      open: context.get("I do")?.startsWith(`${noor} Not that one`),
+    }).toMatchObject({
+      made: [
+        {
+          name: "Mila",
+          playbook:
+            "Answer my mail\nHow we do it: Short and warm\nAsk me first: I do",
+        },
+      ],
+      // They still answer what was open, though the refusal was said last.
+      open: true,
+    });
+  });
+
+  it("replaces stale fitted questions when the job changes, while keeping unaffected ones", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const quoteWay = "What does a good quote always say?";
+    const quoteWhen = "May Mila give a discount on a quote?";
+    const replies: Record<string, Suggested> = {
+      Quotes: { question: quoteWay, changes: {}, answer: "Quotes" },
+      "no, invoices": {
+        question: null,
+        changes: { what: "Invoices" },
+        answer: null,
+      },
+      "Short and warm": {
+        question: quoteWhen,
+        changes: {},
+        answer: "Short and warm",
+      },
+      "actually supplier bills": {
+        question: null,
+        changes: { what: "Supplier bills" },
+        answer: null,
+      },
+    };
+    core.teammates.suggest = async ({ said: words }) =>
+      await (replies[words] ?? takesAll({ asked: "", said: words }));
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "Quotes");
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    await say(quoteWay, "no, invoices");
+    // The stale quote question is dropped instead of asked again.
+    await until(() => {
+      expect(boxFor(asksWay)).not.toBeNull();
+    });
+    await say(asksWay, "Short and warm");
+    await until(() => {
+      expect(boxFor(quoteWhen)).not.toBeNull();
+    });
+    await say(quoteWhen, "actually supplier bills");
+    const defaultWhen = "One last thing. When should Mila ask you first?";
+    await until(() => {
+      expect(boxFor(defaultWhen)).not.toBeNull();
+    });
+    await say(defaultWhen, "Above 500 euros");
+    await addSoul();
+    await until(() => {
+      expect(made).toHaveLength(1);
+    });
+    expect(made[0]?.playbook).toBe(
+      "Supplier bills\nHow we do it: Short and warm\nAsk me first: Above 500 euros"
+    );
+  });
+
+  it("asks for a new name once more where nobody could tell what was said, and never takes it for the job", async () => {
+    wantStillness();
+    const core = fakeCore();
+    let reached = false;
+    const asked: string[] = [];
+    core.teammates.suggest = async (input) => {
+      asked.push(input.asked);
+      return await Promise.resolve(
+        reached
+          ? { question: null, changes: { name: "Lily" }, answer: null }
+          : null
+      );
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "sorry naam moet lily zijn");
+    await until(() => {
+      expect(pageText()).toContain("Can you send it once more?");
+    });
+    const inBox = boxFor(asksWhat)?.textContent;
+    reached = true;
+    await act(async () => {
+      boxFor(asksWhat)?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor("Lily it is. What should Lily do for you?")).not.toBeNull();
+    });
+    await go("");
+    await act(async () => {
+      throwsAway()[0]?.click();
+      await Promise.resolve();
+    });
+
+    expect(inBox).toBe("sorry naam moet lily zijn");
+    // What they say again still answers what was asked before.
+    expect(asked[1]).toContain(asksWhat);
+  });
+
+  it("keeps no unnamed or provisional draft on leave and quick return, and guards against stale slow reads", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const slowNaming = Promise.withResolvers<Suggested>();
+    const slowRename = Promise.withResolvers<Suggested>();
+    core.teammates.suggest = async ({ said: words }) => {
+      if (words === "call her Lily") {
+        return await slowNaming.promise;
+      }
+      if (words === "sorry naam moet lily zijn") {
+        return await slowRename.promise;
+      }
+      return await takesAll({ asked: "", said: words });
+    };
+    const { go } = await open(core, "?view=new");
+
+    // Leaving after a refused first name leaves no unnamed draft behind.
+    await say(asksName, "Bitch");
+    await until(() => {
+      expect(pageText()).toContain("it has to introduce itself to people");
+    });
+    await go("");
+    const afterRefused = {
+      unfinished: pageText().includes("Not finished yet"),
+      asksToLeave: asksToLeave(),
+    };
+
+    /** Replaces whatever was left in the box for `asked` with `words` and sends it. */
+    const replaceAndSay = async (asked: string, words: string) => {
+      await act(async () => {
+        const into = boxFor(asked);
+        if (into !== null) {
+          into.textContent = "";
+          typeInPrompt(into, words);
+        }
+        await Promise.resolve();
+      });
+      await act(async () => {
+        boxFor(asked)?.closest("form")?.requestSubmit();
+        await Promise.resolve();
+      });
+    };
+
+    // Leaving and returning during a slow first-name sentence preserves the typed text without accepting it as the name.
+    await go("?view=new");
+    await say(asksName, "call her Lily");
+    await go("");
+    const duringNaming = pageText().includes("Not finished yet");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(asksName)?.textContent).toBe("call her Lily");
+    });
+    await replaceAndSay(asksName, "Bodien");
+    const asksBodien = "Bodien it is. What should Bodien do for you?";
+    await until(() => {
+      expect(boxFor(asksBodien)).not.toBeNull();
+    });
+    // The stale naming read finishing late cannot overwrite Bodien.
+    await act(async () => {
+      slowNaming.resolve({
+        question: null,
+        changes: { name: "Lily" },
+        answer: null,
+      });
+      await Promise.resolve();
+    });
+    const afterLateNaming = pageText().includes("Lily");
+
+    // Leaving and returning during a slow correction preserves the typed text without turning it into the job.
+    await say(asksBodien, "sorry naam moet lily zijn");
+    await go("");
+    await until(() => {
+      expect(pageText()).toContain("Not finished yet");
+    });
+    const duringCorrection = pageText().includes("sorry naam moet lily zijn");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(asksBodien)?.textContent).toBe("sorry naam moet lily zijn");
+    });
+    await replaceAndSay(asksBodien, "Answer my mail");
+    await until(() => {
+      expect(boxFor(asksWay)).not.toBeNull();
+    });
+    // The stale correction finishing late cannot overwrite the newer edit.
+    await act(async () => {
+      slowRename.resolve({
+        question: null,
+        changes: { name: "Lily" },
+        answer: null,
+      });
+      await Promise.resolve();
+    });
+
+    expect({
+      afterRefused,
+      duringNaming,
+      afterLateNaming,
+      duringCorrection,
+      stillBodien: pageText().includes("Bodien it is."),
+      atWay: boxFor(asksWay) !== null,
+    }).toStrictEqual({
+      afterRefused: { unfinished: false, asksToLeave: false },
+      duringNaming: false,
+      afterLateNaming: false,
+      duringCorrection: false,
+      stillBodien: true,
+      atWay: true,
+    });
+  });
+
+  it("advances once when a person types ahead or erases type-ahead while a previous answer is still being read", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const first = Promise.withResolvers<Suggested>();
+    const second = Promise.withResolvers<Suggested>();
+    const quoteWay = "What does a good quote always say?";
+    const quoteWhen = "When should Mila ask about a quote?";
+    core.teammates.suggest = async ({ said: words }) => {
+      if (words === "Quotes") {
+        return await first.promise;
+      }
+      if (words === "Short and warm") {
+        return await second.promise;
+      }
+      return await takesAll({ asked: "", said: words });
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "Quotes");
+
+    // While suggest is pending, typing ahead writes into the real Composer.
+    await typeFor("Tell Stephen", "Short and warm");
+    await act(async () => {
+      first.resolve({ question: quoteWay, changes: {}, answer: "Quotes" });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const inBoxAfterFirst = boxFor(quoteWay)?.textContent;
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const inBoxAfterReopen = boxFor(quoteWay)?.textContent;
+
+    // Submit the preserved type-ahead, type ahead again, then erase it while the second read waits.
+    await act(async () => {
+      boxFor(quoteWay)?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await typeFor("Tell Stephen", "Above 500 euros");
+    await act(async () => {
+      const into = boxFor("Tell Stephen");
+      if (into !== null) {
+        into.textContent = "";
+        typeInPrompt(into, "");
+      }
+      await Promise.resolve();
+    });
+    await act(async () => {
+      second.resolve({
+        question: quoteWhen,
+        changes: {},
+        answer: "Short and warm",
+      });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWhen)).not.toBeNull();
+    });
+    const inBoxAfterErase = boxFor(quoteWhen)?.textContent;
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(quoteWhen)).not.toBeNull();
+    });
+
+    expect({
+      inBoxAfterFirst,
+      inBoxAfterReopen,
+      inBoxAfterErase,
+      inBoxAfterEraseReopen: boxFor(quoteWhen)?.textContent,
+    }).toStrictEqual({
+      inBoxAfterFirst: "Short and warm",
+      inBoxAfterReopen: "Short and warm",
+      inBoxAfterErase: "",
+      inBoxAfterEraseReopen: "",
+    });
+  });
+
+  it("rejoins a pending answer on leave and quick return with type-ahead, and never resurrects a discarded draft", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const first = Promise.withResolvers<Suggested>();
+    const second = Promise.withResolvers<Suggested>();
+    const quoteWay = "What does a good quote always say?";
+    const quoteWhen = "When should Mila ask about a quote?";
+    let reads = 0;
+    core.teammates.suggest = async ({ said: words }) => {
+      reads += 1;
+      if (words === "Quotes") {
+        return await first.promise;
+      }
+      if (words === "Short and warm") {
+        return await second.promise;
+      }
+      return await takesAll({ asked: "", said: words });
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "Quotes");
+
+    // Type ahead, then leave and quickly return before core answers for "Quotes".
+    await typeFor("Tell Stephen", "Short and warm");
+    await go("");
+    await go("?view=new");
+    const whileWaiting = {
+      reads,
+      box: boxFor("Tell Stephen")?.textContent,
+    };
+    await act(async () => {
+      first.resolve({ question: quoteWay, changes: {}, answer: "Quotes" });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const afterResolve = {
+      reads,
+      box: boxFor(quoteWay)?.textContent,
+    };
+
+    // Submit the type-ahead, type ahead again, leave, discard the draft, and resolve late.
+    await act(async () => {
+      boxFor(quoteWay)?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await typeFor("Tell Stephen", "Above 500 euros");
+    await go("");
+    await until(() => {
+      expect(throwsAway()).toHaveLength(1);
+    });
+    await act(async () => {
+      throwsAway()[0]?.click();
+      await Promise.resolve();
+    });
+    await go("?view=new");
+    await act(async () => {
+      second.resolve({
+        question: quoteWhen,
+        changes: {},
+        answer: "Short and warm",
+      });
+      await Promise.resolve();
+    });
+    const afterDiscard = boxFor(asksName)?.textContent;
+    await go("");
+
+    expect({
+      whileWaiting,
+      afterResolve,
+      afterDiscard,
+      resurrected: pageText().includes("Not finished yet"),
+    }).toStrictEqual({
+      whileWaiting: { reads: 1, box: "Short and warm" },
+      afterResolve: { reads: 1, box: "Short and warm" },
+      afterDiscard: "",
+      resurrected: false,
+    });
+  });
+
+  it.each([
+    { on: "cleared the box", typed: "", left: "Quotes" },
+    { on: "wrote something else", typed: "Invoices", left: "Invoices" },
+  ])(
+    "gives back an answer nobody could make out to whoever came back and $on",
+    async ({ typed, left }) => {
+      wantStillness();
+      const core = fakeCore();
+      const reading = Promise.withResolvers<null>();
+      core.teammates.suggest = async () => await reading.promise;
+      const { go } = await open(core, "?view=new");
+      await say(asksName, "Mila");
+      await say(asksWhat, "Quotes");
+      await typeFor("Tell Stephen", "Short and warm");
+      await go("");
+      await go("?view=new");
+      await act(async () => {
+        const into = boxFor("Tell Stephen");
+        if (into !== null) {
+          into.textContent = "";
+          typeInPrompt(into, typed);
+        }
+        await Promise.resolve();
+      });
+      await act(async () => {
+        reading.resolve(null);
+        await Promise.resolve();
+      });
+      await until(() => {
+        expect(pageText()).toContain("Sorry, I didn’t get that.");
+      });
+
+      expect(boxFor(asksWhat)?.textContent).toBe(left);
+      await go("");
+      act(() => {
+        throwsAway()[0]?.click();
+      });
+    }
+  );
+
+  it("attributes a refused rename of a ready-made Soul to Stephen, then lets the Soul speak again", async () => {
+    wantStillness();
+    const core = fakeCore();
+    core.teammates.suggest = async ({ said: words }) =>
+      await Promise.resolve(
+        words === "call him Kut"
+          ? { question: null, changes: { name: "Kut" }, answer: null }
+          : { question: null, changes: { name: "Sam" }, answer: null }
+      );
+    await open(core, "?view=new&ready=quotes");
+    await say("Message Bram…", "call him Kut");
+    await until(() => {
+      expect(pageText()).toContain("it has to introduce itself to people");
+    });
+    expect(names()).toStrictEqual(["Bram", "Stephen"]);
+    expect(top()).toContain("Bram");
+
+    await say("Message Bram…", "call him Sam");
+    await until(() => {
+      expect(pageText()).toContain("Fine by me, I’m Sam now.");
+    });
+    expect(names().at(-1)).toBe("Sam");
+    expect(top()).toContain("Sam");
+  });
+
   it("asks on about what was said, in words and with nothing to press, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();
@@ -4218,11 +4836,11 @@ describe("teammates", () => {
     const whoDecides = "When is a quote for desks yours to decide?";
     core.teammates.suggest = async (input) => {
       asked.push(input);
-      return await Promise.resolve(
-        input.way === undefined
-          ? { question: whatFirst }
-          : { question: whoDecides }
-      );
+      return await Promise.resolve({
+        question: input.what === undefined ? whatFirst : whoDecides,
+        changes: {},
+        answer: input.said,
+      });
     };
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
@@ -4248,15 +4866,29 @@ describe("teammates", () => {
     await until(() => {
       expect(made).toHaveLength(1);
     });
+    const known = {
+      name: "Mila",
+      what: undefined,
+      way: undefined,
+      when: undefined,
+      locale: "en",
+    };
     // Each answer goes along with the question it was given to.
     expect({ asked, playbook: made[0]?.playbook }).toStrictEqual({
       asked: [
-        { name: "Mila", what: "Quotes for desks", locale: "en" },
+        { ...known, asked: asksWhat, said: "Quotes for desks" },
         {
-          name: "Mila",
+          ...known,
+          what: "Quotes for desks",
+          asked: whatFirst,
+          said: "As short as we can, with a drawing",
+        },
+        {
+          ...known,
           what: "Quotes for desks",
           way: `${whatFirst} As short as we can, with a drawing`,
-          locale: "en",
+          asked: whoDecides,
+          said: "Above ten desks",
         },
       ],
       playbook: `Quotes for desks\n${whatFirst} As short as we can, with a drawing\n${whoDecides} Above ten desks`,
@@ -4297,6 +4929,7 @@ describe("teammates", () => {
     vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
+    core.teammates.suggest = takesAll;
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(teammateInputs.create.parse(input));
@@ -4463,6 +5096,7 @@ describe("teammates", () => {
   it("takes no more wishes than core can keep, and leaves the one too many in the box", async () => {
     wantStillness();
     const core = fakeCore();
+    core.teammates.suggest = takesAll;
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(teammateInputs.create.parse(input));
@@ -4570,10 +5204,8 @@ describe("teammates", () => {
     wantStillness();
     const core = fakeCore();
     const asksMore = "And what else is there to know?";
-    core.teammates.suggest = async () =>
-      await Promise.resolve({
-        question: asksMore,
-      });
+    core.teammates.suggest = async ({ said: words }) =>
+      await Promise.resolve({ question: asksMore, changes: {}, answer: words });
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       await Promise.resolve();

@@ -306,10 +306,18 @@ export const teammateInputs = {
     backupId: person.optional(),
   }),
   suggest: z.strictObject({
-    name,
-    what: playbook,
+    /** What it was told before what they `said` last: none of it yet, or all. */
+    name: name.optional(),
+    what: playbook.optional(),
     /** After the question it answers, where that was one of `suggest`'s own. */
     way: playbook.optional(),
+    /** As `way`. */
+    when: playbook.optional(),
+    /** What was said to them last, such as the question they answer; that question first, where only a remark came after it. */
+    asked: teammateText(1000),
+    said: playbook,
+    /** All that is asked is known: no question is to come. */
+    done: z.literal(true).optional(),
     /** The language of the page, for words that could be of several: "mail". */
     locale: interviewLocaleSchema.optional(),
   }),
@@ -648,9 +656,14 @@ export type Card = Decision & {
   )[];
   updatedAt: string;
 };
-/** What a person who makes a Soul is asked next. */
+/** What a person who makes a Soul said last, as it was understood, and what they are asked next. */
 export interface Suggested {
-  question: string;
+  /** The next question, or a reply that leaves the current step open. */
+  question: string | null;
+  /** What they take back of what they told before, each as it is now. */
+  changes: { name?: string; what?: string; way?: string; when?: string };
+  /** The answer in their own words. With no answer or changes, stay on the same step. */
+  answer: string | null;
 }
 export interface List<T> {
   items: T[];
@@ -707,9 +720,13 @@ export interface TeammatesApi {
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
-   * The next question about a Soul that is being made, from its name
-   * and what the person said it does (`what`): how it does that or, once they said so (`way`), when it asks
-   * them first. Null where nothing fits, or none came in time.
+   * What a person `said` last about the Soul they are making: whether it
+   * answers what was `asked`, or takes back something they told before, its
+   * name above all. And the next question: how it does its work or, once they
+   * said so (`way`), when it asks them first. With no answer and no change the
+   * step stays open, and the question is a reply to what they said. Null where
+   * nobody can tell, or not in time: then they are asked for the same words
+   * once more, and only those sent again as they are count as the answer.
    */
   suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
   /**

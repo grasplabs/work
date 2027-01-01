@@ -10049,6 +10049,10 @@ msgstr "Hecho en una ejecución"
 msgid "Done right"
 msgstr "Hacerlo bien"
 
+#: src/teammates/creator.tsx
+msgid "Done, it’s {name} now."
+msgstr "Hecho, ahora es {name}."
+
 #: src/home/mail/mail-body.tsx
 msgid "Done: {label}"
 msgstr "Hecho: {label}"
@@ -12005,6 +12009,10 @@ msgstr "Encuentra, edita y publica contenido para webs y aplicaciones"
 msgid "Finds what your company already knows."
 msgstr "Encuentra lo que tu empresa ya sabe."
 
+#: src/teammates/creator.tsx
+msgid "Fine by me, I’m {name} now. Anything else?"
+msgstr "Me parece bien, ahora me llamo {name}. ¿Algo más?"
+
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
 msgid "Finish"
@@ -12727,6 +12735,10 @@ msgstr "Entendido, lo tendré en cuenta. ¿Algo más?"
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
 msgstr "Entendido, empezaré por ellos."
+
+#: src/teammates/creator.tsx
+msgid "Got it, I’ve changed that."
+msgstr "Entendido, lo he cambiado."
 
 #: src/interview/start.tsx
 msgid "Got it."
@@ -14260,6 +14272,10 @@ msgstr "Estoy listo"
 #: src/teammates/creator.tsx
 msgid "I’m writing down how {name} will work. One moment."
 msgstr "Estoy escribiendo cómo trabajará {name}. Un momento."
+
+#: src/teammates/creator.tsx
+msgid "I’ve written that down for {name}. Anything else?"
+msgstr "Lo he apuntado para {name}. ¿Algo más?"
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -25862,6 +25878,10 @@ msgstr "Algo que corregiste y que ya no puedes leer"
 #: src/brain/own-export.tsx
 msgid "Something your export held was erased since, so the export was deleted with it. Make a new one."
 msgstr "Algo que contenía tu exportación se ha borrado desde entonces, así que la exportación se eliminó con ello. Crea una nueva."
+
+#: src/teammates/creator.tsx
+msgid "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
+msgstr "Perdona, no lo he entendido. ¿Puedes enviarlo otra vez? Si sigo sin entenderlo, lo apunto tal como lo has dicho."
 
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"
