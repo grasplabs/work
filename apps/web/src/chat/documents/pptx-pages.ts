@@ -4,11 +4,17 @@ import type { MarkdownNode } from "../markdown-words.ts";
 import { plainWordsOf } from "../markdown-words.ts";
 import { clean, definitionsOf, runsOf } from "./markdown-runs.ts";
 import type { Definitions, Run } from "./markdown-runs.ts";
+import {
+  lettersIn,
+  lettersOf,
+  lineHeight,
+  unwrapped,
+  wrapped,
+} from "./pptx-lines.ts";
 
 // What a slide of a PowerPoint file holds and where it stands. Its words are
 // as large as fit it; where they would stand too small to read from a chair,
-// they go on over more pages instead. All of it reckons a little wide, as
-// every program draws the letters in its own way.
+// they go on over more pages instead.
 
 type Table = Extract<MarkdownNode, { type: "table" }>;
 
@@ -25,10 +31,8 @@ const largest = 24;
 const smallest = 14;
 const goesOnAt = 16;
 const smallestTable = 11;
-
-/** A line's height, and the room a letter takes on average, in inches for each point of its size. */
-const lineHeight = 1.2 / 72;
-const letterWidth = 0.5 / 72;
+/** The fewest letters that stand side by side in a table's column: in one with less room a table can't be read. */
+const fewest = 6;
 
 /** One line of a text, and how it stands. */
 export interface Line {
@@ -51,6 +55,7 @@ export type Part =
       columns: readonly number[];
     };
 type TablePart = Extract<Part, { kind: "table" }>;
+type Row = Table["children"][number];
 
 /** `runs` cut at their line breaks. */
 export const cut = (runs: readonly Run[]): Run[][] => {
@@ -151,79 +156,91 @@ const columnsOf = ({ children: rows }: Table): number[] => {
   return lengths.map((length) => (length / all) * width);
 };
 
+const cellPad = 0.16;
+
+/** How many letters stand side by side in a cell of a column `wide` inches wide. */
+const lettersInCell = (wide: number, size: number): number =>
+  lettersIn(wide - 2 * cellPad, size);
+
+/** A table without room for its columns as lines: each cell under its column's name. */
+const asLines = ({ table, definitions }: TablePart): Line[] => {
+  const [names, ...rows] = table.children;
+  const wordsOf = (cell: Row["children"][number]): Run[][] =>
+    cut(runsOf(cell, definitions));
+  if (rows.length === 0) {
+    return (names?.children ?? []).flatMap((cell) =>
+      wordsOf(cell).map((runs) => ({ runs, level: 0, bold: true }))
+    );
+  }
+  return rows.flatMap(({ children }) =>
+    children.flatMap((cell, column) => {
+      const name = names?.children[column];
+      const called = name === undefined ? "" : plainWordsOf(name);
+      return wordsOf(cell).map((runs, nth): Line => ({
+        runs: [
+          ...(nth === 0 && called !== ""
+            ? [{ text: `${clean(called)}: `, bold: true }]
+            : []),
+          ...runs,
+        ],
+        level: column === 0 ? 0 : 1,
+      }));
+    })
+  );
+};
+
+const partOf = (node: MarkdownNode, definitions: Definitions): Part => {
+  if (node.type !== "table") {
+    return { kind: "lines", lines: linesOf(node, definitions) };
+  }
+  const columns = columnsOf(node);
+  const part: Part = { kind: "table", table: node, definitions, columns };
+  return columns.some((wide) => lettersInCell(wide, smallestTable) < fewest)
+    ? { kind: "lines", lines: asLines(part) }
+    : part;
+};
+
 /** What a slide's `body` holds. */
 export const partsOf = (body: string): Part[] => {
   const { children } = parseMarkdown(body);
   const definitions = definitionsOf(children);
   const parts: Part[] = [];
   for (const node of children) {
-    if (node.type === "table") {
-      parts.push({
-        kind: "table",
-        table: node,
-        definitions,
-        columns: columnsOf(node),
-      });
-    } else {
-      const lines = linesOf(node, definitions);
-      const last = parts.at(-1);
-      if (last?.kind === "lines") {
-        last.lines.push(...lines);
-      } else if (lines.length > 0) {
-        parts.push({ kind: "lines", lines });
-      }
+    const part = partOf(node, definitions);
+    const last = parts.at(-1);
+    if (part.kind === "lines" && last?.kind === "lines") {
+      last.lines.push(...part.lines);
+    } else if (part.kind === "table" || part.lines.length > 0) {
+      parts.push(part);
     }
   }
   return parts;
 };
 
-/** Letters about twice as wide as the others: those of Chinese, Japanese and Korean, and emoji. */
-const wide =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\uFF01-\uFF60]/gu;
-const capital = /\p{Lu}/gu;
-
-/** The room `text` takes, in letters of a usual width. */
-const roomOf = (text: string): number =>
-  text.length +
-  (text.match(wide)?.length ?? 0) * 1.2 +
-  (text.match(capital)?.length ?? 0) * 0.3;
-
-const lettersOf = (runs: readonly Run[]): number => {
-  let letters = 0;
-  for (const { text, code } of runs) {
-    letters += roomOf(text) * (code === true ? 1.15 : 1);
-  }
-  return letters;
-};
-
-/** How many lines `letters` take at `size` across `across` inches. */
-const wrapped = (letters: number, size: number, across: number): number =>
-  Math.max(1, Math.ceil((letters * letterWidth * size) / across));
-
 /** The space under a line, as a part of its height. */
 export const gap = 0.35;
-const cellPad = 0.16;
 
+/** `runs` in bold, which takes more room. */
+const inBold = (runs: readonly Run[]): Run[] =>
+  runs.map((run) => ({ ...run, bold: true }));
+
+/** How high each row stands at `size`: as its fullest cell does, whose line breaks are lines too. */
 export const rowHeights = (
-  { table, columns }: TablePart,
+  { table, definitions, columns }: TablePart,
   size: number
 ): number[] =>
-  table.children.map(
-    ({ children }) =>
-      Math.max(
-        1,
-        ...children.map((cell, column) =>
-          wrapped(
-            roomOf(plainWordsOf(cell)),
-            size,
-            (columns[column] ?? width) - 2 * cellPad
-          )
-        )
-      ) *
-        lineHeight *
-        size +
-      cellPad
-  );
+  table.children.map(({ children }, row) => {
+    const lines = columns.map((wide, column) => {
+      const cell = children[column];
+      const most = lettersInCell(wide, size);
+      return cell === undefined
+        ? 1
+        : cut(runsOf(cell, definitions)).flatMap((runs) =>
+            wrapped(row === 0 ? inBold(runs) : runs, most)
+          ).length;
+    });
+    return Math.max(...lines) * lineHeight * size + cellPad;
+  });
 
 /** A table's words stand smaller than the lines round it. */
 export const tableSize = (size: number): number =>
@@ -232,8 +249,15 @@ export const tableSize = (size: number): number =>
 /** How wide a line stands, past its marks. */
 const acrossOf = (level: number): number => width - 0.4 * (level + 1);
 
-const lineHeightOf = ({ runs, level }: Line, size: number): number =>
-  (wrapped(lettersOf(runs), size, acrossOf(level)) + gap) * lineHeight * size;
+/** The lines that a line of a text falls into at `size`. */
+const fallsInto = ({ runs, level, bold }: Line, size: number): Run[][] =>
+  wrapped(
+    bold === true ? inBold(runs) : runs,
+    lettersIn(acrossOf(level), size)
+  );
+
+const lineHeightOf = (line: Line, size: number): number =>
+  (fallsInto(line, size).length + gap) * lineHeight * size;
 
 /** How high a part stands at `size`, with the space under it. */
 export const heightOf = (part: Part, size: number): number => {
@@ -258,73 +282,26 @@ const allOf = (parts: readonly Part[], size: number): number => {
   return height;
 };
 
-/** `runs` as pieces of at most `most` letters, cut between two words where that can be. */
-const pieces = (runs: readonly Run[], most: number): Run[][] => {
-  const all: Run[][] = [[]];
-  let left = most;
-  for (const run of runs) {
-    let { text } = run;
-    while (text.length > left) {
-      const space = text.lastIndexOf(" ", left);
-      // A word goes to the next piece whole, but for one longer than a piece.
-      let end = space > 0 ? space + 1 : 0;
-      if (end === 0 && left === most) {
-        // Never between the two halves of one sign.
-        end = /[\uD800-\uDBFF]$/u.test(text.slice(0, left)) ? left - 1 : left;
-      }
-      if (end > 0) {
-        all.at(-1)?.push({ ...run, text: text.slice(0, end) });
-        text = text.slice(end);
-      }
-      all.push([]);
-      left = most;
-    }
-    if (text !== "") {
-      all.at(-1)?.push({ ...run, text });
-      left -= text.length;
-    }
-  }
-  return all.filter((piece) => piece.length > 0);
-};
+/** How many lines of one text stand on a page that goes on. */
+const linesOnPage = Math.floor((room - 0.1) / (lineHeight * goesOnAt) - gap);
 
 /** `line` as lines no higher than a page: one, but for a very long text. */
 const withinPage = (line: Line): Line[] => {
-  if (lineHeightOf(line, goesOnAt) <= room - 0.1) {
+  const falls = fallsInto(line, goesOnAt);
+  if (falls.length <= linesOnPage) {
     return [line];
   }
-  let length = 0;
-  for (const { text } of line.runs) {
-    length += text.length;
-  }
-  const fits =
-    Math.floor(room / (lineHeight * goesOnAt) - 2) *
-    (acrossOf(line.level) / (letterWidth * goesOnAt));
-  const most = Math.floor((fits * length) / lettersOf(line.runs) / 1.1);
   const { level, bold } = line;
-  return pieces(line.runs, most).map((runs, nth) =>
-    nth === 0
-      ? { ...line, runs }
-      : { runs, level, ...(bold === true ? { bold } : {}) }
-  );
-};
-
-/** A table too high to stand as one, a row higher than a page, as lines: each cell under its column's name. */
-const asLines = ({ table, definitions }: TablePart): Line[] => {
-  const [names, ...rows] = table.children;
-  return rows.flatMap(({ children }) =>
-    children.flatMap((cell, column) => {
-      const name = names?.children[column];
-      const called = name === undefined ? "" : plainWordsOf(name);
-      return cut(runsOf(cell, definitions)).map((runs, nth): Line => ({
-        runs: [
-          ...(nth === 0 && called !== ""
-            ? [{ text: `${clean(called)}: `, bold: true }]
-            : []),
-          ...runs,
-        ],
-        level: column === 0 ? 0 : 1,
-      }));
-    })
+  return Array.from(
+    { length: Math.ceil(falls.length / linesOnPage) },
+    (_, nth) => {
+      const runs = unwrapped(
+        falls.slice(nth * linesOnPage, (nth + 1) * linesOnPage)
+      );
+      return nth === 0
+        ? { ...line, runs }
+        : { runs, level, ...(bold === true ? { bold } : {}) };
+    }
   );
 };
 
@@ -413,7 +390,10 @@ export const pagesOf = (
     const next = withStep(page, step);
     if (page.length > 0 && allOf(next, goesOnAt) > room) {
       const { stays, goes } = headingOff(page);
-      pages.splice(-1, 1, stays, withStep(goes, step));
+      const under = withStep(goes, step);
+      // A heading stays where it is, where what it is of fills the next page.
+      const fits = allOf(under, goesOnAt) <= room;
+      pages.splice(-1, 1, ...(fits ? [stays, under] : [page, [step]]));
     } else {
       pages.splice(-1, 1, next);
     }
@@ -429,5 +409,29 @@ export const sizeWithin = (
 ): number | undefined =>
   sizes.find(
     (size) =>
-      wrapped(roomOf(text) * 1.1, size, width) * lineHeight * size <= height
+      wrapped([{ text, bold: true }], lettersIn(width, size)).length *
+        lineHeight *
+        size <=
+      height
   );
+
+/** As much of `text` as `fits`, cut after a word where that can be. */
+export const startThatFits = (
+  text: string,
+  fits: (start: string) => boolean
+): string => {
+  const letters = lettersOf(text);
+  let least = 0;
+  let most = letters.length;
+  while (least < most) {
+    const middle = Math.ceil((least + most) / 2);
+    if (fits(letters.slice(0, middle).join(""))) {
+      least = middle;
+    } else {
+      most = middle - 1;
+    }
+  }
+  const start = letters.slice(0, least).join("");
+  const word = start.lastIndexOf(" ");
+  return word > start.length / 2 ? start.slice(0, word) : start;
+};

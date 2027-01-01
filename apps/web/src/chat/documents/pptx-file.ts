@@ -17,6 +17,7 @@ import {
   side,
   sizeWithin,
   slide,
+  startThatFits,
   tableSize,
   top,
   width,
@@ -291,18 +292,24 @@ const addTitleSlide = (
   return page;
 };
 
+/** The sizes of a slide's title, and how high it stands at most. */
+const titleSizes = [32, 28, 26, 24, 22, 20, 18];
+const titleHeight = 1.1;
+
+/** Whether `title` stands over a slide, also with the page it is on after it. */
+const standsOver = (title: string): boolean =>
+  sizeWithin(`${title}… (999/999)`, titleSizes, titleHeight) !== undefined;
+
 /** As much of `title` as stands over a slide, and all of it as a line of its own where that isn't all. */
-const headOf = (title: string): { head: string; rest: Part[] } => {
-  if (title.length <= 200) {
-    return { head: title, rest: [] };
-  }
-  const start = title.slice(0, 160);
-  const head = `${start.slice(0, Math.max(start.lastIndexOf(" "), 80))}…`;
-  return {
-    head: clean(head),
-    rest: [{ kind: "lines", lines: [{ runs: [{ text: title }], level: 0 }] }],
-  };
-};
+const headOf = (title: string): { head: string; rest: Part[] } =>
+  standsOver(title)
+    ? { head: title, rest: [] }
+    : {
+        head: `${startThatFits(title, standsOver)}…`,
+        rest: [
+          { kind: "lines", lines: [{ runs: [{ text: title }], level: 0 }] },
+        ],
+      };
 
 /** Adds a slide, on as many pages as it takes: the first of them. */
 const addSlide = (
@@ -321,8 +328,8 @@ const addSlide = (
       page.addText(said, {
         ...wordsIn(language),
         y: 0.5,
-        h: 1.1,
-        fontSize: sizeWithin(said, [32, 28, 26, 24, 22, 20, 18], 1.1) ?? 16,
+        h: titleHeight,
+        fontSize: sizeWithin(said, titleSizes, titleHeight) ?? 18,
         bold: true,
         valign: "middle",
       });
