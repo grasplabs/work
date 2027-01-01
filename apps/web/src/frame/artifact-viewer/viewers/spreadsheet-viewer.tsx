@@ -133,7 +133,8 @@ const mixOf = (
  * dark mode picks the dark end.
  */
 const themeOf = (host: Element, dark: boolean): Theme => {
-  const card = themeColour(host, "--damsko-card");
+  // In the dark the cells are the page itself, as all around them is.
+  const card = themeColour(host, dark ? "--damsko-sidebar" : "--damsko-card");
   const ink = themeColour(host, "--damsko-foreground");
   const primary = themeColour(
     host,
@@ -166,9 +167,9 @@ const themeOf = (host: Element, dark: boolean): Theme => {
       400: mixOf(light, deep, 0.38),
       500: mixOf(light, deep, 0.5),
       600: mixOf(light, deep, 0.6),
-      700: mixOf(light, deep, 0.75),
-      800: mixOf(light, deep, 0.85),
-      900: mixOf(light, deep, 0.92),
+      700: mixOf(light, deep, dark ? 0.85 : 0.75),
+      800: mixOf(light, deep, dark ? 0.93 : 0.85),
+      900: mixOf(light, deep, dark ? 0.99 : 0.92),
       1000: hexOf(deep),
     },
   };

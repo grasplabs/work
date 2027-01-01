@@ -17,6 +17,7 @@ import {
 } from "../../export/export-file.tsx";
 import type { ExportFile } from "../../export/export-file.tsx";
 import { withAddresses } from "../thread/web-citations.ts";
+import { writtenLanguage } from "./written-language.ts";
 import { titleKey } from "./written.ts";
 import type { Version } from "./written.ts";
 
@@ -137,9 +138,10 @@ export const officeFileOf = async (
   locale: string
 ): Promise<Blob> => {
   const markdown = withAddresses(written, found.ids);
+  const writtenIn = language ?? writtenLanguage(written, locale);
   if (format === "powerpoint") {
     const { pptxOf } = await import("./pptx-file.ts");
-    return await pptxOf({ title, markdown, language: language ?? locale });
+    return await pptxOf({ title, markdown, language: writtenIn });
   }
   const { body, heading } = openingOf(title, markdown);
   const { docxOf } = await import("./docx-file.ts");
@@ -147,7 +149,7 @@ export const officeFileOf = async (
     title,
     heading,
     markdown: body,
-    language: language ?? locale,
+    language: writtenIn,
   });
 };
 
@@ -158,7 +160,12 @@ export const saveWork = async (
   { locale, tab }: { locale: string; tab: number }
 ): Promise<void> => {
   const { document, found } = version;
-  const { title, language = locale } = document;
+  const { title } = document;
+  const language =
+    document.language ??
+    (isChatSheet(document)
+      ? locale
+      : writtenLanguage(document.markdown, locale));
   const name = workName(version);
   if (isChatSheet(document)) {
     if (format === "excel") {

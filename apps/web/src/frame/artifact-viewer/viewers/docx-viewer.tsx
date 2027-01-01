@@ -5,6 +5,7 @@ import type * as DocxPreviewModule from "docx-preview";
 import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { alignedLists, inTheDark, unbroken } from "./docx-look.ts";
 import { nearFonts } from "./near-fonts.ts";
 import {
   AroundViewer,
@@ -26,8 +27,9 @@ import {
 // anywhere, as wide as is read well, zoomed by its keys from 50% to 200%
 // (⌘+, ⌘−, ⌘0, or ⌘ or Ctrl with the wheel). Its pictures come as `data:`
 // addresses and no font of a file's own is loaded, as the page's policy
-// allows nothing else. In the dark it stands on a light sheet: its colours
-// are the file's, made for paper.
+// allows nothing else. In the dark its words are light on the page itself:
+// its colours are made for paper, and turned over there (docx-look.ts), its
+// pictures on white. The file that is saved keeps its own.
 
 const minZoom = 0.5;
 const maxZoom = 2;
@@ -49,15 +51,7 @@ const styles = stylex.create({
   clear: (covered: number) => ({
     paddingBlockEnd: `calc(${covered}px + ${space["8"]})`,
   }),
-  // In the dark, the light sheet the words stand on.
-  sheet: {
-    paddingBlock: space["8"],
-    paddingInline: `${beside}px`,
-    borderEndStartRadius: radius.xl,
-    borderEndEndRadius: radius.xl,
-    backgroundColor: "light-dark(transparent, white)",
-  },
-  words: { colorScheme: "light" },
+  sheet: { paddingBlock: space["8"], paddingInline: `${beside}px` },
   zoomed: (zoom: number) => ({ zoom }),
 });
 
@@ -125,7 +119,27 @@ const drawDocx = async (
       withoutPage(page);
     }
     for (const style of into.querySelectorAll("style")) {
-      style.textContent = withNearFonts(style.textContent);
+      style.textContent = alignedLists(
+        unbroken(inTheDark(withNearFonts(style.textContent)))
+      );
+    }
+    for (const words of into.querySelectorAll<HTMLElement>("[style]")) {
+      const own = words.style.cssText;
+      const dark = inTheDark(own);
+      if (dark !== own) {
+        words.style.cssText = dark;
+      }
+    }
+    // A quote's line stands clear of its words, as in Word.
+    for (const quoted of into.querySelectorAll<HTMLElement>(
+      'p[style*="border-left"]'
+    )) {
+      quoted.style.paddingInlineStart = "0.6em";
+    }
+    // Drawn for paper, maybe with nothing behind it.
+    for (const picture of into.querySelectorAll<HTMLElement>("img")) {
+      picture.style.backgroundColor = "light-dark(transparent, white)";
+      picture.style.borderRadius = radius.sm;
     }
     for (const words of into.querySelectorAll<HTMLElement>(
       '[style*="font-family"]'
@@ -258,10 +272,7 @@ export const DocxViewer = ({
         <div {...stylex.props(styles.stage, styles.clear(covered))}>
           <div {...stylex.props(shown !== undefined && styles.sheet)}>
             {/* docx-preview draws the words here, outside React's own tree. */}
-            <div
-              ref={column}
-              {...stylex.props(styles.words, styles.zoomed(zoom))}
-            />
+            <div ref={column} {...stylex.props(styles.zoomed(zoom))} />
           </div>
         </div>
       </ViewerScroller>
