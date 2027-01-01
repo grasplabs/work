@@ -41,6 +41,7 @@ import {
   waitListeners,
 } from "./event-waits.ts";
 import { stampedEventRun } from "./mail-stamps.ts";
+import { runsRoom } from "./starts.ts";
 
 // Events connections report, to independent workflows' connector
 // triggers (connector-triggers.ts) and to the runs waiting on a match
@@ -275,9 +276,16 @@ interface Started {
   left: Set<string>;
   /** Each event's stamp, as its triggers read it: its routing reuses it. */
   stampedOf: Map<string, Stamped>;
-  /** Whether any trigger's turn came to an end, rather than going another time. */
-  moved: boolean;
+  /** Whether any trigger's turn is to go another time. */
+  retried: boolean;
 }
+
+/**
+ * The starts a minute's share pays for, about (the "a minute's delivery"
+ * tests measure it): the room for live runs a run asked for sooner leaves
+ * each workflow, so the minute's own run finds room for all it can start.
+ */
+export const startsPerMinute = 12;
 
 /** How soon a backlog the share for starts left is taken up again, as `runDue`'s. */
 const backlogAgainMs = 5000;
@@ -308,6 +316,59 @@ const turnAt = async (
 };
 
 /**
+ * Whether a run asked for `sooner` may give a trigger its turn: only while
+ * its workflow has more room for live runs than the minute's own run may
+ * fill (`startsPerMinute`). Each workflow's room is read once, and each turn
+ * given counted against it.
+ */
+const roomBeyondMinute = (env: Env): ((taker: Taker) => Promise<boolean>) => {
+  const rooms = new Map<string, number>();
+  return async ({ workflowId, principal }) => {
+    const key = JSON.stringify([workflowId, principal]);
+    const room = rooms.get(key) ?? (await runsRoom(env, workflowId, principal));
+    const more = room > startsPerMinute;
+    rooms.set(key, more ? room - 1 : room);
+    return more;
+  };
+};
+
+/**
+ * The turn of each of `takers` at `heard`, one after another, until `spent`
+ * reaches the share for starts, but for those that `mayStart` refuses.
+ */
+const turnsAt = async (
+  env: Env,
+  takers: readonly Taker[],
+  heard: Read["read"],
+  stamped: Stamped,
+  spent: () => number,
+  mayStart: (taker: Taker) => Promise<boolean>
+): Promise<{
+  /** Whether a turn came to an end. */
+  moved: boolean;
+  /** Whether a turn is to go another time. */
+  retry: boolean;
+  /** Whether some had no turn. */
+  stopped: boolean;
+}> => {
+  const turns = { moved: false, retry: false, stopped: false };
+  for (const taker of takers) {
+    if (spent() >= startQueries) {
+      return { ...turns, stopped: true };
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one turn at a time, each charged
+    if (await mayStart(taker)) {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const outcome = await turnAt(env, taker, heard, stamped);
+      turns[outcome === "retry" ? "retry" : "moved"] = true;
+    } else {
+      turns.stopped = true;
+    }
+  }
+  return turns;
+};
+
+/**
  * Starts the triggers of each of `read` whose triggers haven't started,
  * in the order connect hands them (oldest due first), one trigger's turn
  * at a time, while the minute's share lasts (`startQueries`): each turn
@@ -325,18 +386,33 @@ const turnAt = async (
  * would spend every minute's share the same way, and connect would never
  * give up on it. An event all of whose triggers had their turn, one of
  * which may go another time, is delivered again whole (`failed`).
+ *
+ * A run asked for `sooner` only takes what the minute's own run would leave
+ * over, so no event waits longer for it than without it: a trigger whose
+ * workflow has no more room than that run may fill (`startsPerMinute`) has
+ * no turn, and an event that couldn't start all its triggers is `left`,
+ * never `failed`, which would make it wait a minute or more.
  */
 const triggersStarted = async (
   counted: Env,
   read: readonly Read[],
-  spent: () => number
+  spent: () => number,
+  sooner: boolean
 ): Promise<Started> => {
   const started: Started = {
     failed: new Set(),
     left: new Set(),
     stampedOf: new Map(),
-    moved: false,
+    retried: false,
   };
+  /** Delivers event `id` again, as a trigger of it is to go another time. */
+  const retry = (id: string): void => {
+    started.retried = true;
+    (sooner ? started.left : started.failed).add(id);
+  };
+  const mayStart = sooner
+    ? roomBeyondMinute(counted)
+    : async () => await Promise.resolve(true);
   const fresh = read.filter(({ outboxed: each }) => !each.triggered);
   let takers: Taker[][];
   try {
@@ -347,7 +423,7 @@ const triggersStarted = async (
   } catch (error) {
     log.error("workflow.trigger_failed", errorFields(error));
     for (const { outboxed: each } of fresh) {
-      started.failed.add(each.id);
+      retry(each.id);
     }
     return started;
   }
@@ -369,33 +445,29 @@ const triggersStarted = async (
       if (its.length > 0) {
         started.stampedOf.set(each.id, stamped);
       }
-      let retry = false;
-      let moved = false;
-      let stopped = false;
-      for (const taker of its) {
-        if (spent() >= startQueries) {
-          stopped = true;
-          break;
-        }
-        turned = true;
-        // oxlint-disable-next-line no-await-in-loop -- one turn at a time, each charged
-        const outcome = await turnAt(counted, taker, delivered, stamped);
-        retry ||= outcome === "retry";
-        moved ||= outcome !== "retry";
-      }
-      started.moved ||= moved;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const turns = await turnsAt(
+        counted,
+        its,
+        delivered,
+        stamped,
+        spent,
+        mayStart
+      );
+      turned ||= turns.moved || turns.retry;
       // The minute's first to take turns, which spent its share on turns
       // that all go another time.
-      const stuck = first && retry && !moved;
-      if (stopped && !stuck) {
+      const stuck = first && turns.retry && !turns.moved;
+      if (turns.retry && (stuck || !turns.stopped)) {
+        retry(each.id);
+      } else if (turns.stopped) {
         // Taken again by the next run, its started triggers left out then.
         started.left.add(each.id);
-      } else if (retry) {
-        started.failed.add(each.id);
       }
+      started.retried ||= turns.retry;
     } catch (error) {
       log.error("workflow.trigger_failed", errorFields(error));
-      started.failed.add(each.id);
+      retry(each.id);
     }
   }
   return started;
@@ -545,10 +617,10 @@ const syncSources = async (env: Env): Promise<void> => {
  * minute drops it the same way. One on a connection whose entry an admin
  * hid since it was read is dropped too (`done`).
  *
- * Resolves to when it next needs to run: in a few seconds where the share
- * for starts ran out with events left and some trigger's turn got
- * somewhere, as the clock's other queues do with a backlog (clock-batch.ts
- * `runDue`), each run with a share of its own. Otherwise at its next
+ * Resolves to when it next needs to run: in a few seconds where events are
+ * left and no trigger's turn is to go another time, as the clock's other
+ * queues do with a backlog (clock-batch.ts `runDue`), each run with a share
+ * of its own (`triggersStarted`). Otherwise at its next
  * minute, as also once it put an event off: so a minute still puts off at
  * most the events of one take, as connect's outbox counts on. Such a
  * `sooner` run delivers only: connect is told who listens, and reads the
@@ -625,7 +697,8 @@ export const pumpConnectorEvents = async (
   const triggers = await triggersStarted(
     env,
     read,
-    () => spent() - beforeStarts
+    () => spent() - beforeStarts,
+    sooner
   );
   await routedAll(
     env,
@@ -648,7 +721,7 @@ export const pumpConnectorEvents = async (
     elapsedMs: Date.now() - started,
   });
   return triggers.left.size > 0 &&
-    triggers.moved &&
+    !triggers.retried &&
     settled.triggered.length === 0
     ? new Date(at.getTime() + backlogAgainMs)
     : undefined;
