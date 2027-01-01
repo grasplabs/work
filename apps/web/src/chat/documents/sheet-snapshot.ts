@@ -35,6 +35,8 @@ const lineHeight = 18;
 
 /** Empty rows and columns round what is written, so the grid reads as a sheet. */
 const leastRows = 60;
+/** Empty rows after the last, so it scrolls clear of what floats at the foot. */
+const rowsAfter = 12;
 const leastColumns = 20;
 
 const line = { s: BorderStyleTypes.THIN, cl: { rgb: "#b8b8b8" } } as const;
@@ -105,7 +107,7 @@ const tabOf = (
   return {
     id,
     name,
-    rowCount: Math.max(leastRows, rows.length + 1),
+    rowCount: Math.max(leastRows, rows.length + rowsAfter),
     columnCount: Math.max(leastColumns, columns.length),
     cellData: Object.fromEntries(
       [names, ...rows].map((cells, at) => [

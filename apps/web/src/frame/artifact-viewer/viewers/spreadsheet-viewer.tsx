@@ -13,11 +13,16 @@ import type {
   IWorkbookData,
   Theme,
 } from "@univerjs/presets";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { lightness, themeColour } from "../../../paint.ts";
 import { onResolvedThemeChange } from "../../theme.ts";
-import { ViewerFailed, ViewerLoading, ViewerRoot } from "./viewer-parts.tsx";
+import {
+  AroundViewer,
+  ViewerFailed,
+  ViewerLoading,
+  ViewerRoot,
+} from "./viewer-parts.tsx";
 
 // As text, with this chunk: the build keeps one stylesheet of the app's
 // own (lean-parts.ts), and Univer's rules, some of them global, hold only
@@ -46,6 +51,21 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: 0,
   },
+  // The room it has, which `clear` measures.
+  room: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minWidth: 0,
+    minHeight: 0,
+    containerType: "inline-size",
+  },
+  // Its tabs stand at its foot's start: where they have no room beside what
+  // floats over its middle, all of it stands over that. It is one or the
+  // other: the least bit too little is as good as all of `covered`.
+  clear: (covered: number, wide: number, tabs: number) => ({
+    marginBlockEnd: `clamp(0px, (${tabs}px - (100cqw - ${wide}px) / 2) * 1000, ${covered}px)`,
+  }),
   // Univer's own mount in it, made fresh each time.
   mount: { position: "absolute", inset: 0 },
 });
@@ -113,7 +133,8 @@ const mixOf = (
  * dark mode picks the dark end.
  */
 const themeOf = (host: Element, dark: boolean): Theme => {
-  const card = themeColour(host, "--damsko-card");
+  // In the dark the cells are the page itself, as all around them is.
+  const card = themeColour(host, dark ? "--damsko-sidebar" : "--damsko-card");
   const ink = themeColour(host, "--damsko-foreground");
   const primary = themeColour(
     host,
@@ -146,9 +167,9 @@ const themeOf = (host: Element, dark: boolean): Theme => {
       400: mixOf(light, deep, 0.38),
       500: mixOf(light, deep, 0.5),
       600: mixOf(light, deep, 0.6),
-      700: mixOf(light, deep, 0.75),
-      800: mixOf(light, deep, 0.85),
-      900: mixOf(light, deep, 0.92),
+      700: mixOf(light, deep, dark ? 0.85 : 0.75),
+      800: mixOf(light, deep, dark ? 0.93 : 0.85),
+      900: mixOf(light, deep, dark ? 0.99 : 0.92),
       1000: hexOf(deep),
     },
   };
@@ -298,6 +319,13 @@ const mountSheet = ({
   }
 };
 
+/** About how wide the tabs at the grid's foot are, with the buttons before them, in CSS pixels: rather too much than too little. */
+const tabsWide = ({ sheetOrder, sheets }: IWorkbookData): number =>
+  sheetOrder.reduce(
+    (wide, id) => wide + 28 + 8.5 * (sheets[id]?.name?.length ?? 0),
+    96
+  );
+
 /** A language pack, or none where it couldn't be loaded. */
 const loadedPack = async (
   load: () => Promise<ILanguagePack>
@@ -326,6 +354,7 @@ export const SpreadsheetViewer = ({
 }) => {
   const { t, i18n } = useLingui();
   const { locale } = i18n;
+  const { covered, coveredWide } = use(AroundViewer);
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const went = useEffectEvent(onSheet);
@@ -368,7 +397,17 @@ export const SpreadsheetViewer = ({
       {state === "failed" ? (
         <ViewerFailed />
       ) : (
-        <div data-slot="sheet-grid" ref={host} {...stylex.props(styles.grid)} />
+        <div {...stylex.props(styles.room)}>
+          <div
+            data-slot="sheet-grid"
+            ref={host}
+            {...stylex.props(
+              styles.grid,
+              snapshot.sheetOrder.length > 1 &&
+                styles.clear(covered, coveredWide, tabsWide(snapshot))
+            )}
+          />
+        </div>
       )}
     </ViewerRoot>
   );

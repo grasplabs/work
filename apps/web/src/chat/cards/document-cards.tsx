@@ -11,7 +11,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { DocumentMark } from "../documents/document-mark.tsx";
-import { useDocuments } from "../documents/reader.tsx";
+import { useDocuments } from "../documents/documents.ts";
 import { SaveButton } from "../documents/save-buttons.tsx";
 import { formatsOf } from "../documents/work-files.ts";
 import type { WorkFormat } from "../documents/work-files.ts";

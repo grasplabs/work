@@ -896,15 +896,17 @@ describe("dictating in the box", () => {
     });
   });
 
-  it("stops, keeping what was heard, once its bar is out of sight, though the page never said so", async () => {
+  it.each([
+    ["hidden, as a page may hide a box without a word", "hidden"],
+    ["under an open document", "data-covered"],
+  ])("stops, keeping what was heard, once its bar is %s", async (_, away) => {
     const fake = rig();
     const { now } = await shown(fake.parts);
     const mic = await dictating(now, fake);
     fake.speak();
     const sentBefore = fake.line().sent;
 
-    // Its place hidden, as a page may hide a box without a word.
-    document.querySelector("[data-box]")?.setAttribute("hidden", "");
+    document.querySelector("[data-box]")?.setAttribute(away, "");
     await act(async () => {
       await vi.waitFor(() => {
         expect(mic.stopped).toBeTruthy();

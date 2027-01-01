@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { ChatPanels } from "../../chat/chat-panel.tsx";
+import { Stage } from "../stage.tsx";
 import { Panels } from "./panels.tsx";
 
 // The page's card with Grasp's chat beside it (app-frame.tsx), as #2503's
@@ -14,18 +14,6 @@ import { Panels } from "./panels.tsx";
 // least, the chat over the page. What the shell kept for its panels (the
 // phone's rule as the CSS decided it, where focus stood in the page) is
 // kept here.
-
-const styles = stylex.create({
-  // The room beside the sidebar, the window's height, which the two cards
-  // share.
-  room: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minWidth: 0,
-    height: "100svh",
-  },
-});
 
 /** How the page's card stands under the chat: covered by it, and whether on a phone. */
 export interface CardPlace {
@@ -80,7 +68,7 @@ export const ChatPanelsBeside = ({
     onExpand: handleExpand,
   } = panels;
   return (
-    <div {...stylex.props(styles.room)}>
+    <Stage>
       <Panels
         card={card}
         // Full screen by the chat's word only: covering for want of room
@@ -117,6 +105,6 @@ export const ChatPanelsBeside = ({
         onClose={handleClose}
         onExpand={handleExpand}
       />
-    </div>
+    </Stage>
   );
 };
