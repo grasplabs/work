@@ -27,6 +27,10 @@ export const Unfinished = ({ you }: { you: string }) => {
       return null;
     }
     const [name = ""] = told.answers;
+    // One without a name yet was never begun.
+    if (name === "") {
+      return null;
+    }
     return (
       <RoundSoul
         corner={

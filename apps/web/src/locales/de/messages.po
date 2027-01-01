@@ -10059,6 +10059,10 @@ msgstr "In einer Ausführung erledigt"
 msgid "Done right"
 msgstr "Richtig erledigt"
 
+#: src/teammates/creator.tsx
+msgid "Done, it’s {name} now."
+msgstr "Geändert, jetzt ist es {name}."
+
 #: src/home/mail/mail-body.tsx
 msgid "Done: {label}"
 msgstr "Erledigt: {label}"
@@ -12015,6 +12019,10 @@ msgstr "Inhalte für Websites und Apps finden, bearbeiten und veröffentlichen"
 msgid "Finds what your company already knows."
 msgstr "Findet, was Ihr Unternehmen schon weiß."
 
+#: src/teammates/creator.tsx
+msgid "Fine by me, I’m {name} now. Anything else?"
+msgstr "Gern, ich heiße jetzt {name}. Sonst noch etwas?"
+
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
 msgid "Finish"
@@ -12737,6 +12745,10 @@ msgstr "Alles klar, das behalte ich im Kopf. Sonst noch etwas?"
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
 msgstr "Verstanden, mit ihnen fange ich an."
+
+#: src/teammates/creator.tsx
+msgid "Got it, I’ve changed that."
+msgstr "Alles klar, das habe ich geändert."
 
 #: src/interview/start.tsx
 msgid "Got it."
@@ -14270,6 +14282,10 @@ msgstr "Ich bin bereit"
 #: src/teammates/creator.tsx
 msgid "I’m writing down how {name} will work. One moment."
 msgstr "Ich schreibe auf, wie {name} arbeiten wird. Einen Moment."
+
+#: src/teammates/creator.tsx
+msgid "I’ve written that down for {name}. Anything else?"
+msgstr "Ich habe es für {name} aufgeschrieben. Sonst noch etwas?"
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -25873,6 +25889,10 @@ msgstr "Etwas, das Sie korrigiert haben und nicht mehr lesen dürfen"
 #: src/brain/own-export.tsx
 msgid "Something your export held was erased since, so the export was deleted with it. Make a new one."
 msgstr "Etwas, das Ihr Export enthielt, wurde inzwischen gelöscht, daher wurde der Export mitgelöscht. Erstellen Sie einen neuen."
+
+#: src/teammates/creator.tsx
+msgid "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
+msgstr "Entschuldigung, das habe ich nicht verstanden. Können Sie es noch einmal senden? Wenn ich es dann immer noch nicht verstehe, schreibe ich es so auf, wie Sie es gesagt haben."
 
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"
