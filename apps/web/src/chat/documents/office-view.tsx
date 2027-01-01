@@ -7,6 +7,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { IWorkbookData } from "@univerjs/presets";
 import { useEffect, useState } from "react";
 
+import { isFileGone } from "../../errors/error-reports.ts";
 import type * as DocxViewerModule from "../../frame/artifact-viewer/viewers/docx-viewer.tsx";
 import type * as PptxViewerModule from "../../frame/artifact-viewer/viewers/pptx-viewer.tsx";
 import type * as SpreadsheetViewerModule from "../../frame/artifact-viewer/viewers/spreadsheet-viewer.tsx";
@@ -42,24 +43,9 @@ type Made =
       snapshot: IWorkbookData;
       Viewer: typeof SpreadsheetViewerModule.SpreadsheetViewer;
     }
+  /** A file of Grasp's own a new release took away: the page loads anew. */
+  | { kind: "gone"; error: unknown }
   | { kind: "failed" };
-
-// What opening each kind takes, its parts asked for at once.
-const wordParts = async () =>
-  await Promise.all([
-    import("../../frame/artifact-viewer/viewers/docx-viewer.tsx"),
-    import("./docx-file.ts"),
-  ]);
-const slidesParts = async () =>
-  await Promise.all([
-    import("../../frame/artifact-viewer/viewers/pptx-viewer.tsx"),
-    import("./pptx-file.ts"),
-  ]);
-const sheetParts = async () =>
-  await Promise.all([
-    import("../../frame/artifact-viewer/viewers/spreadsheet-viewer.tsx"),
-    import("./sheet-snapshot.ts"),
-  ]);
 
 /**
  * Makes what a viewer draws while its viewer loads beside it. Outside the
@@ -71,7 +57,10 @@ const madeOf = async (
 ): Promise<Made> => {
   try {
     if (isChatSheet(document)) {
-      const [{ SpreadsheetViewer }, { snapshotOf }] = await sheetParts();
+      const [{ snapshotOf }, { SpreadsheetViewer }] = await Promise.all([
+        import("./sheet-snapshot.ts"),
+        import("../../frame/artifact-viewer/viewers/spreadsheet-viewer.tsx"),
+      ]);
       return {
         kind: "sheet",
         snapshot: snapshotOf(document, document.language ?? locale),
@@ -83,19 +72,19 @@ const madeOf = async (
       return await file.arrayBuffer();
     };
     if (isSlides(document)) {
-      const [bytes, [{ PptxViewer }]] = await Promise.all([
+      const [bytes, { PptxViewer }] = await Promise.all([
         bytesOf(),
-        slidesParts(),
+        import("../../frame/artifact-viewer/viewers/pptx-viewer.tsx"),
       ]);
       return { kind: "slides", bytes, Viewer: PptxViewer };
     }
-    const [bytes, [{ DocxViewer }]] = await Promise.all([
+    const [bytes, { DocxViewer }] = await Promise.all([
       bytesOf(),
-      wordParts(),
+      import("../../frame/artifact-viewer/viewers/docx-viewer.tsx"),
     ]);
     return { kind: "word", bytes, Viewer: DocxViewer };
-  } catch {
-    return { kind: "failed" };
+  } catch (error) {
+    return isFileGone(error) ? { kind: "gone", error } : { kind: "failed" };
   }
 };
 
@@ -192,6 +181,9 @@ export const OfficeView = ({
   }, [drawn, locale]);
   if (made === undefined) {
     return <ViewerLoading label={t`Opening the document`} />;
+  }
+  if (made.kind === "gone") {
+    throw made.error;
   }
   if (made.kind === "failed") {
     return <ViewerFailed />;
