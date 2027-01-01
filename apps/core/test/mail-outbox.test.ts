@@ -167,7 +167,11 @@ describe("the mail outbox", () => {
     const store = newStore();
     const sent: SendOutcome = { outcome: "sent", messageId: "" };
     /** What becomes of a mail withheld, queued first, beside one that came to `other`; and how many were sent. */
-    const beside = async (other: SendOutcome | null, name: string) =>
+    const beside = async (
+      other: SendOutcome | null,
+      name: string,
+      alone: SendOutcome = sent
+    ) =>
       await runInDurableObject(store, async (_instance, state) => {
         const { sql } = state.storage;
         const withheld = `withheld/${name}`;
@@ -177,25 +181,29 @@ describe("the mail outbox", () => {
           queueMail(sql, note(`other/${name}`), now);
         }
         let tried = 0;
+        const audited: string[] = [];
         await deliverMail(sql, {
           send: async () => {
             tried += 1;
             return await Promise.resolve(other ?? sent);
           },
           fill: () => ({}),
-          withheld: ({ key }) => (key === withheld ? sent : null),
-          settled: () => {},
+          withheld: ({ key }) => (key === withheld ? alone : null),
+          settled: ({ key }) => {
+            audited.push(key);
+          },
           now,
         });
         const mails = mailAbout(sql, "oli");
         const of = (key: string) => {
           const mail = mails.find((each) => each.key === key);
-          return [mail?.state, mail?.attempts];
+          return [mail?.state, mail?.attempts, mail?.reason];
         };
         const as = {
           withheld: of(withheld),
           other: of(`other/${name}`),
           tried,
+          audited,
         };
         sql.exec("DELETE FROM mail_outbox");
         return as;
@@ -205,6 +213,11 @@ describe("the mail outbox", () => {
       stopped: await beside(
         { outcome: "failed", reason: "E_ACCOUNT_SUSPENDED" },
         "stopped"
+      ),
+      unverified: await beside(
+        { outcome: "failed", reason: "E_SENDER_NOT_VERIFIED" },
+        "unverified",
+        { outcome: "failed", reason: "E_ACCOUNT_SUSPENDED" }
       ),
       limited: await beside(
         { outcome: "busy", reason: "E_RATE_LIMIT_EXCEEDED" },
@@ -216,16 +229,63 @@ describe("the mail outbox", () => {
       ),
       refused: await beside(
         { outcome: "failed", reason: "E_RECIPIENT_SUPPRESSED" },
-        "refused"
+        "refused",
+        { outcome: "failed", reason: "E_ACCOUNT_SUSPENDED" }
+      ),
+      invalid: await beside(
+        { outcome: "failed", reason: "E_VALIDATION_ERROR" },
+        "invalid"
       ),
       alone: await beside(null, "alone"),
     }).toStrictEqual({
-      sent: { withheld: ["sent", 1], other: ["sent", 1], tried: 1 },
-      stopped: { withheld: ["failed", 1], other: ["failed", 1], tried: 1 },
-      limited: { withheld: ["queued", 0], other: ["queued", 0], tried: 1 },
-      passing: { withheld: ["queued", 1], other: ["queued", 1], tried: 1 },
-      refused: { withheld: ["sent", 1], other: ["failed", 1], tried: 1 },
-      alone: { withheld: ["sent", 1], other: [undefined, undefined], tried: 0 },
+      sent: {
+        withheld: ["sent", 1, "mail.withheld"],
+        other: ["sent", 1, null],
+        tried: 1,
+        audited: ["other/sent"],
+      },
+      stopped: {
+        withheld: ["failed", 1, "E_ACCOUNT_SUSPENDED"],
+        other: ["failed", 1, "E_ACCOUNT_SUSPENDED"],
+        tried: 1,
+        audited: ["other/stopped"],
+      },
+      unverified: {
+        withheld: ["failed", 1, "E_SENDER_NOT_VERIFIED"],
+        other: ["failed", 1, "E_SENDER_NOT_VERIFIED"],
+        tried: 1,
+        audited: ["other/unverified"],
+      },
+      limited: {
+        withheld: ["queued", 0, "E_RATE_LIMIT_EXCEEDED"],
+        other: ["queued", 0, "E_RATE_LIMIT_EXCEEDED"],
+        tried: 1,
+        audited: [],
+      },
+      passing: {
+        withheld: ["queued", 1, "mail.unreachable"],
+        other: ["queued", 1, "mail.unreachable"],
+        tried: 1,
+        audited: [],
+      },
+      refused: {
+        withheld: ["sent", 1, "mail.withheld"],
+        other: ["failed", 1, "E_RECIPIENT_SUPPRESSED"],
+        tried: 1,
+        audited: ["other/refused"],
+      },
+      invalid: {
+        withheld: ["sent", 1, "mail.withheld"],
+        other: ["failed", 1, "E_VALIDATION_ERROR"],
+        tried: 1,
+        audited: ["other/invalid"],
+      },
+      alone: {
+        withheld: ["sent", 1, "mail.withheld"],
+        other: [undefined, undefined, undefined],
+        tried: 0,
+        audited: [],
+      },
     });
   });
 

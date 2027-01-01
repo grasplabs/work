@@ -24,7 +24,6 @@ import {
   mailFlowOf,
   mailFrom,
   mailSends,
-  mailStopped,
   neverLeft,
   noFrom,
   sendMail,
@@ -319,14 +318,17 @@ export class OnboardingMail {
     return next;
   }
 
-  /** What a mail would come to now by what is known of the sender: none to send from, stopped when last tried, or sent. */
+  /**
+   * What a mail would come to by local sender config alone, when no send in
+   * this delivery spoke for the sender. Never reuses an old `mail_stopped`
+   * result: staff may have resumed mail since, and core cannot probe the
+   * gateway without sending.
+   */
   #senderNow(): SendOutcome {
     if (mailFrom(this.#host.env()) === undefined) {
       return { outcome: "failed", reason: noFrom };
     }
-    return this.#storage.kv.get(mailStoppedKey) === true
-      ? { outcome: "failed", reason: mailStopped }
-      : { outcome: "sent", messageId: "" };
+    return { outcome: "sent", messageId: "" };
   }
 
   /**

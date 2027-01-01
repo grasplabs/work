@@ -2241,6 +2241,9 @@ export class Onboarding extends CoreObject {
    * Notes, in the caller's transaction, the teams whose moment `plan`
    * changes from the plan kept: a link mail that never left goes again once
    * for each change (`#sendsAgain`), and not for a plan that only runs longer.
+   * Moving the first start onto or before a held team's already-due moment
+   * (kept unchanged by `replanOf`) counts as a new send decision for that
+   * team too.
    */
   #noteMomentsChanged(plan: Plan, now: string): void {
     const { plan: before } = this.#row();
@@ -2249,12 +2252,23 @@ export class Onboarding extends CoreObject {
       return;
     }
     const held = this.#momentsChanged();
+    const firstBefore = before.at ?? `${before.start}T00:00:00.000Z`;
+    const firstNext = plan.at ?? `${plan.start}T00:00:00.000Z`;
+    const firstChanged = firstBefore !== firstNext;
+    const firstMs = Date.parse(firstNext);
+    const nowMs = Date.parse(now);
     this.ctx.storage.kv.put(
       momentsChangedKey,
       Object.fromEntries(
         roster.teams.flatMap(({ id }) => {
-          const at =
-            sendsFrom(before, id) === sendsFrom(plan, id) ? held[id] : now;
+          const was = sendsFrom(before, id);
+          const next = sendsFrom(plan, id);
+          const dueWithFirst =
+            firstChanged &&
+            next !== null &&
+            Date.parse(next) >= firstMs &&
+            Date.parse(next) <= nowMs;
+          const at = was !== next || dueWithFirst ? now : held[id];
           return at === undefined ? [] : [[id, at]];
         })
       )

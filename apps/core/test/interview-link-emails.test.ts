@@ -919,6 +919,134 @@ describe("the interview link emails", () => {
     });
   });
 
+  it("settle withheld invitations with a peer's sender rejection, never a peer's recipient bounce or an old stopped state", async () => {
+    const { api } = await signedInApi(idp, "admin");
+    const store = onboardingStore(env);
+    const by = { type: "system" } as const;
+    const ids = ["iva", "leo", "max"];
+    const stopped = "E_ACCOUNT_SUSPENDED";
+    const mail = await captureMail(
+      store,
+      stopped,
+      stopped,
+      stopped,
+      "E_SENDER_NOT_VERIFIED",
+      "E_RECIPIENT_SUPPRESSED"
+    );
+    await api.onboarding.confirmRoster({
+      teams: [{ id: "hr", name: "People", lead: null }],
+      people: ids.map((id) => ({
+        id,
+        name: id,
+        email: `${id}@acme.test`,
+        team: "hr",
+      })),
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    await store.savePlan({ start: addDays(today, -1), days: 42 }, by);
+    await adminCommands().setAgreements({
+      processing: true,
+      assessment: true,
+      council: "none",
+    });
+    await store.releaseDue();
+    await store.deliverMail();
+    const iva = await openLink("iva");
+    await participate(iva);
+    await interviewOf(iva).withdraw();
+    await interviewOf(await openLink("leo")).delete();
+    /** What the admin sees per person. */
+    const states = async () => {
+      const links = await api.onboarding.links();
+      return Object.fromEntries(
+        links
+          .filter(({ person: id }) => ids.includes(id))
+          .map(({ person: id, fresh, mailFailed, resends }) => [
+            id,
+            { fresh, mailFailed, resends },
+          ])
+      );
+    };
+    const again = async (days: number) => {
+      const start = addDays(today, days);
+      await store.savePlan({ start, days: 14 }, by);
+      await store.releaseDue(morning(start));
+      await store.deliverMail(Date.parse(morning(start)));
+      return await states();
+    };
+    const unverified = await again(7);
+    const bounced = await again(14);
+    const { mailHeld } = await store.view();
+    expect({
+      unverifiedDistinct: new Set(
+        Object.values(unverified).map((each) => JSON.stringify(each))
+      ).size,
+      unverified,
+      bounced,
+      mailHeld,
+      tried: mail.tried.slice(ids.length).map(whichTo),
+    }).toStrictEqual({
+      unverifiedDistinct: 1,
+      unverified: {
+        iva: { fresh: true, mailFailed: true, resends: true },
+        leo: { fresh: true, mailFailed: true, resends: true },
+        max: { fresh: true, mailFailed: true, resends: true },
+      },
+      bounced: {
+        iva: { fresh: false, mailFailed: false, resends: false },
+        leo: { fresh: false, mailFailed: false, resends: false },
+        max: { fresh: true, mailFailed: true, resends: false },
+      },
+      mailHeld: null,
+      tried: [
+        ["max@acme.test", "link"],
+        ["max@acme.test", "link"],
+      ],
+    });
+  });
+
+  it("not infer a fresh failure from an earlier stopped send when only a withheld invitation is delivered", async () => {
+    const { api } = await signedInApi(idp, "admin");
+    const store = onboardingStore(env);
+    const by = { type: "system" } as const;
+    const mail = await captureMail(store, "E_ACCOUNT_SUSPENDED");
+    await api.onboarding.confirmRoster({
+      teams: [{ id: "hr", name: "People", lead: null }],
+      people: [
+        { id: "nina", name: "nina", email: "nina@acme.test", team: "hr" },
+      ],
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    await store.savePlan({ start: addDays(today, -1), days: 42 }, by);
+    await adminCommands().setAgreements({
+      processing: true,
+      assessment: true,
+      council: "none",
+    });
+    await store.releaseDue();
+    await store.deliverMail();
+    const nina = await openLink("nina");
+    await participate(nina);
+    await interviewOf(nina).withdraw();
+    const next = addDays(today, 7);
+    await store.savePlan({ start: next, days: 14 }, by);
+    await store.releaseDue(morning(next));
+    await store.deliverMail(Date.parse(morning(next)));
+    const links = await api.onboarding.links();
+    const link = links.find(({ person: id }) => id === "nina");
+    expect({
+      tried: mail.tried.length,
+      link: link && {
+        fresh: link.fresh,
+        mailFailed: link.mailFailed,
+        resends: link.resends,
+      },
+    }).toStrictEqual({
+      tried: 1,
+      link: { fresh: false, mailFailed: false, resends: false },
+    });
+  });
+
   it("go again only once the admin confirmed the list, the lead's first, each written anew and once, though someone left the list and came back", async () => {
     const start = startMonday();
     const by = { type: "system" } as const;
@@ -1022,6 +1150,88 @@ describe("the interview link emails", () => {
       picked: 2,
       after: 2,
       longer: 2,
+    });
+  });
+
+  it("retry an already-due held team too when the admin moves the first day onto it, while keeping holds, sent mail and duration-only edits", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const by = { type: "system" } as const;
+    const teams = ["sales", "eng", "ops", "hr", "fin"];
+    await store.saveRoster(
+      {
+        teams: teams.map((id) => ({
+          id,
+          name: id,
+          does: "",
+          off: false,
+          lead: null,
+        })),
+        people: teams.map((id) => ({
+          ...person(id, id),
+          team: id,
+          title: "",
+          away: false,
+        })),
+      },
+      by
+    );
+    const tue = addDays(start, 1);
+    const wed = addDays(start, 2);
+    const fri = addDays(start, 4);
+    const plan = {
+      start,
+      days: 14,
+      at: morning(start),
+      later: {
+        eng: morning(tue),
+        ops: morning(wed),
+        hr: morning(fri),
+        fin: null,
+      },
+    };
+    await store.savePlan(plan, by, morning(start, -1));
+    const mail = await captureMail(
+      store,
+      "E_ACCOUNT_SUSPENDED",
+      "sent",
+      "E_ACCOUNT_SUSPENDED"
+    );
+    for (const day of [start, tue, wed]) {
+      // oxlint-disable-next-line no-await-in-loop -- one day after another
+      await store.releaseDue(morning(day));
+      // oxlint-disable-next-line no-await-in-loop -- one day after another
+      await store.deliverMail(Date.parse(morning(day)));
+    }
+    // Extending the plan without moving any start retries neither missed team.
+    const wedNine = morning(wed).replace("T08", "T09");
+    await store.savePlan({ ...plan, days: 21 }, by, wedNine);
+    await store.releaseDue(wedNine);
+    await store.deliverMail(Date.parse(wedNine));
+    const afterExtend = mail.tried.length;
+    // Moving the first day to today (Wednesday) after its hour keeps ops on the
+    // same Wednesday moment; both sales and ops retry, while eng is not resent
+    // and hr/fin stay held.
+    const wedTen = morning(wed).replace("T08", "T10");
+    await store.savePlan(
+      { ...plan, days: 21, start: wed, at: morning(wed) },
+      by,
+      wedTen
+    );
+    await store.releaseDue(wedTen);
+    await store.deliverMail(Date.parse(wedTen));
+    expect({
+      afterExtend,
+      sent: mail.sent.map(whichTo),
+      tried: mail.tried.length,
+    }).toStrictEqual({
+      afterExtend: 3,
+      sent: [
+        ["eng@acme.test", "link"],
+        ["sales@acme.test", "link"],
+        ["ops@acme.test", "link"],
+      ],
+      tried: 5,
     });
   });
 

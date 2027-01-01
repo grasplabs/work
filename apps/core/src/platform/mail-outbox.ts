@@ -1,7 +1,7 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { dailyLimited, neverLeft } from "./mail.ts";
+import { dailyLimited, neverLeft, recipientSuppressed } from "./mail.ts";
 import type { OutgoingMail, SendOutcome } from "./mail.ts";
 
 // Mail a Durable Object means to send, exactly once each: queued in its
@@ -445,9 +445,26 @@ const sendOne = async (
   });
 };
 
-/** Whether what became of a mail says how the sender does, not that its own recipient was refused. */
-const ofSender = (sent: SendOutcome): boolean =>
-  sent.outcome !== "failed" || neverLeft.includes(sent.reason);
+/**
+ * What `sent` says of the sender for mails withheld in this delivery:
+ * sender-wide outcomes stand as they are; a recipient bounce reached the
+ * mail service, so a normal mail would have gone; per-mail refusals and
+ * local fill errors say nothing of the sender.
+ */
+const senderOutcomeOf = (sent: SendOutcome): SendOutcome | undefined => {
+  if (sent.outcome === "retry") {
+    return sent.reason === "mail.fill_failed" ? undefined : sent;
+  }
+  if (sent.outcome !== "failed") {
+    return sent;
+  }
+  if (neverLeft.includes(sent.reason)) {
+    return sent;
+  }
+  return sent.reason === recipientSuppressed
+    ? { outcome: "sent", messageId: "" }
+    : undefined;
+};
 
 /** A mail withheld (`Delivery.withheld`), and what it settles as by itself. */
 interface Withheld {
@@ -458,8 +475,9 @@ interface Withheld {
 /**
  * Settles the mails withheld as the last mail of the delivery that said how
  * the sender does (`sent`), or by themselves without one: read beside the
- * others, none tells that it never went. One that would have gone keeps
- * why it didn't as its reason, and is told to nobody as sent.
+ * others, none tells that it never went. Never actually sent, so none writes
+ * a sent or failed audit event; one that would have gone keeps why it didn't
+ * as its reason.
  */
 const settleWithheld = (
   storage: SqlStorage,
@@ -467,6 +485,12 @@ const settleWithheld = (
   sent: SendOutcome | undefined,
   delivery: Delivery
 ): void => {
+  const silent: Pick<Delivery, "now" | "settled"> = {
+    now: delivery.now,
+    settled: () => {
+      // Withheld mails were never sent; keep the audit log honest.
+    },
+  };
   for (const { row, alone } of withheld) {
     const as = sent ?? alone;
     if (as.outcome === "sent") {
@@ -478,7 +502,7 @@ const settleWithheld = (
       const [kind = "mail"] = row.key.split("/");
       log.info("mail.dropped", { kind });
     } else {
-      settle(storage, row, as, delivery);
+      settle(storage, row, as, silent);
     }
   }
 };
@@ -567,7 +591,7 @@ export const deliverMail = async (
     // oxlint-disable-next-line no-await-in-loop
     const sent = await sendOne(claimed, delivery);
     settle(storage, claimed, sent, delivery);
-    flow = ofSender(sent) ? sent : flow;
+    flow = senderOutcomeOf(sent) ?? flow;
     const held = heldUntil(sent, now);
     if (held !== null) {
       settleWithheld(storage, withheld, flow, delivery);

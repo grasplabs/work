@@ -72,17 +72,32 @@ export const dailyLimited = "E_DAILY_LIMIT_EXCEEDED";
 /** Email Sending's code for an account it paused: the gateway's for mail staff stopped. */
 export const mailStopped = "E_ACCOUNT_SUSPENDED";
 
+/** Email Sending's code when the sender address isn't verified or allowed here. */
+export const senderNotVerified = "E_SENDER_NOT_VERIFIED";
+
+/** Email Sending's code when the recipient's address is suppressed upstream. */
+export const recipientSuppressed = "E_RECIPIENT_SUPPRESSED";
+
 /** Why a mail failed where nothing was the matter with whom it went to: it never left, and can go once a sender is there. */
-export const neverLeft: readonly string[] = [noSender, noFrom, mailStopped];
+export const neverLeft: readonly string[] = [
+  noSender,
+  noFrom,
+  mailStopped,
+  senderNotVerified,
+];
 
 /**
- * Whether the deployment's mail goes out, as one try says: sent, or
+ * Whether the deployment's mail goes out, as one try says: sent (or
+ * refused only over the recipient upstream, which passed the sender), or
  * refused because staff stopped it; undefined for a try that says neither.
  * Every send notes it (the onboarding store's `noteMailFlow`), for the
  * company's admin's notice.
  */
 export const mailFlowOf = (sent: SendOutcome): boolean | undefined => {
-  if (sent.outcome === "sent") {
+  if (
+    sent.outcome === "sent" ||
+    (sent.outcome === "failed" && sent.reason === recipientSuppressed)
+  ) {
     return true;
   }
   return sent.outcome === "failed" && sent.reason === mailStopped
