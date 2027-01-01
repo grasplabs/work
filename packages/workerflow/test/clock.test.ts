@@ -32,7 +32,8 @@ import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
 //   ending that run's claim and recording an outcome that isn't its.
 // - Work noted for a task (`runSoon`) waits for its slot; a burst of it runs
 //   the task once for each, over and over, or beside itself; what is noted
-//   as it runs is forgotten; or asking cuts short a failed task's wait.
+//   as it runs is forgotten; or asking cuts short a failed task's wait, or
+//   the time a run said, also one past its slot.
 // - A release that shortens a task's period leaves it waiting the longer
 //   one: a day's task made a minute's waits up to a day.
 // - A task that fails after running past its period is tried again a
@@ -723,6 +724,23 @@ describe("a clock with daily tasks only", () => {
 
     await expect(stateOf(clock, "first")).resolves.toMatchObject({
       dueAt: said,
+    });
+  });
+
+  it("leaves a task whose run said a time past its slot in that slot, asked for soon after", async () => {
+    const { clock, now } = await minuteClock();
+    at(now + 44_000);
+    await clock.runSoon("first");
+    const ran = now + 45_000;
+    at(ran);
+    dailyRuns.set("first", () => new Date(ran + 20_000));
+    await alarm(clock);
+    at(now + 52_000);
+    await clock.runSoon("first");
+
+    await expect(stateOf(clock, "first")).resolves.toMatchObject({
+      runs: 2,
+      dueAt: now + minuteMs,
     });
   });
 

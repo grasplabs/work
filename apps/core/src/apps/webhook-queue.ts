@@ -32,7 +32,9 @@ import type { FunctionRequest } from "./functions/functions.ts";
 // model): from the batch of a publish or a version made current, and after
 // a form's submission answered. Apart, so the App's own modules queue
 // without reaching the webhooks' settings. What is queued has the clock send
-// it in a moment (`sendWebhooksSoon`), never by whoever queued it.
+// it in a moment (`sendWebhooksSoon`), never by whoever queued it. Behind a
+// backlog a lone new delivery can wait up to about twenty seconds for the
+// next drain (webhooks.ts `deliveryPaceMs`).
 //
 // How asking the clock can go wrong, and how each is closed:
 //
@@ -64,7 +66,10 @@ export const formKeptMs =
 /** The clock's task that sends the deliveries due (webhooks.ts `sendDueWebhooks`). */
 export const webhooksTask = "apps.webhooks";
 
-/** Has the clock send the deliveries just committed in a moment. */
+/**
+ * Has the clock send the deliveries just committed in a moment, or behind a
+ * backlog in up to about twenty seconds (webhooks.ts `deliveryPaceMs`).
+ */
 export const sendWebhooksSoon = (env: Env): void => {
   runSoon(env, webhooksTask);
 };
@@ -276,7 +281,7 @@ const submissionIdOf = async ({
  * run started, with the form's values only for one approved by then, IDs
  * only for any other. A repeat of the run finds it told and queues
  * nothing; a webhook removed meanwhile is skipped; one with too many
- * waiting counts it dropped instead. What it queued is sent in a moment
+ * waiting counts it dropped instead. What it queued is sent soon
  * (`sendWebhooksSoon`). Throws when it couldn't, for its
  * caller to try again: the run's receipt (apps/functions/action-invocation.ts)
  * or the mutation's outbox (`dispatchFormSent`) keeps it until it is told.

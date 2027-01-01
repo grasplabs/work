@@ -259,8 +259,8 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * itself, nor within `clockSoonGapMs` of its last run's end: asked while
    * it runs, it runs again that long after. Only a task that waits for its
    * slot is moved: one that failed keeps its wait, one whose run said when
-   * it next needs to run keeps that, so a task can set a longer gap, and one
-   * never run is `ensure`'s to start.
+   * it next needs to run keeps that, or its slot if that comes first, so a
+   * task can set a longer gap, and one never run is `ensure`'s to start.
    */
   async runSoon(name: string): Promise<void> {
     const task = this.clockTasks.find((each) => each.name === name);
@@ -284,10 +284,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
       await this.ensure();
       return;
     }
-    const dueAt = Math.max(
-      now,
-      (this.#endedAt.get(name) ?? 0) + clockSoonGapMs
-    );
+    const dueAt = Math.max(now, this.#notBefore.get(name) ?? 0);
     if (known.failures > 0 || known.due_at < slot || dueAt >= slot) {
       return;
     }
@@ -300,12 +297,14 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   }
 
   /**
-   * The tasks `runSoon` was asked for while they ran, and when each last
-   * ended. Only in memory: with the object gone, a task asked for meanwhile
-   * waits for its slot, and one may run once within the gap.
+   * The tasks `runSoon` was asked for while they ran, and the earliest it may
+   * have each run again: the gap after its last run ended, or when that run
+   * said, if later. The record keeps no time past the slot, so this does.
+   * Only in memory: with the object gone, a task asked for meanwhile waits
+   * for its slot, and one may run once before that time.
    */
   readonly #askedMeanwhile = new Set<string>();
-  readonly #endedAt = new Map<string, number>();
+  readonly #notBefore = new Map<string, number>();
 
   /**
    * Claim all due tasks and arm the earliest wake before starting them
@@ -447,10 +446,11 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   #settle(task: ClockTask<E>, started: number, ending: Ending): boolean {
     const now = Date.now();
     const slot = nextSlotAfter(task.period, started);
-    this.#endedAt.set(task.name, now);
     const asked = this.#askedMeanwhile.delete(task.name);
     const said = ending.failed ? undefined : ending.said;
-    const dueAt = Math.min(slot, said ?? (asked ? now + clockSoonGapMs : slot));
+    const soonest = now + clockSoonGapMs;
+    this.#notBefore.set(task.name, Math.max(soonest, said ?? 0));
+    const dueAt = Math.min(slot, said ?? (asked ? soonest : slot));
     this.ctx.storage.sql.exec(
       `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1, outcome = ?,
          due_at = CASE WHEN ? THEN min(?, ? + ? * (1 << min(failures, 20))) ELSE ? END,

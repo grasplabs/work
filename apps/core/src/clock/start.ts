@@ -22,10 +22,10 @@ const ensureFailed = (error: unknown): void => {
 };
 
 /**
- * Has the clock run maintenance task `name` in a moment, for work just
- * committed for it. In the background, and never failing: who noted the
- * work neither waits for it nor fails with it, and the task's next slot
- * finds the work all the same.
+ * Has the clock run maintenance task `name` in a moment, or as soon as its
+ * last run lets it, for work just committed for it. In the background, and
+ * never failing: who noted the work neither waits for it nor fails with it,
+ * and the task's next slot finds the work all the same.
  */
 export const runSoon = (env: Env, name: string): void => {
   const ask = async (): Promise<void> => {

@@ -78,9 +78,10 @@ import { formKeptMs } from "./webhook-queue.ts";
 // `changed`). Core keeps them, queues each delivery in its outbox,
 // `app_webhook_deliveries`, in the batch of the change it reports where
 // it can, signs it, and asks connect to send it (connect's
-// network/webhooks.ts); the clock drains it in a moment, asked as a delivery
-// is queued (webhook-queue.ts, with what can go wrong there), and every
-// minute. Threat model, and how each is closed:
+// network/webhooks.ts); the clock drains it in a moment, or behind a backlog
+// in up to about twenty seconds, asked as a delivery is queued
+// (webhook-queue.ts, with what can go wrong there), and every minute. Threat
+// model, and how each is closed:
 //
 // - Core reaching the internet itself: it never does. Every delivery is
 //   connect's `webhookPost`, which checks the URL again and sends it.
@@ -417,11 +418,14 @@ const payloadOf = (
 const deliveriesPerDrain = queriesPerInvocationMax / 10;
 
 /**
- * How long each delivery a drain took keeps the next drain of its minute
- * away, counted from the drain's start: a hundred, twenty seconds. So a
- * backlog goes out at about 300 a minute over all webhooks, however fast
- * they answer and however often a drain is asked for, and a drain of up to
- * 25 costs no more than the clock's own gap (`clockSoonGapMs`).
+ * How long each turn a drain took keeps the next drain of its minute away,
+ * counted from the drain's start: a hundred, twenty seconds. So a backlog
+ * goes out at about 300 a minute over all webhooks, however fast they answer
+ * and however often a drain is asked for, and a lone new delivery behind it
+ * can wait up to about those twenty seconds. A turn that finds nothing, each
+ * webhook's last, counts too: a drain that sent 24 to one webhook took 25
+ * turns, the most that cost no more than the clock's own gap
+ * (`clockSoonGapMs`).
  */
 const deliveryPaceMs = 200;
 
@@ -695,10 +699,10 @@ const webhooksDue = async (
 
 /**
  * Sends the webhook deliveries that are due (`claimedNext`) until none
- * are, the budget is spent or `deliveriesPerDrain` were taken: how many it
- * took. Webhooks take turns in `webhooksAtOnce` places: one has
- * a delivery sent, then waits for its next turn behind the others, or, if
- * it failed, for the next drain. One place serves those that failed
+ * are, the budget is spent or `deliveriesPerDrain` turns were taken: how many
+ * turns it took, those that found nothing included. Webhooks take turns in
+ * `webhooksAtOnce` places: one has a delivery sent, then waits for its next
+ * turn behind the others, or, if it failed, for the next drain. One place serves those that failed
  * before first, the others only when nothing else waits: so receivers
  * that are down take little of the healthy ones' time, and one that is
  * back is found.
