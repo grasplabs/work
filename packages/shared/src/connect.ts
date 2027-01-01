@@ -825,10 +825,11 @@ export interface ConnectApi
    */
   syncBrainSources: (sources: BrainSources) => Promise<BrainSourcesHeld>;
   /**
-   * Bounded on-demand delta poll of one person's own mail/calendar Brain
-   * sources: wakes quiet sources (respecting rate limits and error backoff),
-   * polls up to one page per eligible source, and returns the waiting Brain
-   * pages for those connections and syncs alone.
+   * Bounded on-demand poll of one person's own Brain sources, their mail
+   * and calendars for Home or their own drive's next page: wakes quiet
+   * sources (respecting rate limits and error backoff), polls up to one page
+   * per eligible source, and returns the waiting Brain pages for those
+   * connections and syncs alone.
    */
   syncBrainDelta: (request: BrainDeltaRequest) => Promise<BrainDeltaResult>;
   /**

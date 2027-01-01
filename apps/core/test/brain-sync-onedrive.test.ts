@@ -2,9 +2,11 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { drivesToReadOn } from "../src/brain/sync/drive-listings.ts";
 import { syncForStaff } from "../src/brain/sync/staff-view.ts";
 import {
   connectStartsOver,
+  connectWith,
   fileIn,
   heldOf,
   relisted,
@@ -27,6 +29,32 @@ import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 mockIdpWith(idp);
+
+/** What a run knows of a page it applied. */
+const pageOf = (
+  type: string,
+  owner: string | null,
+  stream: "listing" | "changes" = "listing"
+) => ({ connectionId: type, type, owner, stream });
+
+/** Someone whose new OneDrive holds `count` files. */
+const newDriveOf = async (count: number) => {
+  const owner = await signedInApi(idp, "user");
+  const { connectionId, subject } = await connectMicrosoft(
+    owner,
+    "Files.Read.All"
+  );
+  const driveId = `b!personal-${unique()}`;
+  const ids = Array.from({ length: count }, (_, at) => `f${at}`);
+  await sharePointHolds(subject, {
+    ...worldOf(
+      { [driveId]: ids.map((id) => fileIn(driveId, id, id)) },
+      Object.fromEntries(ids.map((id) => [id, id]))
+    ),
+    personal: { driveId, readers: {} },
+  });
+  return connectionId;
+};
 
 describe("personal OneDrive through Microsoft Graph", () => {
   beforeEach(ownSourcesOnly);
@@ -112,6 +140,66 @@ describe("personal OneDrive through Microsoft Graph", () => {
       ).resolves.toStrictEqual([true, true, true]);
       await expect(finds(colleague.userId, shared)).resolves.toBeTruthy();
       await expect(finds(colleague.userId, page)).resolves.toBeFalsy();
+    }
+  );
+
+  it(
+    "reads on in a new drive within a run, five pages of twelve at most, each drive in its turn",
+    setUpTime,
+    async () => {
+      const large = await newDriveOf(70);
+      const small = await newDriveOf(20);
+      await runOnce(large);
+      const first = [await heldOf(large), await heldOf(small)];
+      await runOnce(large);
+      const second = [await heldOf(large), await heldOf(small)];
+      expect({
+        first: first.map(({ length }) => length),
+        second: second.map(({ length }) => length),
+      }).toStrictEqual({ first: [36, 20], second: [70, 20] });
+    }
+  );
+
+  it("reads on in people's own drives alone, and not in OneDrive beside a library's listing", () => {
+    const own = [
+      pageOf("google-workspace/drive", "ann"),
+      pageOf("microsoft-365/drive", "ann"),
+    ];
+    const others = [
+      pageOf("google-workspace/gmail", "ann"),
+      pageOf("google-workspace/shared-drives", null),
+      pageOf("microsoft-365/drive", "bob", "changes"),
+    ];
+    const typesOf = (pages: typeof own) =>
+      drivesToReadOn(pages).map(({ type }) => type);
+    expect({
+      alone: typesOf([...own, ...others]),
+      besideLibraries: typesOf([
+        ...own,
+        pageOf("microsoft-365/libraries", null),
+      ]),
+    }).toStrictEqual({
+      alone: ["google-workspace/drive", "microsoft-365/drive"],
+      besideLibraries: ["google-workspace/drive"],
+    });
+  });
+
+  it(
+    "starts no further page of a new drive once half a minute of the run has passed",
+    setUpTime,
+    async () => {
+      const drive = await newDriveOf(30);
+      await runOnce(
+        drive,
+        connectWith({
+          takeBrainPages: async () => {
+            const taken = await env.CONNECT.takeBrainPages();
+            vi.setSystemTime(Date.now() + 30_000);
+            return taken;
+          },
+        })
+      );
+      await expect(heldOf(drive)).resolves.toHaveLength(12);
     }
   );
 

@@ -468,7 +468,7 @@ export const syncBrainSources = async (
   return { picks, listed, held };
 };
 
-/** Tight bounds for an on-demand personal Home delta sync (`syncBrainDelta`). */
+/** Tight bounds for an on-demand poll of a person's own sources (`syncBrainDelta`). */
 const deltaRequestsMax = 60;
 
 const deltaTimeMs = 8000;
@@ -477,9 +477,9 @@ const deltaSourcesMax = 12;
 
 /**
  * `ConnectApi.syncBrainDelta`: bounded on-demand delta sync for one person's
- * personal mail and calendar Brain sources (e.g. when they click "Look again"
- * on Home). Wakes quiet sources (`failures = 0`, `limited_since IS NULL`,
- * connection unpaused, no pending outbox page) by moving `poll_at` to now —
+ * own Brain sources: their mail and calendars when they click "Look again" on
+ * Home, or the next page of their own drive's listing. Wakes quiet sources
+ * (`failures = 0`, `limited_since IS NULL`, connection unpaused, no pending outbox page) by moving `poll_at` to now —
  * never bypassing rate-limit or error backoff — then polls at most one page
  * per eligible source within tight request/time bounds and returns the waiting
  * Brain pages for those connections and syncs alone, and which connections

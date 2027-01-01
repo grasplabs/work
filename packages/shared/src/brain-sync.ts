@@ -143,8 +143,9 @@ export type BrainSources = z.infer<typeof brainSourcesSchema>;
 export const brainDeltaConnectionsMax = 20;
 
 /**
- * An on-demand delta poll of one person's personal mail and calendar Brain
- * sources (`syncBrainDelta`), e.g. when they ask Home to look again: wakes
+ * An on-demand poll of one person's own Brain sources (`syncBrainDelta`):
+ * their mail and calendars when they ask Home to look again, or the next
+ * page of their own drive's listing: wakes
  * quiet sources for those connections (never rate-limited or failing ones),
  * polls up to one page per eligible source within a tight time and request
  * budget, and returns the waiting Brain pages for those connections so core
