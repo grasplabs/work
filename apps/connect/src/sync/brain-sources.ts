@@ -518,7 +518,8 @@ const allListing = async (
  * needs them to sign in again, as nothing of it can be read. One read to its
  * end within the last `pollIntervalMs` is not behind, whoever read it.
  * Asked for listings alone (`listing`), it reads, wakes and returns nothing
- * unless each source named goes on with one.
+ * unless each source named goes on with one. Says whether a read was rate
+ * limited (`limited`).
  */
 export const syncBrainDelta = async (
   env: Env,
@@ -583,6 +584,7 @@ export const syncBrainDelta = async (
     );
 
   let polled = 0;
+  let limited = false;
   let room = outboxMax - (await outboxHeld(env.DB, "brain"));
   if (room >= eventsPerRead) {
     const due = await db
@@ -639,6 +641,7 @@ export const syncBrainDelta = async (
           break;
         }
         polled += 1;
+        limited ||= read.limited === true;
         room -= read.kept;
       } catch (error) {
         log.warn("events.delta_source_failed", {
@@ -712,6 +715,7 @@ export const syncBrainDelta = async (
       triggered: false,
     })),
     behind: [...behind, ...signedOut].map(({ id }) => id),
+    ...(limited ? { limited } : {}),
   };
 };
 

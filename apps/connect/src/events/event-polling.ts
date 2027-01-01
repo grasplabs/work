@@ -1517,7 +1517,7 @@ const nextQuietPoll = async (
  * toward telling; a relist read only behind a pause would never reach
  * it. A failure that was its
  * connection's waits with it (`waitedForConnection`); any other fails
- * the read (`failSyncRead`).
+ * the read (`failSyncRead`). Whether it was rate limited.
  */
 const syncReadFailed = async (
   env: Env,
@@ -1529,15 +1529,16 @@ const syncReadFailed = async (
     began: ReadPosition | undefined;
     readAt: number;
   }
-): Promise<void> => {
+): Promise<boolean> => {
   const { source } = polled;
   const { refusals, leased, began, readAt } = read;
   if (await waitedOutLimit(env, source, error, leased)) {
-    return;
+    return true;
   }
   if (!(await waitedForConnection(env, polled, error, refusals, leased))) {
     await failSyncRead(env, source, error, leased, began, readAt);
   }
+  return false;
 };
 
 /**
@@ -1573,6 +1574,8 @@ interface PollResult {
    * changes were read to their end and had nothing to tell core.
    */
   relistAt?: Date;
+  /** Whether a sync's read was rate limited (`waitedOutLimit`). */
+  limited?: boolean;
 }
 
 /**
@@ -1713,13 +1716,13 @@ export const readSyncSource = async (
       await dueAgain;
       return null;
     }
-    await syncReadFailed(env, { listened, source, connection }, error, {
-      refusals,
-      leased,
-      began,
-      readAt: now,
-    });
-    return { kept: 0 };
+    const limited = await syncReadFailed(
+      env,
+      { listened, source, connection },
+      error,
+      { refusals, leased, began, readAt: now }
+    );
+    return { kept: 0, limited };
   }
 };
 
@@ -2036,8 +2039,8 @@ const connectorOfType = (type: string): string =>
  * the connection's other sources wait as an inactive connection's do
  * (`waitedForConnection`).
  *
- * Answers whether it polled every source due, none left for the next sync,
- * and the pages of listings it read (`readSyncSource`).
+ * Answers whether it polled every source due, none left for the next sync
+ * or rate limited, and the pages of listings it read (`readSyncSource`).
  */
 export const pollDue = async (
   env: Env,
@@ -2048,6 +2051,7 @@ export const pollDue = async (
   skipped: readonly string[]
 ): Promise<BrainPolled> => {
   const listings = new Map<string, number>();
+  let limited = false;
   let room = outboxMax - (await outboxHeld(env.DB, consumer));
   let primes = primesPerSync;
   const refusals: Refusals = { classesOn, stopped: new Set() };
@@ -2105,6 +2109,7 @@ export const pollDue = async (
         });
       }
       room += reserved - polled.kept;
+      limited ||= polled.limited === true;
       if (consumer === "brain" && polled.relistAt !== undefined) {
         due.push({ ...next, pollAt: polled.relistAt });
       }
@@ -2164,7 +2169,10 @@ export const pollDue = async (
       timeMs: Math.max(until - Date.now(), 0),
     });
   }
-  return { all: due.length === 0, listings: Object.fromEntries(listings) };
+  return {
+    all: due.length === 0 && !limited,
+    listings: Object.fromEntries(listings),
+  };
 };
 
 /** `ConnectApi.syncEventSources`. */

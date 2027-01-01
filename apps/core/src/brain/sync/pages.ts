@@ -37,7 +37,7 @@ import { applyPageItems } from "./content.ts";
 import { stampListing } from "./items.ts";
 import { finishOwedLeaves, sweep } from "./leaving.ts";
 import { pagesOf } from "./page.ts";
-import type { BrainPage } from "./page.ts";
+import type { BrainPage, ContinuingPage } from "./page.ts";
 import { verifyOwner } from "./placement.ts";
 import {
   audienced,
@@ -681,8 +681,9 @@ const applyTaken = async (
 /**
  * Applies one batch of outboxed Brain pages (`outboxed`), settles them with
  * `ackBrainPages`, and reports how many events were settled, the pages
- * applied that have more to come (`more`), and the connections of which a
- * page wasn't applied (`behind`).
+ * applied that have more to come (`more`), the connections of which a
+ * page wasn't applied (`behind`), and whether applying one failed
+ * (`erred`), as it does when its vendor rate limits its content.
  */
 export const applyOutboxedBrainPages = async (
   env: Env,
@@ -694,13 +695,15 @@ export const applyOutboxedBrainPages = async (
   marksHome: boolean
 ): Promise<{
   settled: number;
-  more: BrainPage[];
+  more: ContinuingPage[];
   behind: ReadonlySet<string>;
+  erred: boolean;
 }> => {
   const { pages, unreadable } = pagesOf(outboxed);
   const applied = new Set<(typeof pages)[number]>();
   const done: string[] = [];
   const failed: string[] = [];
+  let erred = false;
   let stopped: SyncStoppedError | undefined;
   for (const page of pages) {
     if (page.events.size < page.parts || stopped !== undefined) {
@@ -744,6 +747,7 @@ export const applyOutboxedBrainPages = async (
         connectionId: page.connectionId,
         errorName: errorName(error),
       });
+      erred = true;
       failed.push(...ids);
     }
   }
@@ -762,10 +766,13 @@ export const applyOutboxedBrainPages = async (
   }
   return {
     settled,
-    more: [...applied].filter((page) => page.more),
+    more: [...applied].flatMap(({ connectionId, type, owner, stream, more }) =>
+      more ? [{ connectionId, type, owner, stream }] : []
+    ),
     behind: new Set(
       pages.flatMap((page) => (applied.has(page) ? [] : [page.connectionId]))
     ),
+    erred,
   };
 };
 
@@ -781,7 +788,8 @@ export const applyOutboxedBrainPages = async (
  * whole, or of a source connect replaced since, as rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, `budget` is spent or `applyMs` has
  * passed: what was applied is settled first. Answers the pages applied
- * that have more to come.
+ * that have more to come, none once applying one failed: its vendor may
+ * have asked to be called less.
  */
 export const applyBrainPages = async (
   env: Env,
@@ -789,15 +797,16 @@ export const applyBrainPages = async (
   budget: Budget,
   leaseId: string,
   atConnect: AtConnect
-): Promise<BrainPage[]> => {
-  const following: BrainPage[] = [];
+): Promise<ContinuingPage[]> => {
+  const following: ContinuingPage[] = [];
+  let anyErred = false;
   budget.until = Date.now() + applyMs;
   for (;;) {
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
     const outboxed = await env.CONNECT.takeBrainPages();
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
-    const { settled, more } = await applyOutboxedBrainPages(
+    const { settled, more, erred } = await applyOutboxedBrainPages(
       env,
       db,
       budget,
@@ -807,8 +816,9 @@ export const applyBrainPages = async (
       true
     );
     following.push(...more);
+    anyErred ||= erred;
     if (settled === 0 || outboxed.length < connectorEventsTakeMax) {
-      return following;
+      return anyErred ? [] : following;
     }
   }
 };

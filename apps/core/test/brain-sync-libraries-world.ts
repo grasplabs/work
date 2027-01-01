@@ -1,3 +1,4 @@
+import type { BrainDeltaRequest } from "@grasp-os/shared/brain-sync";
 import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
@@ -90,6 +91,7 @@ export interface ConnectCalls {
   syncBrainSources: (
     request: Parameters<Env["CONNECT"]["syncBrainSources"]>[0]
   ) => Promise<unknown>;
+  syncBrainDelta: (request: BrainDeltaRequest) => Promise<unknown>;
   personalConnections: (
     request: Parameters<Env["CONNECT"]["personalConnections"]>[0]
   ) => Promise<unknown>;

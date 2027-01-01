@@ -2184,6 +2184,34 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("tells core of a rate limit, polling what is due or asked for a listing's next page", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    await clearOfRelists(personal);
+    await runs(personal, 1);
+    notesLimited = true;
+    const delta = await exports.default
+      .syncBrainDelta({
+        ownerUserId: owner.userId,
+        connections: [personal],
+        syncs: [notes],
+        listing: true,
+      })
+      .finally(() => {
+        notesLimited = false;
+      });
+    const limited = await connected("personal", owner, limitedKey);
+    const { polled } = await exports.default.syncBrainSources({
+      connections: [limited],
+      syncs: [notes],
+      dropped: [],
+    });
+    expect({ all: polled?.all, limited: delta.limited }).toStrictEqual({
+      all: false,
+      limited: true,
+    });
+  });
+
   it("reads on in a listing from the start when asked for listings alone, never in a relist's changes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");

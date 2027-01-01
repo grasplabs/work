@@ -175,6 +175,8 @@ export interface BrainDeltaResult {
   behind: string[];
   /** That nothing was asked of a vendor: listings alone were wanted (`listing`), and a source named isn't on one. */
   notListing?: true;
+  /** Whether a vendor, or a connection's pause, had a read wait: it asks to be called less. */
+  limited?: boolean;
 }
 
 /**
@@ -191,7 +193,10 @@ export interface BrainSyncPlaces {
 
 /** What a poll of every source of the Brain's that was due did. */
 export interface BrainPolled {
-  /** Whether it read them all, none left for the next as its requests, its time or the outbox's room ran out. */
+  /**
+   * Whether it read them all: none left for the next as its requests, its
+   * time or the outbox's room ran out, and none rate limited.
+   */
   all: boolean;
   /**
    * How many pages of listings it asked vendors for, by the sync's type:

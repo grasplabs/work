@@ -39,8 +39,11 @@ const pageOf = (
   stream: "listing" | "changes" = "listing"
 ) => ({ connectionId: type, type, owner, stream });
 
-/** Someone whose new OneDrive holds `folders` folders, then `count` files. */
-const newDriveOf = async (count: number, folders = 0) => {
+/**
+ * Someone whose new OneDrive holds `folders` folders, then `count` files,
+ * and what has Microsoft ask for its every call to wait (`limits`).
+ */
+const limitableDriveOf = async (count: number, folders = 0) => {
   const owner = await signedInApi(idp, "user");
   const { connectionId, subject } = await connectMicrosoft(
     owner,
@@ -48,7 +51,7 @@ const newDriveOf = async (count: number, folders = 0) => {
   );
   const driveId = `b!personal-${unique()}`;
   const ids = Array.from({ length: count }, (_, at) => `f${at}`);
-  await sharePointHolds(subject, {
+  const world = {
     ...worldOf(
       {
         [driveId]: [
@@ -63,12 +66,34 @@ const newDriveOf = async (count: number, folders = 0) => {
       Object.fromEntries(ids.map((id) => [id, id]))
     ),
     personal: { driveId, readers: {} },
-  });
+  };
+  await sharePointHolds(subject, world);
+  return {
+    connectionId,
+    limits: async () => {
+      await sharePointHolds(subject, {
+        ...world,
+        failing: { status: 429, message: "Too many requests", retryAfter: 60 },
+      });
+    },
+  };
+};
+
+/** The connection of a new OneDrive as `limitableDriveOf` makes it. */
+const newDriveOf = async (count: number, folders = 0) => {
+  const { connectionId } = await limitableDriveOf(count, folders);
   return connectionId;
 };
 
 describe("personal OneDrive through Microsoft Graph", () => {
-  beforeEach(ownSourcesOnly);
+  beforeEach(async () => {
+    ownSourcesOnly();
+    // Drives other tests left part-way would take their share of a run's pages.
+    await connectDb()
+      .prepare("UPDATE event_sources SET poll_at = ?")
+      .bind(Date.now() + 7 * 86_400_000)
+      .run();
+  });
 
   it(
     "indexes plain text directly and keeps shared HTML separate from a private parser",
@@ -205,6 +230,76 @@ describe("personal OneDrive through Microsoft Graph", () => {
         })
       );
       await expect(heldOf(drive)).resolves.toHaveLength(12);
+    }
+  );
+
+  it.each([{ what: "a drive's page" }, { what: "a page's files" }])(
+    "asks nothing of another person's drive once Microsoft asks to wait for $what as it reads on",
+    setUpTime,
+    async ({ what }) => {
+      const drives = [await limitableDriveOf(30), await limitableDriveOf(30)];
+      const limitAll = async () => {
+        await Promise.all(
+          drives.map(async ({ limits }) => {
+            await limits();
+          })
+        );
+      };
+      const asked: string[] = [];
+      await runOnce(
+        drives[0]?.connectionId ?? "",
+        connectWith({
+          syncBrainDelta: async (request) => {
+            asked.push(...request.connections);
+            if (what === "a drive's page") {
+              await limitAll();
+            }
+            const answer = await env.CONNECT.syncBrainDelta(request);
+            await limitAll();
+            return answer;
+          },
+        })
+      );
+      const held = await Promise.all(
+        drives.map(async ({ connectionId }) => await heldOf(connectionId))
+      );
+      expect({
+        asked: asked.length,
+        held: held.map(({ length }) => length),
+      }).toStrictEqual({ asked: 1, held: [12, 12] });
+    }
+  );
+
+  it(
+    "reads no drive on in a run in which Microsoft asked to wait, for a drive's page or for its files",
+    setUpTime,
+    async () => {
+      const drive = await newDriveOf(50);
+      const limited = await limitableDriveOf(30);
+      const files = await limitableDriveOf(30);
+      await limited.limits();
+      await runOnce(drive);
+      const page = [await heldOf(drive), await heldOf(files.connectionId)];
+      // Its second page is read, then none of that page's files.
+      await dueNow();
+      await connectDb()
+        .prepare("UPDATE event_sources SET poll_at = ? WHERE connection_id = ?")
+        .bind(Date.now() + 86_400_000, limited.connectionId)
+        .run();
+      await runOnce(
+        drive,
+        connectWith({
+          takeBrainPages: async () => {
+            await files.limits();
+            return await env.CONNECT.takeBrainPages();
+          },
+        })
+      );
+      const content = [await heldOf(drive), await heldOf(files.connectionId)];
+      expect({
+        page: page.map(({ length }) => length),
+        content: content.map(({ length }) => length),
+      }).toStrictEqual({ page: [12, 12], content: [24, 12] });
     }
   );
 

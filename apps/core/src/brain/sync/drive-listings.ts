@@ -4,7 +4,7 @@ import { errorName, log } from "@grasp-os/shared/log";
 import { spend } from "./budget.ts";
 import type { Budget } from "./budget.ts";
 import type { AtConnect } from "./connections.ts";
-import type { BrainPage } from "./page.ts";
+import type { ContinuingPage } from "./page.ts";
 import { applyOutboxedBrainPages } from "./pages.ts";
 import type { Database } from "./rows.ts";
 
@@ -29,7 +29,7 @@ const pagesMax = 5;
 /** How long into a run it starts another page, so the run ends within its minute as a rule. */
 const readOnMs = 30_000;
 
-type Drive = Pick<BrainPage, "connectionId" | "type"> & { owner: string };
+type Drive = Pick<ContinuingPage, "connectionId" | "type"> & { owner: string };
 
 const googleDrive = "google-workspace/drive";
 const oneDrive = "microsoft-365/drive";
@@ -39,16 +39,13 @@ const oneDrive = "microsoft-365/drive";
  * and how many more pages it may read of them (`left`), by what connect
  * `polled`: each page of a drive's listing it asked for counts, one with
  * nothing to tell core too, as each took its units. None while a source
- * that was due still waits. Never mail, whose pages take too much of what
- * its vendor lets one person ask for; nor OneDrive beside a SharePoint
- * library's listing, whose page of a hundred files takes its share of the
- * same units.
+ * that was due still waits, a rate limited one too. Never mail, whose
+ * pages take too much of what its vendor lets one person ask for; nor
+ * OneDrive beside a SharePoint library's listing, whose page of a hundred
+ * files takes its share of the same units.
  */
 export const drivesToReadOn = (
-  applied: readonly Pick<
-    BrainPage,
-    "connectionId" | "type" | "owner" | "stream"
-  >[],
+  applied: readonly ContinuingPage[],
   polled: BrainPolled | undefined
 ): { drives: Drive[]; left: number } => {
   if (polled?.all !== true) {
@@ -73,8 +70,11 @@ export const drivesToReadOn = (
  * Reads the next pages of the drives `applied` lists (this run's pages with
  * more to come), a page of each in turn, once every source due has had its
  * own: until none has more, `pagesMax`, `budget`, or `readOnMs` from
- * `began`. One whose page fails or waits, or holds folders alone (nothing
- * to apply), goes on in a later run.
+ * `began`. One whose page connect couldn't read, or that waits or holds
+ * folders alone (nothing to apply), goes on in a later run. Once a vendor
+ * asks to be called less, or a page fails to apply, as it does when its
+ * files are rate limited, none is read on: people share their vendor's
+ * limit, and each read more could have another connection paused.
  */
 export const readOnDriveListings = async (
   env: Env,
@@ -82,7 +82,7 @@ export const readOnDriveListings = async (
   budget: Budget,
   leaseId: string,
   atConnect: AtConnect,
-  { applied, began }: { applied: readonly BrainPage[]; began: number }
+  { applied, began }: { applied: readonly ContinuingPage[]; began: number }
 ): Promise<void> => {
   const { drives, left: most } = drivesToReadOn(applied, atConnect.polled);
   let left = most;
@@ -110,8 +110,11 @@ export const readOnDriveListings = async (
       continue;
     }
     left -= 1;
+    if (next.limited === true) {
+      return;
+    }
     // oxlint-disable-next-line no-await-in-loop -- applied before the next is read
-    const { more } = await applyOutboxedBrainPages(
+    const { more, erred } = await applyOutboxedBrainPages(
       env,
       db,
       budget,
@@ -120,6 +123,9 @@ export const readOnDriveListings = async (
       next.pages,
       true
     );
+    if (erred) {
+      return;
+    }
     // Behind the others, so each has its turn.
     drives.push(...drivesToReadOn(more, atConnect.polled).drives);
   }
