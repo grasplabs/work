@@ -1030,7 +1030,8 @@ describe("the picked SharePoint libraries' content", () => {
       read,
       downloads: sent
         .filter(({ path }) => path.endsWith("/content"))
-        .map(({ path }) => path.split("/").at(-2)),
+        .map(({ path }) => path.split("/").at(-2) ?? "")
+        .toSorted((one, other) => one.localeCompare(other)),
       storage: sent
         .filter(({ host }) => host === storageHost)
         .map(({ path, headers }) => ({
@@ -1057,7 +1058,7 @@ describe("the picked SharePoint libraries' content", () => {
         ],
         notHeld: [],
       },
-      downloads: ["small", "blocked"],
+      downloads: ["blocked", "small"],
       storage: [{ path: "/download/small", authorization: undefined }],
     });
     expect(
@@ -1133,28 +1134,93 @@ describe("the picked SharePoint libraries' content", () => {
 
     const idsOf = (read: Awaited<ReturnType<typeof contentOf>>) =>
       typeof read === "string"
-        ? read
-        : read.contents.map(({ id, content }) => [id, content?.type]);
-    const manyRead = await contentOf(connectionId, salesDocs.id, many);
-    const bigRead = await contentOf(connectionId, salesDocs.id, big);
-    const understated = await contentOf(connectionId, salesDocs.id, [
-      "b0",
-      "understated",
-    ]);
-    const alone = await contentOf(connectionId, salesDocs.id, ["understated"]);
+        ? []
+        : read.contents.map(({ id, content }) => [id, content?.type] as const);
+    /** Reads `ids` as the Brain does, each read asking for what the last left: how many each read. */
+    const readWhole = async (ids: readonly string[]) => {
+      const found = new Map<string, string | undefined>();
+      const reads: number[] = [];
+      while (found.size < ids.length && reads.length < ids.length) {
+        const left = ids.filter((id) => !found.has(id));
+        // oxlint-disable-next-line no-await-in-loop -- each read asks for what the last left
+        const read = idsOf(await contentOf(connectionId, salesDocs.id, left));
+        for (const [id, type] of read) {
+          found.set(id, type);
+        }
+        reads.push(read.length);
+      }
+      return { found: Object.fromEntries(found), reads };
+    };
     expect({
-      many: idsOf(manyRead),
-      big: idsOf(bigRead),
-      understated: idsOf(understated),
-      alone: idsOf(alone),
+      many: idsOf(await contentOf(connectionId, salesDocs.id, many)),
+      big: await readWhole(big),
+      understated: await readWhole(["b0", "understated"]),
     }).toStrictEqual({
       // Two requests a file, 50 a call.
       many: many.slice(0, 25).map((id) => [id, "file"]),
-      big: [["b0", "file"]],
+      big: { found: { b0: "file", b1: "file", b2: "file" }, reads: [1, 1, 1] },
       // Found past the room only once downloaded: still left for later,
       // and read in a read with room for it.
-      understated: [["b0", "file"]],
-      alone: [["understated", "file"]],
+      understated: {
+        found: { b0: "file", understated: "file" },
+        reads: [1, 1],
+      },
+    });
+  });
+
+  // A stub: only it can hold an answer back and see what is under way.
+  it("reads two files at once, and after one fails asks for no other, failing once those under way have ended", async () => {
+    /** What was asked for, by file: how each request ends. */
+    const gates = new Map<string, PromiseWithResolvers<unknown>>();
+    const answer = async (
+      _route: string,
+      options?: { path?: { item?: string } }
+    ): Promise<unknown> => {
+      const gate = Promise.withResolvers<unknown>();
+      gates.set(options?.path?.item ?? "", gate);
+      return await gate.promise;
+    };
+    // SAFETY: the stub answers only the items' reads, as Graph does.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    /** Ends the read of `id`'s item: an empty file, never downloaded. */
+    const end = (id: string) => {
+      gates.get(id)?.resolve({
+        id,
+        size: 0,
+        file: { mimeType: "application/pdf" },
+        parentReference: { driveId: salesDocs.id },
+      });
+    };
+    let settled = false;
+    const read = libraryContent(
+      {
+        ids: ["f0", "f1", "f2", "f3", "f4"],
+        args: { place: salesDocs.id },
+        deadline: Number.POSITIVE_INFINITY,
+      },
+      api
+    ).finally(() => {
+      settled = true;
+    });
+
+    await vi.waitFor(() => {
+      expect([...gates.keys()]).toStrictEqual(["f0", "f1"]);
+    });
+    // A place that frees goes to the next file.
+    end("f0");
+    await vi.waitFor(() => {
+      expect([...gates.keys()]).toStrictEqual(["f0", "f1", "f2"]);
+    });
+    gates.get("f1")?.reject(new Error("SharePoint is down"));
+    await scheduler.wait(0);
+    const whileOneIsLeft = settled;
+    end("f2");
+    await expect(read).rejects.toThrow("SharePoint is down");
+    expect({ whileOneIsLeft, asked: [...gates.keys()] }).toStrictEqual({
+      whileOneIsLeft: false,
+      asked: ["f0", "f1", "f2"],
     });
   });
 
@@ -1316,7 +1382,8 @@ describe("the picked SharePoint libraries' content", () => {
       downloads: internet.sent
         .slice(before)
         .filter(({ path }) => path.endsWith("/content"))
-        .map(({ path }) => path.split("/").at(-2)),
+        .map(({ path }) => path.split("/").at(-2) ?? "")
+        .toSorted((one, other) => one.localeCompare(other)),
     }).toStrictEqual({
       read: {
         mine: {

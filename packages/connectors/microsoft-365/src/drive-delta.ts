@@ -794,6 +794,26 @@ const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
   }
 };
 
+/** Why the file `id`, read at `version`, can't give its bytes any more, or null while it still can. */
+const lostSince = async (
+  api: Api,
+  drive: DriveFiles,
+  id: string,
+  version: string
+): Promise<Pick<BrainContent, "version" | "moved" | "unavailable"> | null> => {
+  const current = await fileMetadata(api, drive, id);
+  if (current === "unavailable") {
+    return { unavailable: true };
+  }
+  if (current?.version === undefined) {
+    return {};
+  }
+  if (current.version !== version) {
+    return { moved: true, version: current.version };
+  }
+  return current.readable ? null : {};
+};
+
 /**
  * The content of the file `id` of `drive`, or null where none is
  * readable (an ID no path can carry, not a file, a shortcut, deleted, in
@@ -802,13 +822,15 @@ const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
  * download it refuses); "later" where it would take the read past `room`
  * bytes or past `deadline`; and the requests it took. A 403 or 404 during
  * a OneDrive read marks this file alone unavailable. SharePoint still
- * fails the read on a refusal of the item itself.
+ * fails the read on a refusal of the item itself. What it reads is taken
+ * off `room` from before its download, by the size Graph says, so files
+ * read at once never pass it together.
  */
 const contentOf = async (
   api: Api,
   drive: DriveFiles,
   id: string,
-  { room, deadline }: { room: number; deadline: number }
+  { room, deadline }: { room: { left: number }; deadline: number }
 ): Promise<{
   content: BrainContent["content"] | "later";
   version?: string;
@@ -827,10 +849,13 @@ const contentOf = async (
     return { content: null, requests: 1 };
   }
   const { version } = item;
-  if (fileContentBytes(item.size) > room || Date.now() >= deadline) {
+  const held = fileContentBytes(item.size);
+  if (held > room.left || Date.now() >= deadline) {
     return { content: "later", requests: 1 };
   }
+  room.left -= held;
   const bytes = await downloadOf(api, drive, id);
+  room.left += held;
   if (bytes === "unavailable") {
     return { content: null, unavailable: true, requests: 2 };
   }
@@ -838,32 +863,21 @@ const contentOf = async (
     return { content: null, requests: 2 };
   }
   // Larger than Graph said: left for a read with room for it.
-  if (fileContentBytes(bytes.byteLength) > room) {
+  const taken = fileContentBytes(bytes.byteLength);
+  if (taken > room.left) {
     return { content: "later", requests: 2 };
   }
+  room.left -= taken;
   // OneDrive routes each version to its own readers. Confirm the file is
   // still in this drive and at the same eTag before releasing any bytes.
   if (version !== undefined) {
     if (Date.now() >= deadline) {
       return { content: "later", requests: 2 };
     }
-    const current = await fileMetadata(api, drive, id);
-    if (current === "unavailable") {
-      return { content: null, unavailable: true, requests: 3 };
-    }
-    if (current?.version === undefined) {
-      return { content: null, requests: 3 };
-    }
-    if (current.version !== version) {
-      return {
-        content: null,
-        moved: true,
-        version: current.version,
-        requests: 3,
-      };
-    }
-    if (!current.readable) {
-      return { content: null, requests: 3 };
+    const lost = await lostSince(api, drive, id, version);
+    if (lost !== null) {
+      room.left += taken;
+      return { content: null, ...lost, requests: 3 };
     }
   }
   return {
@@ -878,11 +892,22 @@ const contentOf = async (
 };
 
 /**
- * The content of `ids` in `drive`, one file at a time, in order, while
- * time, the `requests` the call has left and room last: a file takes up
- * to three requests on OneDrive and two on SharePoint. The Brain asks
- * for any IDs left out again. Asking for a drive without an ID is a
- * mistake of the caller.
+ * Files read at once: what makes a page of a library's hundred files slow is
+ * waiting for SharePoint, a look and a download each. Two and no more, as
+ * it gives an app 1,250 units a minute in an organization of up to 1,000
+ * people, a request here taking one: answered in a tenth of a second, two at
+ * a time ask for 1,200
+ * (https://learn.microsoft.com/en-us/sharepoint/dev/general-development/how-to-avoid-getting-throttled-or-blocked-in-sharepoint-online).
+ */
+const filesAtOnce = 2;
+
+/**
+ * The content of `ids` in `drive`, two files at a time (`filesAtOnce`),
+ * taken and answered in order, while time, the `requests` the call has
+ * left and room last: a file takes up to three requests on OneDrive and
+ * two on SharePoint. The Brain asks for any IDs left out again. A file
+ * that fails fails the read, once those under way have ended. Asking for
+ * a drive without an ID is a mistake of the caller.
  */
 export const driveContent = async (
   api: Api,
@@ -896,32 +921,60 @@ export const driveContent = async (
   if (drive.driveId === "") {
     throw new Error("A drive's content is read by the drive's ID");
   }
-  const read: BrainContent[] = [];
+  const read = new Map<string, BrainContent>();
   const requestsPerFile = drive.perFileSharing ? 3 : 2;
   let left = requests;
-  let room = syncPageLimits.contentBytes;
-  for (const id of ids) {
-    if (
-      Date.now() >= deadline ||
-      left < requestsPerFile ||
-      room < contentBytes(null)
+  const room = { left: syncPageLimits.contentBytes };
+  let ended = false;
+  // One iterator shared by every reader: each takes the next file.
+  const files = ids.values();
+  const readFiles = async (): Promise<void> => {
+    // Out of time, of requests for a whole file, or of room for even a
+    // file without content: nothing more is asked.
+    while (
+      !ended &&
+      Date.now() < deadline &&
+      left >= requestsPerFile &&
+      room.left >= contentBytes(null)
     ) {
-      break;
+      const next = files.next();
+      if (next.done === true) {
+        return;
+      }
+      const id = next.value;
+      left -= requestsPerFile;
+      // oxlint-disable-next-line no-await-in-loop -- each reader reads one file at a time
+      const each = await contentOf(api, drive, id, { room, deadline });
+      left += requestsPerFile - each.requests;
+      const none = each.content === null ? contentBytes(null) : 0;
+      if (each.content === "later" || room.left < none) {
+        ended = true;
+        return;
+      }
+      room.left -= none;
+      read.set(id, {
+        id,
+        content: each.content,
+        ...(each.version === undefined ? {} : { version: each.version }),
+        ...(each.moved === true ? { moved: true } : {}),
+        ...(each.unavailable === true ? { unavailable: true } : {}),
+      });
     }
-    // oxlint-disable-next-line no-await-in-loop -- one file after another, within the read's room
-    const each = await contentOf(api, drive, id, { room, deadline });
-    if (each.content === "later") {
-      break;
+  };
+  const readers = await Promise.allSettled(
+    Array.from({ length: filesAtOnce }, async () => {
+      try {
+        await readFiles();
+      } catch (error) {
+        ended = true;
+        throw error;
+      }
+    })
+  );
+  for (const reader of readers) {
+    if (reader.status === "rejected") {
+      throw reader.reason;
     }
-    read.push({
-      id,
-      content: each.content,
-      ...(each.version === undefined ? {} : { version: each.version }),
-      ...(each.moved === true ? { moved: true } : {}),
-      ...(each.unavailable === true ? { unavailable: true } : {}),
-    });
-    left -= each.requests;
-    room -= contentBytes(each.content);
   }
-  return read;
+  return ids.flatMap((id) => read.get(id) ?? []);
 };

@@ -1584,10 +1584,11 @@ describe("a person's own OneDrive's content", () => {
       internet.sent
         .filter(({ host }) => host === storageHost)
         .map(({ path }) => path)
+        .toSorted((one, other) => one.localeCompare(other))
     ).toStrictEqual([
-      "/download/stable",
       "/download/edited",
       "/download/moved",
+      "/download/stable",
     ]);
   });
 
@@ -1614,11 +1615,25 @@ describe("a person's own OneDrive's content", () => {
     };
     drive.contents = { a: large, b: large };
     const both = await contentOf(connectionId, ["a", "b"]);
-    const alone = await contentOf(connectionId, ["b"]);
+    // Either is read first: the read after asks for the other.
+    const left = ["a", "b"].filter((id) =>
+      both.every((read) => read.id !== id)
+    );
+    const alone = await contentOf(connectionId, left);
     expect({
-      both: both.map(({ id }) => id),
-      alone: alone.map(({ id, content }) => [id, content?.type]),
-    }).toStrictEqual({ both: ["a"], alone: [["b", "file"]] });
+      both: both.length,
+      left: left.length,
+      found: [...both, ...alone]
+        .map(({ id, content }) => [id, content?.type])
+        .toSorted(([one = ""], [other = ""]) => one.localeCompare(other)),
+    }).toStrictEqual({
+      both: 1,
+      left: 1,
+      found: [
+        ["a", "file"],
+        ["b", "file"],
+      ],
+    });
   });
 
   it("reads no content of a drive whose owner isn't the signed-in person, downloading nothing", async () => {
