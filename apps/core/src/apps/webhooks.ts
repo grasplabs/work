@@ -27,11 +27,14 @@ import {
   and,
   asc,
   eq,
+  gte,
   isNotNull,
   isNull,
   lt,
   lte,
   max,
+  ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -413,6 +416,15 @@ const payloadOf = (
  */
 const deliveriesPerDrain = queriesPerInvocationMax / 10;
 
+/**
+ * How long each delivery a drain took keeps the next drain of its minute
+ * away, counted from the drain's start: a hundred, twenty seconds. So a
+ * backlog goes out at about 300 a minute over all webhooks, however fast
+ * they answer and however often a drain is asked for, and a drain of up to
+ * 25 costs no more than the clock's own gap (`clockSoonGapMs`).
+ */
+const deliveryPaceMs = 200;
+
 /** How many webhooks a drain sends to at once, one delivery each. */
 const webhooksAtOnce = 5;
 
@@ -641,20 +653,36 @@ const failedAt = sql`CASE WHEN ${appWebhookDeliveries.attempts} > 0
 /**
  * The webhooks with a delivery due, those with a failed attempt waiting
  * apart, each at random, so none is always the last. One that failed in
- * this minute is left out until the next: its receiver is tried once a
- * minute, however many drains others' events start in it.
+ * this minute, or had a delivery given up in it, is left out until the
+ * next: its receiver is tried once a minute, however many drains others'
+ * events start in it.
  */
 const webhooksDue = async (
   env: Env
 ): Promise<{ healthy: string[]; failing: string[] }> => {
   const minute = nextSlotAfter("minute", Date.now()) - clockPeriods.minute;
-  const rows = await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  const givenUp = db
+    .select({ webhook: appWebhookDeliveries.webhookId })
+    .from(appWebhookDeliveries)
+    .where(
+      and(
+        gte(appWebhookDeliveries.deliveredAt, new Date(minute)),
+        ne(appWebhookDeliveries.outcome, "delivered")
+      )
+    );
+  const rows = await db
     .select({
       webhook: appWebhookDeliveries.webhookId,
       attempts: max(appWebhookDeliveries.attempts),
     })
     .from(appWebhookDeliveries)
-    .where(isNull(appWebhookDeliveries.deliveredAt))
+    .where(
+      and(
+        isNull(appWebhookDeliveries.deliveredAt),
+        notInArray(appWebhookDeliveries.webhookId, givenUp)
+      )
+    )
     .groupBy(appWebhookDeliveries.webhookId)
     .having(sql`max(${isDue()}) AND coalesce(max(${failedAt}), 0) < ${minute}`)
     .orderBy(sql`random()`);
@@ -667,8 +695,8 @@ const webhooksDue = async (
 
 /**
  * Sends the webhook deliveries that are due (`claimedNext`) until none
- * are, the budget is spent or `deliveriesPerDrain` were taken: how many
- * were delivered. Webhooks take turns in `webhooksAtOnce` places: one has
+ * are, the budget is spent or `deliveriesPerDrain` were taken: how many it
+ * took. Webhooks take turns in `webhooksAtOnce` places: one has
  * a delivery sent, then waits for its next turn behind the others, or, if
  * it failed, for the next drain. One place serves those that failed
  * before first, the others only when nothing else waits: so receivers
@@ -686,7 +714,6 @@ export const drainWebhookDeliveries = async (
   await forgetSettled(env);
   const { healthy, failing } = await webhooksDue(env);
   let taken = 0;
-  let delivered = 0;
   const takeTurns = async (first: string[], then: string[]): Promise<void> => {
     while (Date.now() < ends && taken < deliveriesPerDrain) {
       const webhook = first.shift() ?? then.shift();
@@ -702,9 +729,6 @@ export const drainWebhookDeliveries = async (
       }
       // oxlint-disable-next-line no-await-in-loop -- as above
       const outcome = await deliver(env, delivery, lease, maxAttempts);
-      if (outcome?.outcome === "delivered") {
-        delivered += 1;
-      }
       if (outcome === undefined || outcome.outcome === "delivered") {
         healthy.push(webhook);
       }
@@ -717,18 +741,25 @@ export const drainWebhookDeliveries = async (
         : takeTurns(healthy, failing));
     })
   );
-  return delivered;
+  return taken;
 };
 
 /**
- * The clock's task: a drain, then another in a few seconds while a webhook
- * whose receiver answers has more waiting, past what one drain sends. What
+ * The clock's task: a drain, and when the next one may come, where it may
+ * be before the next minute but not as soon as it is asked for. That is
+ * while a webhook whose receiver answers has more waiting, or after a drain
+ * that took so many that the next waits longer (`deliveryPaceMs`). What
  * failed waits for its minute.
  */
 export const sendDueWebhooks = async (env: Env): Promise<Date | undefined> => {
-  await drainWebhookDeliveries(env);
+  const started = Date.now();
+  const taken = await drainWebhookDeliveries(env);
   const { healthy } = await webhooksDue(env);
-  return healthy.length > 0 ? new Date(Date.now() + clockSoonGapMs) : undefined;
+  const soonest = Date.now() + clockSoonGapMs;
+  const paced = started + taken * deliveryPaceMs;
+  return healthy.length > 0 || paced > soonest
+    ? new Date(Math.max(soonest, paced))
+    : undefined;
 };
 
 /** A signed-in person's `apps.webhooks`. */

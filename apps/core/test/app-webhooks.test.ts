@@ -8,6 +8,7 @@ import { streamRetentionMs } from "@grasp-os/shared/function-limits";
 import type { Json } from "@grasp-os/shared/json";
 import { appFunctionPath } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
+import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
@@ -374,17 +375,6 @@ const countAt = async (url: string): Promise<number> => {
   return calls.length;
 };
 
-/** When `url` was first reached, no drain of the test's own run. */
-const reachedAt = async (url: string): Promise<number> => {
-  await vi.waitFor(
-    async () => {
-      await expect(countAt(url)).resolves.toBe(1);
-    },
-    { timeout: 70_000, interval: 50 }
-  );
-  return Date.now();
-};
-
 /** Drains the deliveries until `url` has had `count`, or the wait ends. */
 const reachedEventually = async (url: string, count: number) => {
   await vi.waitFor(
@@ -434,27 +424,39 @@ const signedWith = async (call: Received, secret: string): Promise<boolean> => {
 };
 
 /**
- * The clock's task that sends deliveries, as `clock_schedule` records it:
- * `held`, as one running, so only the test's own drains send; or else due
- * in its next minute, at least a few seconds off, which it returns.
+ * Records the clock's task that sends deliveries as running since `running`,
+ * so only the test's own drains send; or, null, as waiting for `due`.
  */
-const webhooksClock = async (held: boolean): Promise<number> => {
-  const minuteMs = 60_000;
-  const left = minuteMs - (Date.now() % minuteMs);
-  if (!held && left < 15_000) {
-    await scheduler.wait(left);
-  }
-  const due = (Math.floor(Date.now() / minuteMs) + 1) * minuteMs;
+const recordWebhooksTask = async (
+  due: number,
+  running: number | null
+): Promise<void> => {
   await runInDurableObject(clock(env), (_instance, state) => {
     state.storage.sql.exec(
       `INSERT INTO clock_schedule (name, due_at, running_since) VALUES (?1, ?2, ?3)
        ON CONFLICT (name) DO UPDATE SET due_at = ?2, running_since = ?3, failures = 0`,
       webhooksTask,
       due,
-      held ? Date.now() : null
+      running
     );
   });
-  return due;
+};
+
+/** When the clock's task that sends deliveries is due; undefined while it runs. */
+const webhooksDueAt = async (): Promise<number | undefined> => {
+  const tasks: ClockTaskState[] = await clock(env).tasks();
+  const task = tasks.find(({ name }) => name === webhooksTask);
+  return task?.runningSince === null ? task.dueAt : undefined;
+};
+
+/** The start of a minute to come, which the test sets the time in itself. */
+const minuteAhead = (): number =>
+  (Math.floor(Date.now() / 60_000) + 2) * 60_000;
+
+/** Sets the time to `ms`, where it stays. */
+const at = (ms: number): void => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(ms);
 };
 
 /** A form of App `app` by `userId`, as its action's receipt tells it, under `key`. */
@@ -541,7 +543,7 @@ const fiveWebhooks = async (
 describe("an App's webhooks", { timeout: 120_000 }, () => {
   // Each test drains for itself, but those of the clock's own drains.
   beforeEach(async () => {
-    await webhooksClock(true);
+    await recordWebhooksTask(Date.now(), Date.now());
   });
   // Drains send whatever is due, whichever test queued it.
   afterEach(async () => {
@@ -800,7 +802,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     });
   });
 
-  it("has the clock send a form, and a version made live, seconds after, not in its next minute", async () => {
+  it("has the clock send a form, and a version made live, as they are queued, not in its next minute", async () => {
     const open = await openNotes();
     const [forms, versions] = [receiver(), receiver()];
     await open.builder.api.apps.webhooks.add(open.app, {
@@ -813,19 +815,46 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       events: ["published"],
     });
     const by = await open.builder.api.whoami();
+    const minute = minuteAhead();
+    /** Has the task asked for by `event` at `ms`, and its alarm run then. */
+    const sentBy = async (
+      ms: number,
+      event: () => Promise<unknown>,
+      url: string
+    ): Promise<void> => {
+      at(ms);
+      await recordWebhooksTask(minute + 60_000, null);
+      await event();
+      await vi.waitFor(async () => {
+        await expect(webhooksDueAt()).resolves.toBeLessThan(minute + 60_000);
+      });
+      // The alarm comes a second after.
+      at(ms + 2000);
+      await runDurableObjectAlarm(clock(env));
+      await vi.waitFor(
+        async () => {
+          await expect(countAt(url)).resolves.toBe(1);
+        },
+        { timeout: 20_000 }
+      );
+      await vi.waitFor(async () => {
+        await expect(webhooksDueAt()).resolves.toBeDefined();
+      });
+    };
 
-    const formMinute = await webhooksClock(false);
-    await sentOnly(open, "notes.add", { title: "Soon" }, "soon");
-    const formAt = await reachedAt(forms);
-    const versionMinute = await webhooksClock(false);
-    await makeLive(env, by, app, version);
-    const versionAt = await reachedAt(versions);
-
-    expect(formAt).toBeLessThan(formMinute);
-    expect(versionAt).toBeLessThan(versionMinute);
+    await sentBy(
+      minute + 5000,
+      async () => await sentOnly(open, "notes.add", { title: "Soon" }, "soon"),
+      forms
+    );
+    await sentBy(
+      minute + 30_000,
+      async () => await makeLive(env, by, app, version),
+      versions
+    );
   });
 
-  it("queues a form all the same while the clock fails or never answers, and asks it nothing for a form told before", async () => {
+  it("queues a form all the same while the clock fails or doesn't answer, and asks it nothing for a form told before", async () => {
     const builder = await personApi("builder");
     const { app } = await notesApp(builder);
     const { webhook } = await builder.api.apps.webhooks.add(app, {
@@ -833,7 +862,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       events: ["form_sent"],
     });
     const asked: string[] = [];
-    const withClock = (answer: () => Promise<void>): Env => ({
+    const withClock = (answer: () => Promise<unknown>): Env => ({
       ...env,
       DURABLE_OBJECT_JURISDICTION: "none",
       CLOCK: new Proxy(env.CLOCK, {
@@ -851,79 +880,103 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     const failing = withClock(async () => {
       await Promise.reject(new Error("The clock is out of reach"));
     });
-    const hanging = withClock(async () => {
-      await scheduler.wait(60_000);
-    });
+    // It answers only once the test lets it, after every form was queued.
+    const answer = Promise.withResolvers<boolean>();
+    const hanging = withClock(async () => await answer.promise);
     const form = formOf(app, builder.userId);
-    const from = Date.now();
-    await queueFormSent(failing, form);
-    await queueFormSent(hanging, formOf(app, builder.userId));
-    const took = Date.now() - from;
-    await queueFormSent(failing, form);
+    try {
+      await queueFormSent(failing, form);
+      await queueFormSent(hanging, formOf(app, builder.userId));
+      await queueFormSent(failing, form);
 
-    expect(asked).toStrictEqual([webhooksTask, webhooksTask]);
-    expect(took).toBeLessThan(30_000);
-    await expect(deliveriesOf(webhook.id)).resolves.toHaveLength(2);
-  });
-
-  it("tries a receiver that fails once a minute, however many drains others' events start", async () => {
-    const builder = await personApi("builder");
-    const { app } = await notesApp(builder);
-    const [down, up] = [receiver("/status/503"), receiver()];
-    const add = async (url: string) => {
-      const { webhook } = await builder.api.apps.webhooks.add(app, {
-        url,
-        events: ["published"],
-      });
-      return webhook.id;
-    };
-    const [failing, working] = [await add(down), await add(up)];
-    const minute = (Math.floor(Date.now() / 60_000) + 2) * 60_000;
-    vi.useFakeTimers({ toFake: ["Date"], now: minute + 1000 });
-    await queueFor(app, failing, { count: 5 });
-    const calls: [number, number][] = [];
-    for (const seconds of [1, 10, 40, 59, 61, 70]) {
-      vi.setSystemTime(minute + seconds * 1000);
-      // oxlint-disable-next-line no-await-in-loop -- one drain after another
-      await queueFor(app, working, { count: 1 });
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await sendDueWebhooks(env);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      calls.push([await countAt(down), await countAt(up)]);
+      expect(asked).toStrictEqual([webhooksTask, webhooksTask]);
+      await expect(deliveriesOf(webhook.id)).resolves.toHaveLength(2);
+    } finally {
+      answer.resolve(true);
     }
-
-    expect(calls).toStrictEqual([
-      [1, 1],
-      [1, 2],
-      [1, 3],
-      [1, 4],
-      [2, 5],
-      [2, 6],
-    ]);
   });
 
-  it("comes back in seconds only while a receiver that answers has more waiting than one drain sends", async () => {
-    const builder = await personApi("builder");
-    const { app } = await notesApp(builder);
-    const add = async (path: string, count: number) => {
-      const { webhook } = await builder.api.apps.webhooks.add(app, {
-        url: receiver(path),
+  it.each([
+    { what: "fails", path: "/status/503", attempts: 0 },
+    // Its deliveries each at their last try, so each failure settles one.
+    { what: "fails for good", path: "/status/503", attempts: 31 },
+    { what: "connect refuses to call", path: null, attempts: 0 },
+  ])(
+    "tries a receiver that $what once a minute, however many drains others' events start",
+    async ({ path, attempts }) => {
+      const builder = await personApi("builder");
+      const { app } = await notesApp(builder);
+      const down = crypto.randomUUID();
+      // A URL core would never take, for connect to refuse, as if kept anyway.
+      await env.DB.prepare(
+        "INSERT INTO app_webhooks (id, app_id, url, events, created_by, created_at) VALUES (?, ?, ?, '[\"published\"]', ?, ?)"
+      )
+        .bind(
+          down,
+          app,
+          path === null ? "https://10.0.0.8/hook" : receiver(path),
+          builder.userId,
+          Date.now()
+        )
+        .run();
+      const up = receiver();
+      const { webhook: working } = await builder.api.apps.webhooks.add(app, {
+        url: up,
         events: ["published"],
       });
-      await queueFor(app, webhook.id, { count });
-    };
-    await add("", 110);
-    const from = Date.now();
-    const more = await sendDueWebhooks(env);
-    const rest = await sendDueWebhooks(env);
-    await add("/status/503", 5);
-    const failed = await sendDueWebhooks(env);
+      const minute = minuteAhead();
+      at(minute + 1000);
+      await queueFor(app, down, { count: 5, attempts });
+      const tried: { down: number; up: number; again: unknown }[] = [];
+      for (const seconds of [1, 10, 20, 30, 61, 70]) {
+        at(minute + seconds * 1000);
+        // oxlint-disable-next-line no-await-in-loop -- one drain after another
+        await queueFor(app, working.id, { count: 1 });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const again = await sendDueWebhooks(env);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const deliveries = await deliveriesOf(down);
+        tried.push({
+          down: deliveries.filter((one) => one.attempts > attempts).length,
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          up: await countAt(up),
+          again,
+        });
+      }
 
-    expect(more?.getTime()).toBeGreaterThanOrEqual(from + 5000);
-    expect({ rest, failed }).toStrictEqual({
-      rest: undefined,
-      failed: undefined,
+      // Nor does it bring the clock back for what it has waiting.
+      expect(tried).toStrictEqual(
+        [1, 1, 1, 1, 2, 2].map((calls, index) => ({
+          down: calls,
+          up: index + 1,
+          again: undefined,
+        }))
+      );
+    }
+  );
+
+  it("keeps the next drain away as long as what the last one took is worth, a hundred for twenty seconds, and comes back for no more than waits", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const { webhook } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
     });
+    const now = minuteAhead() + 1000;
+    at(now);
+    const after = async (count: number): Promise<number | undefined> => {
+      if (count > 0) {
+        await queueFor(app, webhook.id, { count });
+      }
+      const next = await sendDueWebhooks(env);
+      return next === undefined ? undefined : next.getTime() - now;
+    };
+
+    await expect(after(120)).resolves.toBe(20_000);
+    // The twenty left; a drain that finds nothing is one taken too.
+    await expect(after(0)).resolves.toBeUndefined();
+    await expect(after(49)).resolves.toBe(10_000);
+    await expect(after(5)).resolves.toBeUndefined();
   });
 
   it("tries a failing receiver again under the same ID, and gives a delivery up after its last try, audited", async () => {
@@ -1145,6 +1198,8 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       expect(plan).toContain("app_webhook_deliveries_waiting");
       expect(plan).not.toContain("app_webhook_deliveries_dedupe");
     }
+    // And what was given up this minute, by when it settled.
+    expect(plans[0]).toContain("app_webhook_deliveries_settled");
   });
 
   it("follows no redirect, and sends nothing to a URL connect refuses, whatever core kept", async () => {

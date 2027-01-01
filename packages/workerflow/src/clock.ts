@@ -77,8 +77,8 @@ export const clockLeaseMs = 10 * minuteMs;
 
 /**
  * How long after a run of a task ended it may run again in the same slot:
- * what a run asked for with `runSoon` waits at least, and what a run that
- * left work for another should say. So a burst is a run every few seconds,
+ * what a run asked for with `runSoon` waits at least, and the least a run
+ * that left work for another should say. So a burst is a run every few seconds,
  * not one after the other.
  */
 export const clockSoonGapMs = 5000;
@@ -257,28 +257,38 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * just noted. However often it is asked, it is one run: the first call
    * moves the due time, and the rest write nothing. It never runs beside
    * itself, nor within `clockSoonGapMs` of its last run's end: asked while
-   * it runs, it runs again that long after. A task that failed keeps its
-   * wait, and one never run is `ensure`'s to start.
+   * it runs, it runs again that long after. Only a task that waits for its
+   * slot is moved: one that failed keeps its wait, one whose run said when
+   * it next needs to run keeps that, so a task can set a longer gap, and one
+   * never run is `ensure`'s to start.
    */
   async runSoon(name: string): Promise<void> {
+    const task = this.clockTasks.find((each) => each.name === name);
     const [known] = this.ctx.storage.sql
       .exec<Pick<Row, "due_at" | "failures" | "running_since">>(
         "SELECT due_at, failures, running_since FROM clock_schedule WHERE name = ?",
         name
       )
       .toArray();
-    if (known === undefined) {
+    if (task === undefined || known === undefined) {
       return;
     }
     if (known.running_since !== null) {
       this.#askedMeanwhile.add(name);
       return;
     }
+    const now = Date.now();
+    const slot = nextSlotAfter(task.period, now);
+    if (known.due_at > slot) {
+      // Due now already (`dueBy`), though its alarm may be set for later.
+      await this.ensure();
+      return;
+    }
     const dueAt = Math.max(
-      Date.now(),
+      now,
       (this.#endedAt.get(name) ?? 0) + clockSoonGapMs
     );
-    if (known.failures > 0 || known.due_at <= dueAt) {
+    if (known.failures > 0 || known.due_at < slot || dueAt >= slot) {
       return;
     }
     this.ctx.storage.sql.exec(
@@ -427,8 +437,8 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   /**
    * Records how a run of `task` claimed at `started` ended, and when it is
    * due next, unless a later claim took it over: the next slot of its
-   * period after `started`; sooner when the run said so, or `runSoon` was
-   * asked while it ran, or when it failed
+   * period after `started`; when the run said, if that is sooner; if it said
+   * nothing and `runSoon` was asked meanwhile, soon; or when it failed
    * (after 1 minute, then 2, 4, … as failures follow in a row, never later
    * than its period's next slot after the run ended: a failed run that went
    * on past its slot waits as one that didn't, never just a second).
@@ -440,11 +450,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     this.#endedAt.set(task.name, now);
     const asked = this.#askedMeanwhile.delete(task.name);
     const said = ending.failed ? undefined : ending.said;
-    const dueAt = Math.min(
-      slot,
-      said ?? slot,
-      asked ? now + clockSoonGapMs : slot
-    );
+    const dueAt = Math.min(slot, said ?? (asked ? now + clockSoonGapMs : slot));
     this.ctx.storage.sql.exec(
       `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1, outcome = ?,
          due_at = CASE WHEN ? THEN min(?, ? + ? * (1 << min(failures, 20))) ELSE ? END,
