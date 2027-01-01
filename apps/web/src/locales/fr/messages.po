@@ -9881,10 +9881,6 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Agir"
 
-#: src/chat/chat-body.tsx
-msgid "Do something for me every day"
-msgstr "Fais quelque chose pour moi chaque jour"
-
 #: src/chat/approvals/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Faire quelque chose en dehors de Grasp"
@@ -13649,10 +13645,6 @@ msgstr "Aidez Grasp à améliorer Stephen"
 msgid "Help me adjust my reply."
 msgstr "Aidez-moi à ajuster ma réponse."
 
-#: src/chat/chat-body.tsx
-msgid "Help me answer a customer"
-msgstr "Aide-moi à répondre à un client"
-
 #: src/home/mail/mail-body.tsx
 msgid "Help me answer this mail."
 msgstr "Aidez-moi à répondre à ce mail."
@@ -13664,14 +13656,6 @@ msgstr "Aidez-moi à rédiger un e-mail. Demandez-moi à qui il s’adresse et c
 #: src/brain/opportunity-drafts.ts
 msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
 msgstr "Aide-moi à explorer « {title} ». Demande-moi si ces actions sont liées avant de proposer des améliorations. Ne crée et ne modifie rien."
-
-#: src/chat/chat-body.tsx
-msgid "Help me plan a demo"
-msgstr "Aide-moi à planifier une démo"
-
-#: src/chat/chat-body.tsx
-msgid "Help me write a quote"
-msgstr "Aide-moi à rédiger un devis"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -25192,10 +25176,6 @@ msgstr "Afficher moins"
 msgid "Show me"
 msgstr "Me montrer"
 
-#: src/chat/chat-body.tsx
-msgid "Show me what you’d write to my last three mails that are for you"
-msgstr "Montrez-moi ce que vous écririez à mes trois derniers e-mails qui sont pour vous"
-
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
 #: src/brain/shared-uploads.tsx
@@ -26161,10 +26141,6 @@ msgstr "Recommencer"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Démarrer l’exécution"
-
-#: src/chat/chat-body.tsx
-msgid "Start with"
-msgstr "Commencer par"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat, named for it"
@@ -32677,10 +32653,6 @@ msgstr "Que puis-je faire pour vous ?"
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "Comment puis-je vous aider ?"
-
-#: src/chat/chat-body.tsx
-msgid "What can you do for me?"
-msgstr "Que peux-tu faire pour moi ?"
 
 #: src/connections/connector-prompts.ts
 msgid "What changed most in our numbers this week, and why might that be?"

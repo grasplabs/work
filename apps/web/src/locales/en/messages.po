@@ -9881,10 +9881,6 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Do"
 
-#: src/chat/chat-body.tsx
-msgid "Do something for me every day"
-msgstr "Do something for me every day"
-
 #: src/chat/approvals/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Do something outside Grasp"
@@ -13649,10 +13645,6 @@ msgstr "Help Grasp improve Stephen"
 msgid "Help me adjust my reply."
 msgstr "Help me adjust my reply."
 
-#: src/chat/chat-body.tsx
-msgid "Help me answer a customer"
-msgstr "Help me answer a customer"
-
 #: src/home/mail/mail-body.tsx
 msgid "Help me answer this mail."
 msgstr "Help me answer this mail."
@@ -13664,14 +13656,6 @@ msgstr "Help me draft an email. Ask me who it is for and what it should say."
 #: src/brain/opportunity-drafts.ts
 msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
 msgstr "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
-
-#: src/chat/chat-body.tsx
-msgid "Help me plan a demo"
-msgstr "Help me plan a demo"
-
-#: src/chat/chat-body.tsx
-msgid "Help me write a quote"
-msgstr "Help me write a quote"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -25192,10 +25176,6 @@ msgstr "Show less"
 msgid "Show me"
 msgstr "Show me"
 
-#: src/chat/chat-body.tsx
-msgid "Show me what you’d write to my last three mails that are for you"
-msgstr "Show me what you’d write to my last three mails that are for you"
-
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
 #: src/brain/shared-uploads.tsx
@@ -26161,10 +26141,6 @@ msgstr "Start over"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Start the run"
-
-#: src/chat/chat-body.tsx
-msgid "Start with"
-msgstr "Start with"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat, named for it"
@@ -32677,10 +32653,6 @@ msgstr "What can I do for you?"
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "What can I help you with?"
-
-#: src/chat/chat-body.tsx
-msgid "What can you do for me?"
-msgstr "What can you do for me?"
 
 #: src/connections/connector-prompts.ts
 msgid "What changed most in our numbers this week, and why might that be?"
