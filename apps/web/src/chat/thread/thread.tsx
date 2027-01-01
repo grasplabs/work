@@ -32,6 +32,7 @@ import { pendingSoul } from "../cards/soul-card.tsx";
 import type { HeldStatus } from "../chat-states.ts";
 import { modelName } from "../composer/model-names.ts";
 import type { PendingQuestion } from "../composer/pending-question.ts";
+import { ChatDocuments } from "../documents/reader.tsx";
 import { readingStyles } from "../reading.stylex.ts";
 import { useAnswerThinking, useThinkingStep } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
@@ -662,94 +663,101 @@ export const ChatThread = ({
     <div {...stylex.props(styles.room)}>
       <AnswerLinks>
         <TalkContext value={talk}>
-          <MessageScrollerProvider
-            autoScroll
-            defaultScrollPosition={position}
-            key={scrollerKey}
-            loading={!loaded}
-          >
-            {loaded && (
-              <KeepReadingPlace
-                chatId={chatId}
-                logId={logId}
-                openedUnread={openedUnread}
-              />
-            )}
-            <MessageScroller>
-              <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
-                <MessageScrollerContent
-                  aria-busy={running}
-                  foot={footOf(
-                    items.slice(last),
-                    loaded,
-                    <SoulFoot
-                      pending={pending}
-                      row={answering}
-                      running={running}
-                      soul={soul}
-                      told={told}
-                      withSoul={withSoul}
-                      drafts={drafts}
+          <ChatDocuments messages={messages}>
+            <MessageScrollerProvider
+              autoScroll
+              defaultScrollPosition={position}
+              key={scrollerKey}
+              loading={!loaded}
+            >
+              {loaded && (
+                <KeepReadingPlace
+                  chatId={chatId}
+                  logId={logId}
+                  openedUnread={openedUnread}
+                />
+              )}
+              <MessageScroller>
+                <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
+                  <MessageScrollerContent
+                    aria-busy={running}
+                    foot={footOf(
+                      items.slice(last),
+                      loaded,
+                      <SoulFoot
+                        pending={pending}
+                        row={answering}
+                        running={running}
+                        soul={soul}
+                        told={told}
+                        withSoul={withSoul}
+                        drafts={drafts}
+                      />
+                    )}
+                    flows={talk !== undefined}
+                    style={
+                      (!compact && readingStyles.column) satisfies LayoutStyle
+                    }
+                  >
+                    <div
+                      data-aside=""
+                      key="top"
+                      {...stylex.props(readingStyles.topRoom)}
                     />
-                  )}
-                  flows={talk !== undefined}
-                  style={
-                    (!compact && readingStyles.column) satisfies LayoutStyle
-                  }
-                >
-                  <div
-                    data-aside=""
-                    key="top"
-                    {...stylex.props(readingStyles.topRoom)}
-                  />
-                  <QuestionRail key="questions" questions={questionsOf(rows)} />
-                  <OlderRow
-                    key="older"
-                    older={loaded ? older : undefined}
-                    rows={items}
-                  />
-                  <GreetingRow
-                    at={times.first}
-                    greeting={greeting}
-                    key="greeting"
-                    older={older}
-                  />
-                  {loaded
-                    ? items
-                        .slice(0, last)
-                        .map((row, index) => (
-                          <ThreadRow
-                            at={times.rows[index]?.at}
-                            before={times.rows[index]?.before}
-                            chatId={chatId}
-                            context={row.kind === "answer" ? rest : undefined}
-                            key={row.id}
-                            own={row.kind === "answer" ? ownOf(row) : undefined}
-                            queuedAfter={items[index - 1]?.kind === "queued"}
-                            queuedBefore={items[index + 1]?.kind === "queued"}
-                            row={row}
-                            thinking={
-                              row.kind === "answer"
-                                ? thinkingOf(row)
-                                : undefined
-                            }
-                          />
-                        ))
-                    : loadingPairs.map((key) => (
-                        <MessageScrollerItem key={key}>
-                          <div {...stylex.props(styles.pair)}>
-                            <MessageSkeleton align="end" />
-                            <MessageSkeleton />
-                          </div>
-                        </MessageScrollerItem>
-                      ))}
-                </MessageScrollerContent>
-              </MessageScrollerViewport>
-              <MessageScrollerButton style={styles.toEnd} />
-            </MessageScroller>
-            {/* In the provider, so it starts again with the log it reads. */}
-            <QuoteSelection logId={logId} onQuote={onQuote} />
-          </MessageScrollerProvider>
+                    <QuestionRail
+                      key="questions"
+                      questions={questionsOf(rows)}
+                    />
+                    <OlderRow
+                      key="older"
+                      older={loaded ? older : undefined}
+                      rows={items}
+                    />
+                    <GreetingRow
+                      at={times.first}
+                      greeting={greeting}
+                      key="greeting"
+                      older={older}
+                    />
+                    {loaded
+                      ? items
+                          .slice(0, last)
+                          .map((row, index) => (
+                            <ThreadRow
+                              at={times.rows[index]?.at}
+                              before={times.rows[index]?.before}
+                              chatId={chatId}
+                              context={row.kind === "answer" ? rest : undefined}
+                              key={row.id}
+                              own={
+                                row.kind === "answer" ? ownOf(row) : undefined
+                              }
+                              queuedAfter={items[index - 1]?.kind === "queued"}
+                              queuedBefore={items[index + 1]?.kind === "queued"}
+                              row={row}
+                              thinking={
+                                row.kind === "answer"
+                                  ? thinkingOf(row)
+                                  : undefined
+                              }
+                            />
+                          ))
+                      : loadingPairs.map((key) => (
+                          <MessageScrollerItem key={key}>
+                            <div {...stylex.props(styles.pair)}>
+                              <MessageSkeleton align="end" />
+                              <MessageSkeleton />
+                            </div>
+                          </MessageScrollerItem>
+                        ))}
+                  </MessageScrollerContent>
+                </MessageScrollerViewport>
+                <MessageScrollerButton style={styles.toEnd} />
+              </MessageScroller>
+              {/* In the provider, so it starts again with the log it reads. */}
+              <QuoteSelection logId={logId} onQuote={onQuote} />
+            </MessageScrollerProvider>
+          </ChatDocuments>
         </TalkContext>
       </AnswerLinks>
     </div>

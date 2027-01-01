@@ -4730,6 +4730,13 @@ export class ChatHarness {
         context: contextOf(request, history, this.#host.kv),
         assets: env.ASSETS,
         history,
+        readLog: async (cursor, reading) =>
+          await this.#conversation.entries(
+            { order: "descending" },
+            50,
+            cursor,
+            reading
+          ),
         canRequestSecret: (callId) =>
           this.#host.transcript.canRequestSecret(callId),
         planWritten: (callId) => {

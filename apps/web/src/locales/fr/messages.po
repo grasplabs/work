@@ -1963,6 +1963,10 @@ msgstr "{ownerName} ajoute les créneaux"
 msgid "{ownerName} will check it."
 msgstr "{ownerName} vérifiera."
 
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "{pageCount, plural, one {# page} other {# pages}}"
+msgstr "{pageCount, plural, one {# page} other {# pages}}"
+
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} réussis"
@@ -2131,6 +2135,10 @@ msgstr "{role}, ni invitation ni entretien pour l’instant"
 msgid "{rows, plural, one {# row to import.} other {# rows to import.}}"
 msgstr "{rows, plural, one {# ligne à importer.} other {# lignes à importer.}}"
 
+#: src/chat/documents/work-view.tsx
+msgid "{rowsShown, plural, one {The first # row. The file has them all.} other {The first # rows. The file has them all.}}"
+msgstr "{rowsShown, plural, one {La première # ligne. Le fichier les contient toutes.} other {Les # premières lignes. Le fichier les contient toutes.}}"
+
 #: src/workflows/workflow-rows.tsx
 msgid "{runs, plural, one {# completed in 7 days} other {# completed in 7 days}}"
 msgstr "{runs, plural, one {# terminée en 7 jours} other {# terminées en 7 jours}}"
@@ -2170,6 +2178,10 @@ msgstr "{shown} (Mon IA)"
 #: src/chat/composer/model-picker.tsx
 msgid "{shown} (your company’s AI)"
 msgstr "{shown} (IA de votre entreprise)"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "{shown} / {count}"
+msgstr "{shown} / {count}"
 
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
@@ -3340,6 +3352,10 @@ msgstr "Agit pour {who}"
 msgctxt "whose access a run has"
 msgid "Acts for you"
 msgstr "Agit pour vous"
+
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
+msgid "Actual size"
+msgstr "Taille réelle"
 
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
@@ -5830,6 +5846,10 @@ msgstr "Retour aux Souls"
 msgid "Back to sources"
 msgstr "Retour aux sources"
 
+#: src/chat/documents/reader.tsx
+msgid "Back to the chat"
+msgstr "Retour à la discussion"
+
 #: ../research/client/screens.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
@@ -5891,6 +5911,10 @@ msgstr "Soyez ouvert et bavard. Donnez volontiers des détails, expliquez pourqu
 msgctxt "a teammate's shape"
 msgid "Bean"
 msgstr "Haricot"
+
+#: src/chat/documents/changes-view.tsx
+msgid "Before"
+msgstr "Avant"
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
@@ -6488,6 +6512,10 @@ msgstr "Attention"
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "Cc"
+
+#: src/chat/documents/changes-view.tsx
+msgid "Cell"
+msgstr "Cellule"
 
 #: src/apps/app-workflows.tsx
 #: src/settings/ai-provider-list.tsx
@@ -7567,6 +7595,10 @@ msgstr "Fermer"
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "Fermer {name}"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Close find"
+msgstr "Fermer la recherche"
 
 #: src/brain/gap-actions.tsx
 msgid "Close it"
@@ -9056,6 +9088,10 @@ msgstr "Décision"
 msgid "Decision not found"
 msgstr "Décision introuvable"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Deck controls"
+msgstr "Commandes de la présentation"
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/approvals/routine-request.tsx
 #: src/chat/approvals/secret-request-card.tsx
@@ -9904,18 +9940,17 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Document"
 
-#: src/chat/cards/document-card.tsx
-msgctxt "what Grasp wrote for the person to keep"
-msgid "Document"
-msgstr "Document"
-
-#: src/chat/cards/document-card.tsx
+#: src/chat/cards/document-cards.tsx
 msgid "Document: {title}"
 msgstr "Document : {title}"
 
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documents"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Documents in this chat"
+msgstr "Documents de cette discussion"
 
 #: src/settings/erasures.tsx
 msgid "Documents they or others shared with a team or the company stay, and their text can still name them."
@@ -10100,17 +10135,33 @@ msgstr "Télécharger {name}"
 msgid "Download {path}"
 msgstr "Télécharger {path}"
 
+#: src/chat/documents/save-buttons.tsx
+msgid "Download as CSV"
+msgstr "Télécharger en CSV"
+
+#: src/chat/documents/save-buttons.tsx
+msgid "Download as Excel"
+msgstr "Télécharger en Excel"
+
 #: src/brain/note-actions.tsx
-#: src/chat/cards/document-card.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/documents/save-buttons.tsx
 msgid "Download as Markdown"
 msgstr "Télécharger en Markdown"
 
 #: src/brain/note-actions.tsx
-#: src/chat/cards/document-card.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/documents/save-buttons.tsx
 msgid "Download as PDF"
 msgstr "Télécharger en PDF"
+
+#: src/chat/documents/save-buttons.tsx
+msgid "Download as PowerPoint"
+msgstr "Télécharger en PowerPoint"
+
+#: src/chat/documents/save-buttons.tsx
+msgid "Download as Word"
+msgstr "Télécharger en Word"
 
 #: src/brain/interview-links.tsx
 msgid "Download CSV"
@@ -11909,6 +11960,10 @@ msgstr "Repérer les exécutions en échec et relancer des workflows"
 #: src/connections/descriptions.ts
 msgid "Find free time and schedule across time zones"
 msgstr "Trouver des créneaux et planifier entre fuseaux horaires"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Find in the file"
+msgstr "Rechercher dans le fichier"
 
 #: src/connections/descriptions.ts
 msgid "Find meetings, transcripts, and exact quotes"
@@ -15264,6 +15319,10 @@ msgstr "Son webhook a été supprimé : il ne lance donc rien. Supprimez ce déc
 msgid "Its whole result"
 msgstr "Tout son résultat"
 
+#: src/chat/documents/changes-view.tsx
+msgid "Its words are the same. Only how it looks changed."
+msgstr "Le texte est le même. Seule la présentation a changé."
+
 #: src/brain/brain-article/team-work.tsx
 msgid "Its work"
 msgstr "Son travail"
@@ -17664,6 +17723,10 @@ msgstr "prochaine fois : {day}"
 msgid "Next item"
 msgstr "Élément suivant"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Next match"
+msgstr "Résultat suivant"
+
 #: src/frame/ui-words.tsx
 msgid "Next month"
 msgstr "Mois suivant"
@@ -17695,6 +17758,10 @@ msgstr "Prochaine exécution : {next}"
 #: src/workflows/schedule-fields.tsx
 msgid "Next run: {when}"
 msgstr "Prochaine exécution : {when}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Next slide"
+msgstr "Diapositive suivante"
 
 #: src/teammates/soul-cards.tsx
 msgid "Next Souls"
@@ -18016,6 +18083,7 @@ msgstr "N’est plus proposé"
 msgid "No longer: {replaced}"
 msgstr "Ne s’applique plus : {replaced}"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/ui-words.tsx
 msgid "No matches"
 msgstr "Aucune correspondance"
@@ -18967,6 +19035,10 @@ msgctxt "an event's or a task's field"
 msgid "Notes"
 msgstr "Notes"
 
+#: src/chat/documents/work-view.tsx
+msgid "Notes: {notes}"
+msgstr "Notes : {notes}"
+
 #: src/brain/brain-overview.tsx
 msgid "Nothing added yet"
 msgstr "Rien d’ajouté pour l’instant"
@@ -19228,6 +19300,7 @@ msgctxt "the end of a time line: this moment"
 msgid "now"
 msgstr "maintenant"
 
+#: src/chat/documents/changes-view.tsx
 #: src/drafts/draft-history.tsx
 msgid "Now"
 msgstr "Maintenant"
@@ -19971,7 +20044,7 @@ msgstr "Ouvrir l’approbation"
 msgid "Open the connection"
 msgstr "Ouvrir la connexion"
 
-#: src/chat/cards/document-card.tsx
+#: src/chat/cards/document-cards.tsx
 msgid "Open the document: {title}"
 msgstr "Ouvrir le document : {title}"
 
@@ -20080,6 +20153,13 @@ msgstr "Ouverture de {provider}"
 #: src/home/home-notice-body.tsx
 msgid "Opening the answer…"
 msgstr "Ouverture de la réponse…"
+
+#: src/chat/documents/office-view.tsx
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/spreadsheet-viewer.tsx
+msgid "Opening the document"
+msgstr "Ouverture du document"
 
 #: src/home/mail/mail-parts.tsx
 msgid "Opening the email…"
@@ -20219,6 +20299,10 @@ msgstr "Autres"
 #: src/onboarding/send-plan-form.tsx
 msgid "Other day"
 msgstr "Autre jour"
+
+#: src/chat/documents/save-buttons.tsx
+msgid "Other files"
+msgstr "Autres fichiers"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -20379,6 +20463,10 @@ msgstr "Les pages apparaissent ici à mesure que Grasp apprend à connaître l�
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
 msgstr "Pages de {label}"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "Pages of {title}"
+msgstr "Pages de {title}"
 
 #: src/activity/audit-log.tsx
 msgid "Pages of events"
@@ -21110,6 +21198,10 @@ msgstr "Préparation de votre réponse…"
 msgid "Preparing…"
 msgstr "En cours…"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Present"
+msgstr "Présenter"
+
 #: src/frame/ui-words.tsx
 msgctxt "ranges of dates to pick"
 msgid "Presets"
@@ -21182,6 +21274,10 @@ msgstr "Documents des anciens agents"
 msgid "Previous hash"
 msgstr "Hachage précédent"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Previous match"
+msgstr "Résultat précédent"
+
 #: src/frame/ui-words.tsx
 msgid "Previous month"
 msgstr "Mois précédent"
@@ -21197,6 +21293,10 @@ msgstr "Pages précédentes"
 #: src/workflows/run-panel.tsx
 msgid "Previous run"
 msgstr "Exécution précédente"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Previous slide"
+msgstr "Diapositive précédente"
 
 #: src/teammates/soul-cards.tsx
 msgid "Previous Souls"
@@ -25608,6 +25708,22 @@ msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "diapositive"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number}"
+msgstr "Diapositive {number}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number} / {count}"
+msgstr "Diapositive {number} / {count}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number} of {count}"
+msgstr "Diapositive {number} sur {count}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slides"
+msgstr "Diapositives"
+
 #: src/settings/ai-providers.tsx
 msgid "Small-task model"
 msgstr "Modèle pour les petites tâches"
@@ -26841,6 +26957,10 @@ msgstr "Tables"
 msgid "Tablet"
 msgstr "Tablette"
 
+#: src/chat/documents/work-view.tsx
+msgid "Tabs"
+msgstr "Feuilles"
+
 #: src/apps/app-connectors.tsx
 msgid "Take {connectorName} off {appName}"
 msgstr "Retirer {connectorName} de {appName}"
@@ -28043,6 +28163,10 @@ msgstr "Le texte du fichier n’a pas pu être lu. Vérifiez qu’il s’ouvre, 
 #: src/apps/apps-overview.tsx
 msgid "The filter hides apps named “{asked}”: choose Any status."
 msgstr "Le filtre masque les apps nommées « {asked} » : choisissez Tous les statuts."
+
+#: src/chat/documents/changes-view.tsx
+msgid "The first {cellsShown} of {count} changed cells."
+msgstr "Les {cellsShown} premières cellules modifiées sur {count}."
 
 #: src/workflows/people-field.tsx
 msgid "The first answer counts. People can't answer their own request."
@@ -29405,7 +29529,7 @@ msgid "This costs your company money."
 msgstr "Cela coûte de l’argent à votre entreprise."
 
 #: src/brain/note-actions.tsx
-#: src/chat/cards/document-card.tsx
+#: src/chat/documents/save-buttons.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
@@ -29416,6 +29540,10 @@ msgstr "Cela n’a pas pu être consulté dans vos applications. Les faits sont-
 #: src/teammates/pages.tsx
 msgid "This couldn’t be read just now."
 msgstr "Impossible de lire ceci pour l’instant."
+
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
+msgid "This couldn't be shown here. Download the file to read it."
+msgstr "Impossible de l’afficher ici. Téléchargez le fichier pour le lire."
 
 #: src/errors/error-words.ts
 msgid "This customer’s data was removed here. Ask another Soul."
@@ -30400,6 +30528,10 @@ msgstr "Cette importation a été lancée avec un autre fichier. Choisissez à n
 msgid "This version can't open"
 msgstr "Cette version ne peut pas s’ouvrir"
 
+#: src/chat/documents/changes-view.tsx
+msgid "This version is another kind of file than the one before."
+msgstr "Cette version est un autre type de fichier que la précédente."
+
 #: src/errors/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "This version of the App can't be opened. Someone who builds the App can publish it again."
@@ -30586,6 +30718,10 @@ msgstr "Par ce que vous avez demandé"
 #: src/teammates/unfinished.tsx
 msgid "Throw away {name}"
 msgstr "Supprimer {name}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Thumbnails"
+msgstr "Miniatures"
 
 #: src/onboarding/leads-step.tsx
 msgid "Tick at least one person to take part, or skip this for now."
@@ -31964,6 +32100,7 @@ msgstr "Vérifié"
 msgid "Verified through {entries}"
 msgstr "Vérifié jusqu'à {entries}"
 
+#: src/chat/documents/reader.tsx
 #: src/home/home-item-details.ts
 #: src/workflows/resource-runs.tsx
 msgid "Version"
@@ -31972,6 +32109,14 @@ msgstr "Version"
 #: src/brain/opportunity-assessments.tsx
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 msgstr "La version {later} est publiée. Suivez-la pour compter ses exécutions séparément de la version {linked}. Vous ne pouvez le faire qu’une fois, et les chiffres obtenus jusqu’ici restent tels quels."
+
+#: src/chat/documents/reader.tsx
+msgid "Version {number}"
+msgstr "Version {number}"
+
+#: src/chat/documents/reader.tsx
+msgid "Version {number}, the newest"
+msgstr "Version {number}, la plus récente"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Version {otherVersion}"
@@ -32684,6 +32829,11 @@ msgstr "Que puis-je faire pour vous ?"
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "Comment puis-je vous aider ?"
+
+#: src/chat/documents/changes-view.tsx
+#: src/chat/documents/reader.tsx
+msgid "What changed"
+msgstr "Ce qui a changé"
 
 #: src/connections/connector-prompts.ts
 msgid "What changed most in our numbers this week, and why might that be?"
@@ -33887,6 +34037,10 @@ msgstr "A réveillé une exécution en attente dont le réveil n’était pas pa
 #: src/interview/words.ts
 msgid "Word"
 msgstr "Mot"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "Word file controls"
+msgstr "Commandes du fichier Word"
 
 #: src/apps/field-kinds.tsx
 msgid "Words and sentences"
@@ -35474,15 +35628,22 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent} %"
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom in"
 msgstr "Zoom avant"
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom out"
 msgstr "Zoom arrière"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Zoom to fit"
+msgstr "Ajuster à la fenêtre"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx

@@ -301,6 +301,13 @@ describe("a part of the work another Soul does", slow, () => {
       wentOn,
       offered: offered(lead[0]).includes("askSoul"),
       asksOn: helped.has("askSoul") || helped.has("askQuestions"),
+      // A file it made would stay in its own chat, where nobody looks.
+      makesFiles: [
+        offered(lead[0]).includes("writeDocument"),
+        [...helped].some((name) => /Document$|Sheet$/u.test(name)),
+        sentText(lead).includes("<documents>"),
+        sentText(parts).includes("<documents>"),
+      ],
       unread: toFinn.unread,
       itsOwn: sentText(parts).includes(finn.playbook),
       others: sentText(lead).includes("Playbook-"),
@@ -309,6 +316,7 @@ describe("a part of the work another Soul does", slow, () => {
       wentOn: 0,
       offered: true,
       asksOn: false,
+      makesFiles: [true, false, true, false],
       unread: false,
       itsOwn: true,
       others: false,

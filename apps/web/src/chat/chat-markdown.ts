@@ -3,14 +3,16 @@ import type {
   ChatPartial,
   ChatProvenance,
 } from "@grasp-os/shared/chat";
-import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
+import { isChatSheet } from "@grasp-os/shared/chat-task";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { withoutTitleLine } from "../export/export-file.tsx";
 import { escapeMarkdown } from "../markdown-text.ts";
-import { documentsIn } from "./cards/document-card.tsx";
 import { bubbleText } from "./chat-files.tsx";
+import { tablesOf } from "./documents/sheet-tables.ts";
+import { documentsIn, isSameVersion, versionsIn } from "./documents/written.ts";
+import type { Version } from "./documents/written.ts";
 import { answerFailureMessage } from "./thread/failure.ts";
 import type { SourceName } from "./thread/sources.tsx";
 import { webPagesOf, withAddresses } from "./thread/web-citations.ts";
@@ -54,13 +56,16 @@ const endNote = (
 };
 
 /** One document an answer wrote, titled under the chat's own heading. */
-const documentOf = (
-  { title, markdown }: ChatDocumentWritten,
-  ids: FoundPages["ids"]
-): string => {
-  const body = withAddresses(withoutTitleLine(markdown.trim(), title), ids, {
-    inlineReferences: true,
-  }).trim();
+const documentOf = ({ document, found }: Version, locale: string): string => {
+  const { title } = document;
+  if (isChatSheet(document)) {
+    return `## ${plainText(title)}\n\n${tablesOf(document, locale)}`;
+  }
+  const body = withAddresses(
+    withoutTitleLine(document.markdown.trim(), title),
+    found.ids,
+    { inlineReferences: true }
+  ).trim();
   return [`## ${plainText(title)}`, body].filter(Boolean).join("\n\n");
 };
 
@@ -69,7 +74,7 @@ const turnOf = (
   message: ChatMessage,
   i18n: I18n,
   ids: FoundPages["ids"],
-  documents: readonly ChatDocumentWritten[]
+  documents: readonly Version[]
 ): string | undefined => {
   // A question a stop withdrew was never asked: no turn of the chat's.
   if (message.role === "result" || message.role === "unanswered") {
@@ -86,7 +91,7 @@ const turnOf = (
   const body = withAddresses(message.text.trim(), ids, {
     inlineReferences: true,
   }).trim();
-  const docs = documents.map((document) => documentOf(document, ids));
+  const docs = documents.map((document) => documentOf(document, i18n.locale));
   const parts = [body, endNote(message, i18n), ...docs].filter(
     (part): part is string => part !== undefined && part !== ""
   );
@@ -107,11 +112,12 @@ const extrasByMessage = (
   messages: readonly ChatMessage[]
 ): {
   ids: ReadonlyMap<number, FoundPages["ids"]>;
-  documents: ReadonlyMap<number, readonly ChatDocumentWritten[]>;
+  documents: ReadonlyMap<number, readonly Version[]>;
 } => {
   const empty: FoundPages["ids"] = new Map();
   const resolvedIds = new Map<number, FoundPages["ids"]>();
-  const resolvedDocs = new Map<number, readonly ChatDocumentWritten[]>();
+  const resolvedDocs = new Map<number, readonly Version[]>();
+  const versions = versionsIn(messages).flat();
   let replies: Extract<ChatMessage, { role: "assistant" }>[] = [];
   let results: Extract<ChatMessage, { role: "result" }>[] = [];
   const flush = () => {
@@ -123,7 +129,10 @@ const extrasByMessage = (
     for (const reply of replies) {
       resolvedIds.set(reply.id, ids);
     }
-    const docs = documentsIn(replies, results);
+    const docs = documentsIn(replies, results).flatMap(
+      (document) =>
+        versions.find((each) => isSameVersion(each.document, document)) ?? []
+    );
     if (docs.length > 0) {
       const host =
         replies.findLast(

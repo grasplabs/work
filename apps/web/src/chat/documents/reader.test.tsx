@@ -1,0 +1,142 @@
+// @vitest-environment happy-dom
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatSheet } from "@grasp-os/shared/chat-task";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import { act } from "react";
+import type { ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { ChangesView } from "./changes-view.tsx";
+import { ChatDocuments, useDocuments } from "./reader.tsx";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+let root: Root | undefined;
+
+const at = "2026-11-11T09:00:00.000Z";
+
+const shows = (children: ReactNode): HTMLElement => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  act(() => {
+    root = createRoot(host);
+    root.render(<I18nProvider i18n={i18n}>{children}</I18nProvider>);
+  });
+  return host;
+};
+
+/** An answer that wrote `title` in a call `callId`, which other answers may have used too. */
+const wrote = (
+  id: number,
+  callId: string,
+  title: string,
+  version: number
+): ChatMessage[] => [
+  { id, role: "user", text: "And now?", at },
+  {
+    id: id + 1,
+    role: "assistant",
+    text: "",
+    code: [],
+    tools: [],
+    end: "done",
+    calls: true,
+    documents: [{ callId, title, markdown: `${title} ${version}.` }],
+    at,
+  },
+  {
+    id: id + 2,
+    role: "result",
+    callId,
+    text: "",
+    failed: false,
+    wrote: { version },
+    at,
+  },
+];
+
+const Opens = ({ callId, title }: { callId: string; title: string }) => {
+  const documents = useDocuments();
+  return (
+    <button
+      data-title={title}
+      onClick={() => {
+        documents?.open({ callId, title, markdown: "", version: 2 });
+      }}
+      type="button"
+    >
+      {title}
+    </button>
+  );
+};
+
+const press = (button: Element | null | undefined) => {
+  act(() => {
+    button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+};
+
+const pressed = () => document.querySelector("[aria-pressed]");
+
+const sheet = (names: readonly string[], amount: number): ChatSheet => ({
+  title: "Budget",
+  tabs: names.map((name) => ({
+    name,
+    columns: [{ name: "N", type: "number" as const }],
+    rows: Array.from({ length: 201 }, () => [amount]),
+  })),
+});
+
+const versionOf = (shown: ChatSheet) => ({
+  document: { ...shown, callId: "a" },
+  found: { pages: new Map(), ids: new Map() },
+});
+
+describe("where a document is read", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("opens another document afresh, also one whose call had the same ID", () => {
+    const messages = [
+      ...wrote(1, "same", "Plan", 1),
+      ...wrote(4, "p2", "Plan", 2),
+      ...wrote(7, "same", "Letter", 1),
+      ...wrote(10, "l2", "Letter", 2),
+    ];
+    shows(
+      <ChatDocuments messages={messages}>
+        <Opens callId="p2" title="Plan" />
+        <Opens callId="l2" title="Letter" />
+      </ChatDocuments>
+    );
+    press(document.querySelector('[data-title="Plan"]'));
+    press(pressed());
+    expect(pressed()?.getAttribute("aria-pressed")).toBe("true");
+    press(document.querySelector('[data-title="Letter"]'));
+    expect(document.querySelector("[role=dialog] h2")?.textContent).toBe(
+      "Letter"
+    );
+    expect(pressed()?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("names the tabs of changed cells where a version has another, and says how many it leaves out", () => {
+    const host = shows(
+      <ChangesView
+        after={versionOf(sheet(["Costs"], 2))}
+        before={versionOf(sheet(["Costs", "Old"], 1))}
+      />
+    );
+    expect(host.querySelector("tbody th")?.textContent).toBe("Costs A2");
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(200);
+    // 201 cells that changed, and 201 with the name of the tab that went.
+    expect(host.textContent).toContain("The first 200 of 403 changed cells.");
+  });
+});

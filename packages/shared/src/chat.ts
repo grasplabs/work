@@ -27,7 +27,11 @@ import type {
   ChatPlanApproval,
   ChatBuild,
 } from "./chat-plans.ts";
-import type { ChatDocumentWritten, ChatSteps } from "./chat-task.ts";
+import type {
+  ChatDocumentWritten,
+  ChatSteps,
+  ChatWorkWritten,
+} from "./chat-task.ts";
 import type { ChatCode, ChatToolCall, ChatToolEvent } from "./chat-tools.ts";
 import type { ChatConnectionProposal } from "./connector-catalog.ts";
 import type { DependencyRequest } from "./dependencies.ts";
@@ -457,8 +461,10 @@ export type ChatMessage =
        */
       appPlan?: ChatAppPlanned;
       /**
-       * The documents it wrote (`writeDocument`), each once its call's result
-       * says it was: shown as a card that opens it and saves it as a file.
+       * The documents and spreadsheets it wrote whole (`writeDocument`,
+       * `writeSheet`), each once its call's result says it was: shown as a
+       * card that opens it and saves it as a file. What a change left
+       * (`changeDocument`) is on its result (`wrote`).
        */
       documents?: ChatDocumentWritten[];
       /**
@@ -469,7 +475,7 @@ export type ChatMessage =
       end: ChatReplyEnd;
       /** It stopped to call something: the turn goes on with what comes of it. */
       calls?: true;
-      /** It called `showSteps` or `writeDocument`: words beside the call are a progress note. */
+      /** It showed its steps or wrote a document (`showSteps`, `writeDocument` and its kin): words beside the call are a progress note. */
       taskCall?: true;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
@@ -509,6 +515,11 @@ export type ChatMessage =
       thinking?: ThinkingStep;
       /** The steps of its work as it showed them (`showSteps`); none for any other call. */
       steps?: ChatSteps;
+      /**
+       * Which version of a document its call wrote, and what a change of
+       * one left (`changeDocument`); none for any other call.
+       */
+      wrote?: ChatWorkWritten;
       /**
        * A memory the agent saved for the person (`remember`, see
        * `ChatSavedMemory`), for the result of a call that saved one; none
@@ -558,7 +569,7 @@ export interface ChatPartial {
   reasoning: string;
   /** How long it thought so far (`ChatReasoning.ms`); none for one that hasn't. */
   thinkingMs?: number;
-  /** It called `showSteps` or `writeDocument` so far: words beside it are a progress note. */
+  /** It called a tool of `taskCall`'s so far: words beside it are a progress note. */
   taskCall?: true;
 }
 
@@ -590,7 +601,7 @@ export interface ChatPartialUpdate {
   reasoning: { from: number; text: string };
   /** How long it thought so far (`ChatPartial.thinkingMs`). */
   thinkingMs?: number;
-  /** It called `showSteps` or `writeDocument` so far (`ChatPartial.taskCall`). */
+  /** It called a tool of `taskCall`'s so far (`ChatPartial.taskCall`). */
   taskCall?: true;
 }
 
