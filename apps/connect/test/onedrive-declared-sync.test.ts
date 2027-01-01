@@ -1718,6 +1718,63 @@ describe("a person's own OneDrive's content", () => {
       vi.useRealTimers();
     }
   });
+
+  // As above, a stub: both files read at once are still under way at the
+  // deadline, and each is confirmed after it.
+  it("answers the files it was downloading when the deadline passed", async () => {
+    const deadline = Date.parse("2026-12-08T10:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(deadline - 1000);
+    const downloaded: string[] = [];
+    const answer = async (
+      route: string,
+      { path = {} }: { path?: Readonly<Record<string, string>> } = {}
+    ): Promise<unknown> => {
+      if (route === "/me/drive") {
+        return await Promise.resolve({
+          id: driveId,
+          owner: { user: { id: colleague } },
+        });
+      }
+      if (route === "/me") {
+        return await Promise.resolve({ id: colleague });
+      }
+      const { item = "" } = path;
+      if (route.endsWith("/content")) {
+        downloaded.push(item);
+        // Both are asked for before either ends.
+        await vi.waitUntil(() => downloaded.length === 2);
+        vi.setSystemTime(deadline);
+        return new Uint8Array(8);
+      }
+      return await Promise.resolve({
+        id: item,
+        eTag: `"{${item}},1"`,
+        size: 8,
+        file: { mimeType: "application/pdf" },
+        parentReference: { driveId },
+      });
+    };
+    // SAFETY: the stub answers the drive's, an item's and its content's reads, as Graph does.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    try {
+      const read = await onedriveContent(
+        { ids: ["a", "b", "c"], deadline },
+        api
+      );
+      expect(
+        read.map(({ id, content }) => [id, content !== null])
+      ).toStrictEqual([
+        ["a", true],
+        ["b", true],
+      ]);
+      expect(downloaded).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("the tool that reads a file of the person's own OneDrive", () => {

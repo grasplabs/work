@@ -820,7 +820,7 @@ const lostSince = async (
  * another drive or in none, empty, past `maxReadBytes` as Graph says or
  * as connect's egress finds, one Graph no longer has, or one whose
  * download it refuses); "later" where it would take the read past `room`
- * bytes or past `deadline`; and the requests it took. A 403 or 404 during
+ * bytes or start its download past `deadline`; and the requests it took. A 403 or 404 during
  * a OneDrive read marks this file alone unavailable. SharePoint still
  * fails the read on a refusal of the item itself. What it reads is taken
  * off `room` from before its download, by the size Graph says, so files
@@ -869,11 +869,10 @@ const contentOf = async (
   }
   room.left -= taken;
   // OneDrive routes each version to its own readers. Confirm the file is
-  // still in this drive and at the same eTag before releasing any bytes.
+  // still in this drive and at the same eTag before releasing any bytes,
+  // past the deadline too: two files slow to download may both end after
+  // it, and a read that gave up both would answer nothing each time.
   if (version !== undefined) {
-    if (Date.now() >= deadline) {
-      return { content: "later", requests: 2 };
-    }
     const lost = await lostSince(api, drive, id, version);
     if (lost !== null) {
       room.left += taken;
@@ -893,10 +892,10 @@ const contentOf = async (
 
 /**
  * Files read at once: what makes a page of a library's hundred files slow is
- * waiting for SharePoint, a look and a download each. Two and no more, as
+ * waiting for SharePoint, a look and a download each. Two and no more:
  * it gives an app 1,250 units a minute in an organization of up to 1,000
- * people, a request here taking one: answered in a tenth of a second, two at
- * a time ask for 1,200
+ * people, for all it does there, and a request here takes one. Answered in a
+ * tenth of a second, two at a time ask for 1,200; three would pass it alone
  * (https://learn.microsoft.com/en-us/sharepoint/dev/general-development/how-to-avoid-getting-throttled-or-blocked-in-sharepoint-online).
  */
 const filesAtOnce = 2;
@@ -906,8 +905,9 @@ const filesAtOnce = 2;
  * taken and answered in order, while time, the `requests` the call has
  * left and room last: a file takes up to three requests on OneDrive and
  * two on SharePoint. The Brain asks for any IDs left out again. A file
- * that fails fails the read, once those under way have ended. Asking for
- * a drive without an ID is a mistake of the caller.
+ * that fails fails the read, once those under way have ended: the first in
+ * their order if two do, not the sooner. Asking for a drive without an ID is
+ * a mistake of the caller.
  */
 export const driveContent = async (
   api: Api,
@@ -925,6 +925,8 @@ export const driveContent = async (
   const requestsPerFile = drive.perFileSharing ? 3 : 2;
   let left = requests;
   const room = { left: syncPageLimits.contentBytes };
+  /** What failed, by file. */
+  const failed = new Map<string, unknown>();
   let ended = false;
   // One iterator shared by every reader: each takes the next file.
   const files = ids.values();
@@ -944,7 +946,15 @@ export const driveContent = async (
       const id = next.value;
       left -= requestsPerFile;
       // oxlint-disable-next-line no-await-in-loop -- each reader reads one file at a time
-      const each = await contentOf(api, drive, id, { room, deadline });
+      const each = await contentOf(api, drive, id, { room, deadline }).catch(
+        (error: unknown) => {
+          failed.set(id, error);
+        }
+      );
+      if (each === undefined) {
+        ended = true;
+        return;
+      }
       left += requestsPerFile - each.requests;
       const none = each.content === null ? contentBytes(null) : 0;
       if (each.content === "later" || room.left < none) {
@@ -961,19 +971,10 @@ export const driveContent = async (
       });
     }
   };
-  const readers = await Promise.allSettled(
-    Array.from({ length: filesAtOnce }, async () => {
-      try {
-        await readFiles();
-      } catch (error) {
-        ended = true;
-        throw error;
-      }
-    })
-  );
-  for (const reader of readers) {
-    if (reader.status === "rejected") {
-      throw reader.reason;
+  await Promise.all(Array.from({ length: filesAtOnce }, readFiles));
+  for (const id of ids) {
+    if (failed.has(id)) {
+      throw failed.get(id);
     }
   }
   return ids.flatMap((id) => read.get(id) ?? []);
