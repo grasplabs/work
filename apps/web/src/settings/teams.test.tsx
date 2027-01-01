@@ -19,6 +19,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { Route } from "../routes/_shell.settings.teams.tsx";
 import { scrolledByHand } from "../testing/scrolled-by-hand.ts";
@@ -1469,6 +1470,59 @@ describe("Settings › Members › Teams", () => {
         last: "Person 120",
         place: "120 of 120",
       },
+    });
+  });
+
+  it("shows who got on where one of several is refused, and sends only who is left when saved again", async () => {
+    const teams: OrganizationTeam[] = [
+      { id: "team-sales", name: "Sales", memberIds: [] },
+    ];
+    await shownRead({ teams, members: manyMembers(3) });
+    let refused = "person-002";
+    const asked: string[] = [];
+    const sending = { now: 0, most: 0 };
+    vi.stubGlobal("fetch", async (_url: string, { body }: { body: string }) => {
+      const { userId } = z
+        .object({ userId: z.string() })
+        .parse(JSON.parse(body));
+      asked.push(userId);
+      sending.now += 1;
+      sending.most = Math.max(sending.most, sending.now);
+      await Promise.resolve();
+      sending.now -= 1;
+      if (userId === refused) {
+        return Response.json({ code: "SOMETHING_ELSE" }, { status: 409 });
+      }
+      teams[0] = {
+        id: "team-sales",
+        name: "Sales",
+        memberIds: [...(teams[0]?.memberIds ?? []), userId],
+      };
+      return Response.json({ ok: true });
+    });
+    await click(found("button", "Sales"));
+    await ticked("Person 001");
+    await ticked("Person 002");
+    await ticked("Person 003");
+    await click(found("button", "Save changes"));
+    const open = document.querySelector('[role="dialog"]') !== null;
+    const first = asked.splice(0);
+    refused = "";
+    // The button says it failed for a moment first.
+    await vi.waitFor(
+      async () => {
+        await settled();
+        found("button", "Save changes");
+      },
+      { timeout: 5 * durations.hold }
+    );
+    await click(found("button", "Save changes"));
+
+    expect({ open, first, again: asked, most: sending.most }).toStrictEqual({
+      open: true,
+      first: ["person-001", "person-002", "person-003"],
+      again: ["person-002"],
+      most: 3,
     });
   });
 
