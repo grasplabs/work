@@ -19,13 +19,7 @@ import {
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Dialog, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import {
-  createContext,
-  use,
-  useEffectEvent,
-  useLayoutEffect,
-  useState,
-} from "react";
+import { use, useEffectEvent, useLayoutEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -35,6 +29,8 @@ import { useStage } from "../../frame/stage.tsx";
 import { useNarrow } from "../../hooks/use-narrow.ts";
 import { ChangesView } from "./changes-view.tsx";
 import { DocumentMark } from "./document-mark.tsx";
+import { DocumentsContext } from "./documents.ts";
+import type { NamedDocument, OverDocument } from "./documents.ts";
 import { OfficeView } from "./office-view.tsx";
 import { SaveButtons } from "./save-buttons.tsx";
 import { talkCovers, talkWide } from "./talk-over.tsx";
@@ -109,39 +105,6 @@ const styles = stylex.create({
     paddingBlockEnd: `calc(${covered}px + ${space["8"]})`,
   }),
 });
-
-/** A document as the chat names it: by its newest version, which a change is made to, whichever shows. */
-export interface NamedDocument {
-  /** Which it is, whatever its versions are called. */
-  id: string;
-  /** Its file's name. */
-  name: string;
-  /** What a question calls it by, which no other document of the chat is (`referenceTo`). */
-  reference: string;
-  mark: ReactNode;
-  /** Whether an older version of it shows. */
-  older: boolean;
-}
-
-/** The document that is open, and whether the chat over it shows its thread. */
-export interface OverDocument {
-  file: NamedDocument;
-  expanded: boolean;
-  onExpanded: (expanded: boolean) => void;
-}
-
-interface Documents {
-  /** `document` as this chat has it, with the pages it cites; none where its message isn't here. */
-  versionOf: (document: ChatDocumentWritten) => Version | undefined;
-  open: (document: ChatDocumentWritten) => void;
-  /** The newest version of the document a question calls `reference`; none where that could be more than one. */
-  referred: (reference: string) => ChatDocumentWritten | undefined;
-}
-
-const DocumentsContext = createContext<Documents | undefined>(undefined);
-
-/** The documents of the chat this stands in. */
-export const useDocuments = (): Documents | undefined => use(DocumentsContext);
 
 /** What the reader shows of a document, by its first version. */
 interface Opened {
@@ -466,7 +429,6 @@ const OwnDocuments = ({ messages, over, children }: ChatDocumentsProps) => {
   );
   return (
     <DocumentsContext
-      // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
       value={{
         versionOf: (document) =>
           versionsOf(document)?.find((each) =>

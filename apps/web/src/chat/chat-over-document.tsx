@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { boxOf, ChatConversation, ChatFooter } from "./chat-body.tsx";
-import type { OverDocument } from "./documents/reader.tsx";
+import type { OverDocument } from "./documents/documents.ts";
 import { TalkOver } from "./documents/talk-over.tsx";
 import type { TalkNow } from "./documents/talk-over.tsx";
 import type { GlobalChat } from "./global-chat.tsx";

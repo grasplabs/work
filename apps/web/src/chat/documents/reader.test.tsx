@@ -13,7 +13,8 @@ import { withQuote } from "../composer/quote.ts";
 import { Question } from "../thread/thread-question.tsx";
 import { askedAbout } from "./about-file.tsx";
 import { ChangesView } from "./changes-view.tsx";
-import { ChatDocuments, useDocuments } from "./reader.tsx";
+import { useDocuments } from "./documents.ts";
+import { ChatDocuments } from "./reader.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 

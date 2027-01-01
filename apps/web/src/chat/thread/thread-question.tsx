@@ -26,7 +26,7 @@ import type { CardFile } from "../chat-files.tsx";
 import { MentionText } from "../composer/mention-pills.tsx";
 import { quoteOf } from "../composer/quote.ts";
 import { QuotedOver } from "../composer/quoted.tsx";
-import { useAboutIn } from "../documents/about-file.tsx";
+import { useAboutIn } from "../documents/asked-about.tsx";
 import { StarterTip } from "../starter-tip.tsx";
 import { answeredOf } from "./answered.ts";
 import { LongWords } from "./long-words.tsx";
