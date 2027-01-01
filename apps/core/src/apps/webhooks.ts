@@ -19,6 +19,11 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
+  clockPeriods,
+  clockSoonGapMs,
+  nextSlotAfter,
+} from "@grasp-os/workerflow/clock";
+import {
   and,
   asc,
   eq,
@@ -70,8 +75,9 @@ import { formKeptMs } from "./webhook-queue.ts";
 // `changed`). Core keeps them, queues each delivery in its outbox,
 // `app_webhook_deliveries`, in the batch of the change it reports where
 // it can, signs it, and asks connect to send it (connect's
-// network/webhooks.ts); the cron trigger drains it every minute. Threat model,
-// and how each is closed:
+// network/webhooks.ts); the clock drains it in a moment, asked as a delivery
+// is queued (webhook-queue.ts, with what can go wrong there), and every
+// minute. Threat model, and how each is closed:
 //
 // - Core reaching the internet itself: it never does. Every delivery is
 //   connect's `webhookPost`, which checks the URL again and sends it.
@@ -121,8 +127,8 @@ import { formKeptMs } from "./webhook-queue.ts";
 //   come.
 // - One receiver holding up every other: webhooks take turns, a delivery
 //   each, `webhooksAtOnce` side by side; one that fails gets no more in
-//   that drain, and in the next it goes after the rest in every place
-//   but one.
+//   that drain nor that minute, however often others' events start one,
+//   and then it goes after the rest in every place but one.
 // - The App's data leaving before anyone said it may (exfiltration): a
 //   delivery carries IDs and the event only, until an admin approves the
 //   webhook's URL (`approveWebhook`, and only while still an admin as it
@@ -626,12 +632,22 @@ const deliver = async (
 };
 
 /**
+ * When a delivery that failed and waits last did, as SQL: its backoff
+ * (`backoffMs`) before it is due again. Null for one never tried.
+ */
+const failedAt = sql`CASE WHEN ${appWebhookDeliveries.attempts} > 0
+  THEN ${appWebhookDeliveries.deliveryAt} - min(${backoffMs(Infinity)}, ${backoffMs(1)} * (1 << min(${appWebhookDeliveries.attempts} - 1, 20))) END`;
+
+/**
  * The webhooks with a delivery due, those with a failed attempt waiting
- * apart, each at random, so none is always the last.
+ * apart, each at random, so none is always the last. One that failed in
+ * this minute is left out until the next: its receiver is tried once a
+ * minute, however many drains others' events start in it.
  */
 const webhooksDue = async (
   env: Env
 ): Promise<{ healthy: string[]; failing: string[] }> => {
+  const minute = nextSlotAfter("minute", Date.now()) - clockPeriods.minute;
   const rows = await drizzle(env.DB)
     .select({
       webhook: appWebhookDeliveries.webhookId,
@@ -640,7 +656,7 @@ const webhooksDue = async (
     .from(appWebhookDeliveries)
     .where(isNull(appWebhookDeliveries.deliveredAt))
     .groupBy(appWebhookDeliveries.webhookId)
-    .having(sql`max(${isDue()})`)
+    .having(sql`max(${isDue()}) AND coalesce(max(${failedAt}), 0) < ${minute}`)
     .orderBy(sql`random()`);
   const named = (which: typeof rows) => which.map(({ webhook }) => webhook);
   return {
@@ -702,6 +718,17 @@ export const drainWebhookDeliveries = async (
     })
   );
   return delivered;
+};
+
+/**
+ * The clock's task: a drain, then another in a few seconds while a webhook
+ * whose receiver answers has more waiting, past what one drain sends. What
+ * failed waits for its minute.
+ */
+export const sendDueWebhooks = async (env: Env): Promise<Date | undefined> => {
+  await drainWebhookDeliveries(env);
+  const { healthy } = await webhooksDue(env);
+  return healthy.length > 0 ? new Date(Date.now() + clockSoonGapMs) : undefined;
 };
 
 /** A signed-in person's `apps.webhooks`. */

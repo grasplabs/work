@@ -16,6 +16,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { runSoon } from "../clock/start.ts";
 import {
   appFormSubmissions,
   apps,
@@ -30,7 +31,25 @@ import type { FunctionRequest } from "./functions/functions.ts";
 // Queuing an App's events for its webhooks (webhooks.ts has the threat
 // model): from the batch of a publish or a version made current, and after
 // a form's submission answered. Apart, so the App's own modules queue
-// without reaching the webhooks' settings.
+// without reaching the webhooks' settings. What is queued has the clock send
+// it in a moment (`sendWebhooksSoon`), never by whoever queued it.
+//
+// How asking the clock can go wrong, and how each is closed:
+//
+// - It fails or hangs: it is asked in the background once the deliveries are
+//   committed, so it neither fails nor slows what queued them; the task's
+//   own minute sends them.
+// - A burst floods the clock or runs the task over and over: the first call
+//   makes the task due and the rest write nothing, one run is all of them,
+//   and the next comes a few seconds after it ended (the clock's `runSoon`).
+//   A form told before asks for nothing, so sending it again can't.
+// - Two runs at once sending one delivery twice: the clock never starts a
+//   task that runs, and a delivery is sent only under its lease.
+// - A receiver that is down tried at every form, its own or another App's,
+//   not once a minute: a webhook that failed rests until the next minute
+//   (webhooks.ts `webhooksDue`), and each failed delivery keeps its backoff.
+// - A receiver flooded: a webhook is sent one delivery at a time, the next
+//   once it answered, and a drain sends a hundred at most, as before.
 
 /**
  * How long a form's submission told, and a delivery settled, is kept:
@@ -39,6 +58,14 @@ import type { FunctionRequest } from "./functions/functions.ts";
  */
 export const formKeptMs =
   (submissionRetentionDays + submissionTombstoneDays) * 24 * 60 * 60_000;
+
+/** The clock's task that sends the deliveries due (webhooks.ts `sendDueWebhooks`). */
+export const webhooksTask = "apps.webhooks";
+
+/** Has the clock send the deliveries just committed in a moment. */
+export const sendWebhooksSoon = (env: Env): void => {
+  runSoon(env, webhooksTask);
+};
 
 /** That webhook `webhook` has room for another delivery waiting, as SQL. */
 const roomFor = (webhook: SQL | string): SQL =>
@@ -247,7 +274,8 @@ const submissionIdOf = async ({
  * run started, with the form's values only for one approved by then, IDs
  * only for any other. A repeat of the run finds it told and queues
  * nothing; a webhook removed meanwhile is skipped; one with too many
- * waiting counts it dropped instead. Throws when it couldn't, for its
+ * waiting counts it dropped instead. What it queued is sent in a moment
+ * (`sendWebhooksSoon`). Throws when it couldn't, for its
  * caller to try again: the run's receipt (apps/functions/action-invocation.ts)
  * or the mutation's outbox (`dispatchFormSent`) keeps it until it is told.
  */
@@ -300,7 +328,7 @@ export const queueFormSent = async (
   // asks first, so whichever runs first, none is left.
   const notErased = sql`NOT EXISTS (SELECT 1 FROM ${personErasures}
     WHERE ${personErasures.userId} = ${userId})`;
-  await db.batch([
+  const [told] = await db.batch([
     db
       .insert(appFormSubmissions)
       .values({ id, appId: app, toldAt: new Date(), claim })
@@ -351,6 +379,9 @@ export const queueFormSent = async (
       ];
     }),
   ]);
+  if (webhooks.length > 0 && told.meta.changes > 0) {
+    sendWebhooksSoon(env);
+  }
 };
 
 /**

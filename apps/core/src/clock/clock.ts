@@ -17,7 +17,8 @@ import { cancelArchivedRuns } from "../apps/status.ts";
 import { sweepBuilds } from "../apps/versions/builds.ts";
 import { sweepReleases } from "../apps/versions/release-retention.ts";
 import { sweepTestFixtures } from "../apps/versions/test-fixtures.ts";
-import { drainWebhookDeliveries } from "../apps/webhooks.ts";
+import { webhooksTask } from "../apps/webhook-queue.ts";
+import { sendDueWebhooks } from "../apps/webhooks.ts";
 import { sweepForgottenBrainStatements } from "../brain/forget.ts";
 import { expireEvents, workBrain } from "../brain/index.ts";
 import { removeLostRunSources } from "../brain/run-sources.ts";
@@ -191,13 +192,12 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   // Apps' events sent to company webhooks, through connect
-  // (src/apps/webhooks.ts).
+  // (src/apps/webhooks.ts): asked for as each is queued (webhook-queue.ts),
+  // every minute for what is tried again or whose asking failed.
   {
-    name: "apps.webhooks",
+    name: webhooksTask,
     period: "minute",
-    run: async (env) => {
-      await drainWebhookDeliveries(env);
-    },
+    run: sendDueWebhooks,
   },
   // The groups each person's own suite account is in, read again once its
   // token was minted since, which copied reader lists' groups count them
