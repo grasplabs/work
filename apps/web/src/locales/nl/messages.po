@@ -378,6 +378,10 @@ msgstr "{count, plural, one {‘{name}’ draait ook als het niet is goedgekeurd
 msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{count, plural, one {{first} en nog #} other {{first} en nog #}}"
 
+#: src/teammates/draft-review.tsx
+msgid "{count, plural, one {{name} read your mail with {to} of {days} for this.} other {{name} read your mails with {to} of {days} for this.}}"
+msgstr "{count, plural, one {{name} heeft hiervoor je mail met {to} van {days} gelezen.} other {{name} heeft hiervoor je mails met {to} van {days} gelezen.}}"
+
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
 msgid "{count, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
@@ -19534,6 +19538,10 @@ msgstr "Alleen een beheerder kan een upload wissen die met een team of iedereen 
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Alleen een beheerder reset de gegevens van een App: alle records zijn voorgoed weg en de huidige versie draait opnieuw zonder records."
+
+#: src/teammates/fact-notes.ts
+msgid "Only an earlier mail says this: {items}. Does it still hold?"
+msgstr "Alleen een eerdere mail zegt dit: {items}. Klopt dat nog?"
 
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."

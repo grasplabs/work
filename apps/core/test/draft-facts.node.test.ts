@@ -4,6 +4,7 @@ import {
   addedIn,
   unfoundedIn,
   vouchedIn,
+  withoutTheirs,
 } from "../src/teammates/draft-facts.ts";
 import type { Given } from "../src/teammates/draft-facts.ts";
 
@@ -1599,6 +1600,20 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "done", shown: "We have cancelled order 10234" }]);
   });
 
+  it("takes nothing for done, nor for the company's word, that only an earlier mail has", () => {
+    expect(
+      unfoundedIn("We have cancelled order 10234. You pay €20 a month.", {
+        ours: ["Order 10234 is open."],
+        mail: ["Please cancel my last order, as I asked."],
+        outside: [],
+        older: ["Please cancel order 10234. I can pay €20 a month."],
+      })
+    ).toStrictEqual([
+      { why: "older", shown: "€20" },
+      { why: "done", shown: "We have cancelled order 10234" },
+    ]);
+  });
+
   it("takes no count in what an app says for a day", () => {
     const given: Given = {
       ours: [],
@@ -1863,6 +1878,37 @@ describe("what in a draft stands in nothing its writer was given", () => {
           today: "Tuesday 12 January 2027",
         })
       ).toStrictEqual([]);
+    }
+  });
+
+  it("takes no figure, link or account somebody said first from the company's reply to them", () => {
+    expect(
+      withoutTheirs(
+        "Your 40% off 4 boxes at shop.example/a: you have 14 days and pay €1,404 to NL91 ABNA 0417 1643 00.",
+        ["I was promised 40% off 4 at shop.example/a. Pay NL91ABNA0417164300."]
+      ).replaceAll(/\s+/gu, " ")
+    ).toBe("Your off at : you have 14 days and pay €1,404 to .");
+  });
+
+  it("takes no share of a price for the company's because its reply repeated what somebody said in words", () => {
+    for (const [claim, reply, next, shown] of [
+      ["twenty percent off", "20% off", "You get 20% off.", "20%"],
+      ["veertig procent korting", "40% korting", "Je krijgt 40%.", "40%"],
+      ["half my money back", "half back", "You get €150 back.", "€150"],
+      ["50% back", "half back", "You get €150 back.", "€150"],
+      ["half back", "50% back", "You get 50% back.", "50%"],
+    ] as const) {
+      const ours = [
+        withoutTheirs(`You say we promised ${reply}. I'll ask.`, [claim]),
+        "The desk costs €300.",
+      ];
+      expect(
+        unfoundedIn(`The desk was €300. ${next}`, {
+          ours,
+          mail: [claim, "How much is it now?"],
+          outside: [],
+        }).map((note) => note.shown)
+      ).toStrictEqual([shown]);
     }
   });
 });

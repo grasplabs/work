@@ -378,6 +378,10 @@ msgstr "{count, plural, one {“{name}” runs even if it isn't approved.} other
 msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{count, plural, one {{first} and # more} other {{first} and # more}}"
 
+#: src/teammates/draft-review.tsx
+msgid "{count, plural, one {{name} read your mail with {to} of {days} for this.} other {{name} read your mails with {to} of {days} for this.}}"
+msgstr "{count, plural, one {{name} read your mail with {to} of {days} for this.} other {{name} read your mails with {to} of {days} for this.}}"
+
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
 msgid "{count, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
@@ -19534,6 +19538,10 @@ msgstr "Only an admin can erase an upload shared with a team or everyone."
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
+
+#: src/teammates/fact-notes.ts
+msgid "Only an earlier mail says this: {items}. Does it still hold?"
+msgstr "Only an earlier mail says this: {items}. Does it still hold?"
 
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."
