@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { withQuote } from "../composer/quote.ts";
 import { Question } from "../thread/thread-question.tsx";
 import { askedAbout } from "./about-file.tsx";
 import { ChangesView } from "./changes-view.tsx";
@@ -35,7 +36,8 @@ const wrote = (
   id: number,
   callId: string,
   title: string,
-  version: number
+  version: number,
+  format: "word" | "pdf" = "word"
 ): ChatMessage[] => [
   { id, role: "user", text: "And now?", at },
   {
@@ -46,7 +48,7 @@ const wrote = (
     tools: [],
     end: "done",
     calls: true,
-    documents: [{ callId, title, markdown: `${title} ${version}.` }],
+    documents: [{ callId, title, markdown: `${title} ${version}.`, format }],
     at,
   },
   {
@@ -111,6 +113,9 @@ const reads = (messages: readonly ChatMessage[]) => (
     <Opens callId="p1" title="Plan" version={1} />
   </ChatDocuments>
 );
+
+const which = () =>
+  document.querySelector<HTMLElement>("[data-which]")?.dataset.which;
 
 const older = () =>
   document.querySelector<HTMLElement>("[data-older]")?.dataset.older;
@@ -282,11 +287,55 @@ describe("where a document is read", () => {
         </I18nProvider>
       );
     });
+    escape();
+    expect(versionRead()).toBeUndefined();
     press(document.querySelector('[title="April plan.docx"]'));
     expect([
       document.querySelector("[role=dialog] h2")?.textContent,
       versionRead(),
     ]).toStrictEqual(["April  plan", "2"]);
+  });
+
+  it("knows a document by the name of an earlier file, and names the file that a change goes to over any version", () => {
+    shows(
+      <ChatDocuments
+        messages={[
+          ...wrote(1, "p1", "Plan", 1),
+          ...wrote(4, "p2", "plan", 2, "pdf"),
+        ]}
+        over={({ file }) => <p data-over={file.name} data-which={file.id} />}
+      >
+        <Opens callId="p1" title="Plan" version={1} />
+        <Question
+          asked={undefined}
+          chatId="chat"
+          message={{ text: askedAbout("Shorter.", "Plan.docx"), at }}
+        />
+      </ChatDocuments>
+    );
+    press(document.querySelector('[title="plan.pdf"]'));
+    const newest = [over(), which()];
+    expect([versionRead(), ...newest]).toStrictEqual([
+      "1",
+      "plan.pdf",
+      which(),
+    ]);
+    escape();
+    press(document.querySelector('[data-title="Plan"]'));
+    expect([versionRead(), over(), which()]).toStrictEqual(["0", ...newest]);
+  });
+
+  it("leaves words that are quoted as they are, also where they are a document's title", () => {
+    const host = shows(
+      <ChatDocuments messages={wrote(1, "p1", "Plan", 1)}>
+        <Question
+          asked={undefined}
+          chatId="chat"
+          message={{ text: withQuote("What is this?", "Plan"), at }}
+        />
+      </ChatDocuments>
+    );
+    expect(host.querySelector('[title="Plan.docx"]')).toBeNull();
   });
 
   it("names the tabs of changed cells where a version has another, and says how many it leaves out", () => {

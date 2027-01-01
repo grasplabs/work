@@ -110,14 +110,16 @@ const styles = stylex.create({
   }),
 });
 
-/** A document as the chat names it. */
+/** A document as the chat names it: by its newest version, which a change is made to, whichever shows. */
 export interface NamedDocument {
+  /** Which it is, whatever its versions are called. */
+  id: string;
   /** Its file's name. */
   name: string;
   /** What a question calls it by, which no other document of the chat is (`referenceTo`). */
   reference: string;
   mark: ReactNode;
-  /** Whether an older version of it shows: a change is made to the newest. */
+  /** Whether an older version of it shows. */
   older: boolean;
 }
 
@@ -308,7 +310,8 @@ const Reading = ({
   const shown = at === -1 ? versions.length - 1 : at;
   const version = versions[shown];
   const before = changes ? versions[shown - 1] : undefined;
-  if (version === undefined) {
+  const newest = versions.at(-1)?.document;
+  if (version === undefined || newest === undefined) {
     return null;
   }
   const { document } = version;
@@ -333,9 +336,10 @@ const Reading = ({
               covers: talkCovers,
               wide: talkWide,
               drawn: over({
-                name: workFile(document),
-                reference: referenceTo(document, documents),
-                mark: <DocumentMark document={document} small />,
+                id: keyOf(first),
+                name: workFile(newest),
+                reference: referenceTo(newest, documents),
+                mark: <DocumentMark document={newest} small />,
                 older: shown < versions.length - 1,
               }),
             }
@@ -358,14 +362,14 @@ const Reading = ({
       shown={keyOf(first)}
       files={documents.flatMap((all) => {
         const [one] = all;
-        const newest = all.at(-1);
-        return one === undefined || newest === undefined
+        const last = all.at(-1);
+        return one === undefined || last === undefined
           ? []
           : [
               {
                 id: keyOf(one.document),
-                name: workFile(newest.document),
-                icon: <DocumentMark document={newest.document} small />,
+                name: workFile(last.document),
+                icon: <DocumentMark document={last.document} small />,
               },
             ];
       })}
@@ -378,12 +382,12 @@ const Reading = ({
             }}
             onPick={(next) => {
               const { picked: _, ...rest } = opened;
-              const newest = { ...rest, of: versions.length };
+              const latest = { ...rest, of: versions.length };
               const older = versions[next]?.document;
               onOpened(
                 next === versions.length - 1 || older === undefined
-                  ? newest
-                  : { ...newest, picked: older }
+                  ? latest
+                  : { ...latest, picked: older }
               );
             }}
             shown={shown}
