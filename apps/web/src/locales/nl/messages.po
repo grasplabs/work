@@ -25329,6 +25329,10 @@ msgstr "App toch tonen"
 msgid "Show the chat"
 msgstr "Chat tonen"
 
+#: src/chat/documents/talk-over.tsx
+msgid "Show the chat, {unseen, plural, one {# new answer} other {# new answers}}"
+msgstr "Chat tonen, {unseen, plural, one {# nieuw antwoord} other {# nieuwe antwoorden}}"
+
 #: src/frame/ui-words.tsx
 msgid "Show the choices"
 msgstr "Toon de keuzes"

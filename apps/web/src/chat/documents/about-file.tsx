@@ -1,7 +1,14 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
@@ -32,6 +39,30 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  // In the box: under the pointer it shows as one thing, and a press puts the
+  // cursor in the words it goes with, as one on them does.
+  named: {
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    minWidth: 0,
+    marginBlock: "-2px",
+    marginInline: "-4px",
+    paddingBlock: "2px",
+    paddingInline: "4px",
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    font: "inherit",
+    color: "inherit",
+    cursor: "text",
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.accent },
+    },
+    transitionProperty: "background-color",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
+  },
   // Over the words in a bubble, in the bubble's own ink; pressed, it opens.
   asked: {
     marginBlock: 0,
@@ -49,7 +80,7 @@ const styles = stylex.create({
   // No line of its own for the way out: it is as high as the name.
   wayOut: {
     marginBlock: `calc(-1 * ${space["1"]})`,
-    marginInlineStart: `calc(-1 * ${space["1"]})`,
+    marginInlineStart: 0,
   },
 });
 
@@ -63,26 +94,34 @@ export interface AboutFile {
 /** The file in the box, and the way to ask about nothing in particular. */
 export const AboutInBox = ({
   about: { name, mark, onRemove },
-  onRemoved,
+  onWords,
 }: {
   about: AboutFile;
-  onRemoved: () => void;
+  /** Puts the cursor in the words of the box. */
+  onWords: () => void;
 }) => {
   const { t } = useLingui();
   return (
     <div data-slot="about-file" {...stylex.props(styles.file)}>
-      {mark}
-      <span {...stylex.props(visuallyHidden)}>
-        <Trans>About:</Trans>{" "}
-      </span>
-      <span title={name} {...stylex.props(styles.name)}>
-        {name}
-      </span>
+      <button
+        onClick={onWords}
+        tabIndex={-1}
+        type="button"
+        {...stylex.props(styles.named)}
+      >
+        {mark}
+        <span {...stylex.props(visuallyHidden)}>
+          <Trans>About:</Trans>{" "}
+        </span>
+        <span title={name} {...stylex.props(styles.name)}>
+          {name}
+        </span>
+      </button>
       <Button
         aria-label={t`Don't ask about ${name}`}
         onClick={() => {
           onRemove();
-          onRemoved();
+          onWords();
         }}
         size="icon-xs"
         style={styles.wayOut}

@@ -25329,6 +25329,10 @@ msgstr "App trotzdem anzeigen"
 msgid "Show the chat"
 msgstr "Chat anzeigen"
 
+#: src/chat/documents/talk-over.tsx
+msgid "Show the chat, {unseen, plural, one {# new answer} other {# new answers}}"
+msgstr "Chat anzeigen, {unseen, plural, one {# neue Antwort} other {# neue Antworten}}"
+
 #: src/frame/ui-words.tsx
 msgid "Show the choices"
 msgstr "Auswahl anzeigen"

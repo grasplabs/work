@@ -354,14 +354,15 @@ const nowOf = (
   label: string
 ): string | undefined => (isSettled ? undefined : (works ?? label));
 
-/** The last answer that says something, and how it starts. */
+/** The answers that say something, and how the last of them starts. */
 const saidIn = (messages: readonly ChatMessage[]): TalkNow["said"] => {
-  const last = messages.findLast(
-    (message) => message.role === "assistant" && message.text.trim() !== ""
+  const answers = messages.filter(
+    ({ role, text }) => role === "assistant" && text.trim() !== ""
   );
-  return last === undefined
-    ? undefined
-    : { id: last.id, words: linesOf(startOf(last.text)).split("\n")[0] ?? "" };
+  return {
+    ids: answers.map(({ id }) => id),
+    words: linesOf(startOf(answers.at(-1)?.text ?? "")).split("\n")[0] ?? "",
+  };
 };
 
 /** What `renderOver` draws over an open document, where that is given: with what goes on `now`. */

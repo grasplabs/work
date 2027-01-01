@@ -591,7 +591,7 @@ const overWords = ({
   files.length === 0 && quote === undefined && about === undefined ? null : (
     <PromptInputHeader style={about !== undefined && styles.cardAbout}>
       {about === undefined ? null : (
-        <AboutInBox about={about} onRemoved={toWords} />
+        <AboutInBox about={about} onWords={toWords} />
       )}
       {quote === undefined ? null : (
         <QuotedInBox

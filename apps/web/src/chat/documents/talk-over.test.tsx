@@ -16,7 +16,7 @@ const Talk = ({
   said,
   withSoul,
 }: {
-  said: { id: number; words: string };
+  said: { ids: number[]; words: string };
   withSoul: boolean;
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -34,7 +34,7 @@ const Talk = ({
   );
 };
 
-const shows = (said: { id: number; words: string }, withSoul = false) => {
+const shows = (said: { ids: number[]; words: string }, withSoul = false) => {
   act(() => {
     const host = document.createElement("div");
     document.body.append(host);
@@ -63,23 +63,26 @@ describe("the chat over a document", () => {
     document.body.replaceChildren();
   });
 
-  it("says how an answer starts that came while it was folded, until the person has seen it", () => {
-    shows({ id: 1, words: "Here is the plan." });
+  it("says how the answer that came while it was folded starts, and how many did, until the person has seen it", () => {
+    shows({ ids: [1], words: "Here is the plan." });
     expect(head()?.textContent).toBe("Grasp");
-    shows({ id: 2, words: "It is a week later now." });
-    expect(head()?.textContent).toBe("It is a week later now.");
+    shows({ ids: [1, 2, 3], words: "It is a week later now." });
+    expect(head()?.textContent).toBe("It is a week later now.2");
+    expect(head()?.getAttribute("aria-label")).toBe(
+      "Show the chat, 2 new answers"
+    );
     press();
     press();
     expect(head()?.textContent).toBe("Grasp");
   });
 
   it("never says Grasp for a Soul that is still being read", () => {
-    shows({ id: 1, words: "Here is the plan." }, true);
+    shows({ ids: [1], words: "Here is the plan." }, true);
     expect(head()?.textContent).toBe("");
   });
 
   it("draws its thread once it is opened, and keeps it out of reach while folded", () => {
-    shows({ id: 1, words: "Here is the plan." });
+    shows({ ids: [1], words: "Here is the plan." });
     expect(document.querySelector("[data-thread]")).toBeNull();
     press();
     const thread = document.querySelector("[data-thread]");
