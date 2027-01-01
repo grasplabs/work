@@ -27,7 +27,7 @@ import {
   space,
 } from "../lib/tokens.stylex";
 import type { LayoutStyle } from "../lib/utils";
-import { bubbleCorner, bubbleCut } from "./bubble.stylex";
+import { bubbleCorner, bubbleCut, bubbleRoom } from "./bubble.stylex";
 
 /** How a Bubble looks, from the strongest to no frame at all. */
 export type BubbleVariant =
@@ -140,10 +140,10 @@ const styles = stylex.create({
     maxWidth: "100%",
     minWidth: 0,
     margin: 0,
-    paddingBlock: `calc(${space["2"]} + ${space["1"]} / 2)`,
-    paddingInline: space["4"],
+    paddingBlock: bubbleRoom.block,
+    paddingInline: bubbleRoom.inline,
     border: "none",
-    borderRadius: `calc(${size.messageTextLine} / 2 + ${space["2"]} + ${space["1"]} / 2)`,
+    borderRadius: `calc(${size.messageTextLine} / 2 + ${bubbleRoom.block})`,
     cornerShape: "round",
     color: colors.foreground,
     fontFamily: font.sans,

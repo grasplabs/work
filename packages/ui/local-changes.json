@@ -75,6 +75,11 @@
     "since": "2026-12-24"
   },
   {
+    "path": "src/components/bubble.tsx",
+    "reason": "The room round a Bubble's words comes from bubbleRoom (bubble.stylex.ts), so a page can have tighter Bubbles whose corners still fit.",
+    "since": "2026-12-31"
+  },
+  {
     "path": "src/components/button-group.tsx",
     "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
     "since": "2026-12-01"

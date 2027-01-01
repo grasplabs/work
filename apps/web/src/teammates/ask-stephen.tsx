@@ -6,6 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { tintOf } from "../chat/chat-soul.ts";
 import { Composer } from "../chat/composer/composer.tsx";
 import { unavailableText } from "../chat/composer/models-unavailable.tsx";
 import { useBoxDraft } from "../chat/composer/use-ask.ts";
@@ -110,7 +111,7 @@ export const AskStephen = ({ children }: { children: ReactNode }) => {
           </span>
         </span>
       </Link>
-      <div {...stylex.props(styles.box)}>
+      <div {...stylex.props(styles.box, tintOf(stephen))}>
         <Composer
           onRetry={retry}
           personalUnavailable={modelsUnavailable?.why === "personal"}

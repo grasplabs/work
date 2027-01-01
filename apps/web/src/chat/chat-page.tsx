@@ -104,7 +104,7 @@ const rests = (
 /** The bar over a chat of Grasp's own: its title, renamed where it stands, or Stephen (`stephens`) where it was begun with him. */
 const OwnBar = ({
   chatId,
-  chat: { sourceNames, retitle },
+  chat: { sourceNames, retitle, view },
   summary,
   titled,
   name,
@@ -148,7 +148,10 @@ const OwnBar = ({
       />
     );
   return stephens ? (
-    <StephenBar menu={menu} />
+    <StephenBar
+      menu={menu}
+      read={{ ids: view.provenance.sources, names: sourceNames }}
+    />
   ) : (
     <ChatBar menu={menu}>
       {stage === "named" ? (
