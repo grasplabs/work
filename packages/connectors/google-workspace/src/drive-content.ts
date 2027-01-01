@@ -251,11 +251,14 @@ const contentOf = async (
   if (bytes === null || bytes.byteLength > maxReadBytes) {
     return { content: null, version, requests: 2 };
   }
+  const content = contentFrom(found, how, bytes);
+  if (content === null) {
+    return { content: null, version, requests: 2 };
+  }
   // Larger than Drive said, or an export, whose size only its bytes tell:
   // past what is left of the read, it is left for a read with room for
   // it, and its bytes are dropped here rather than held to the end of
   // the read. One past a whole read gets none (below).
-  const content = contentFrom(found, how, bytes);
   const size = contentBytes(content);
   const fits = size <= syncPageLimits.contentBytes;
   if (fits && size > room.left) {

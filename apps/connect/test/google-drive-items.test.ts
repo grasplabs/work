@@ -435,6 +435,14 @@ const salesOf = (ids: readonly string[]) => {
   }
 };
 
+/** Yields across the async hops of a stubbed file read. */
+const flush = async (): Promise<void> => {
+  for (let tick = 0; tick < 16; tick += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- yield one microtask turn at a time
+    await Promise.resolve();
+  }
+};
+
 const pdfOf = (text: string) => ({
   type: "file",
   contentType: pdf,
@@ -1276,14 +1284,15 @@ describe("the picked shared drives' content", () => {
     const next = await contentOf(connectionId, sales.id, ["price-list"]);
     expect({
       first: answeredOf(first),
-      asked,
+      membership: asked[0],
+      files: asked.slice(1).toSorted((one, other) => one.localeCompare(other)),
       next: answeredOf(next),
     }).toStrictEqual({
       first: forms.map((id) => [id, null]),
-      asked: [
-        `/drive/v3/drives/${sales.id}`,
-        ...forms.map((id) => `/drive/v3/files/${id}`),
-      ],
+      membership: `/drive/v3/drives/${sales.id}`,
+      files: forms
+        .map((id) => `/drive/v3/files/${id}`)
+        .toSorted((one, other) => one.localeCompare(other)),
       next: [["price-list", "file"]],
     });
   });
@@ -1314,7 +1323,8 @@ describe("the picked shared drives' content", () => {
     // character takes six bytes escaped.
     google.files.push(fileIn(sales.id, "escaped", { mimeType: docType }));
     google.contents.escaped = "\u0001".repeat(2 * 1024 * 1024);
-    // Two documents that fill a read, each half of it.
+    // Two documents that fill a read, each half of it: room for no file
+    // after them, even without content.
     const full = ["t0", "t1"];
     for (const id of full) {
       google.files.push(fileIn(sales.id, id, { mimeType: docType }));
@@ -1323,6 +1333,19 @@ describe("the picked shared drives' content", () => {
           contentBytes({ type: "text", text: "" })
       );
     }
+    // One document short of half by a null entry, beside text that isn't
+    // UTF-8: together with t0 they fill a read to the byte, so the null
+    // must be charged once.
+    google.files.push(
+      fileIn(sales.id, "near-full", { mimeType: docType }),
+      fileIn(sales.id, "garbled", { mimeType: docType })
+    );
+    google.contents["near-full"] = "x".repeat(
+      syncPageLimits.contentBytes / 2 -
+        contentBytes({ type: "text", text: "" }) -
+        contentBytes(null)
+    );
+    google.rawContents.garbled = new Uint8Array([0xff, 0xfe, 0x41]);
     // A file of 3 MiB that changes while its bytes come, so has none.
     sized("moved", 3 * 1024 * 1024);
     google.changesOnDownload = { moved: { version: "v-moved-2" } };
@@ -1335,6 +1358,8 @@ describe("the picked shared drives' content", () => {
       ...sheets,
       "escaped",
       ...full,
+      "near-full",
+      "garbled",
     ]);
     /** Reads `ids` as the Brain does, each read asking for what the last left. */
     const readWhole = async (ids: readonly string[]) => {
@@ -1376,7 +1401,10 @@ describe("the picked shared drives' content", () => {
       understated: await readWhole(["b0", "understated"]),
       sheets: await readWhole(sheets),
       escaped: await readWhole(["escaped", "after"]),
-      full: await readWhole(full),
+      full: await readWhole([...full, "after"]),
+      garbled: answeredOf(
+        await contentOf(connectionId, sales.id, ["t0", "near-full", "garbled"])
+      ),
       moved: await readWhole(["moved", ...many.slice(0, 13), "b0"]),
     }).toStrictEqual({
       // Three requests a file, 50 a call.
@@ -1405,7 +1433,16 @@ describe("the picked shared drives' content", () => {
         reads: 1,
         within: true,
       },
-      full: { found: { t0: "text", t1: "text" }, reads: 1, within: true },
+      full: {
+        found: { t0: "text", t1: "text", after: "file" },
+        reads: 2,
+        within: true,
+      },
+      garbled: [
+        ["t0", "text"],
+        ["near-full", "text"],
+        ["garbled", null],
+      ],
       // The room it held is given back to the large file after it.
       moved: {
         found: {
@@ -1424,9 +1461,9 @@ describe("the picked shared drives' content", () => {
     const underWay = new Set<string>();
     const asked: string[] = [];
     let most = 0;
-    const failing = new Set<string>();
+    const gates = new Map<string, PromiseWithResolvers<null>>();
     const answer = async (
-      route: string,
+      _route: string,
       options?: { path?: { item?: string } }
     ): Promise<unknown> => {
       const id = options?.path?.item;
@@ -1436,11 +1473,13 @@ describe("the picked shared drives' content", () => {
       underWay.add(id);
       most = Math.max(most, underWay.size);
       asked.push(id);
-      // Once one is to fail, the others take longer than it does.
-      await scheduler.wait(failing.size > 0 && !failing.has(id) ? 50 : 1);
-      underWay.delete(id);
-      if (failing.has(id)) {
-        throw new Error("Google is down");
+      const gate = Promise.withResolvers<null>();
+      gates.set(id, gate);
+      try {
+        await gate.promise;
+      } finally {
+        underWay.delete(id);
+        gates.delete(id);
       }
       // A form: nothing to download.
       return { id, mimeType: formType, version: "3", driveId: sales.id };
@@ -1452,20 +1491,90 @@ describe("the picked shared drives' content", () => {
     const ids = Array.from({ length: 12 }, (_, at) => `f${at}`);
     const readAll = async () =>
       await driveContent(
-        { ids, args: { place: sales.id }, deadline: Date.now() + 10_000 },
+        {
+          ids,
+          args: { place: sales.id },
+          deadline: Number.POSITIVE_INFINITY,
+        },
         api
       );
 
-    const read = await readAll();
-    expect({ ids: read.map(({ id }) => id), most }).toStrictEqual({
+    const reading = readAll();
+    await flush();
+    const started = [...gates.keys()].toSorted((one, other) =>
+      one.localeCompare(other)
+    );
+    // Release the newest in-flight request each time so files finish out of
+    // order while keeping three readers busy until none is left to start.
+    while (gates.size > 0) {
+      const id = [...gates.keys()].at(-1);
+      if (id !== undefined) {
+        gates.get(id)?.resolve(null);
+      }
+      // oxlint-disable-next-line no-await-in-loop -- let the freed reader start the next file
+      await flush();
+    }
+    const read = await reading;
+    expect({ started, ids: read.map(({ id }) => id), most }).toStrictEqual({
+      started: ["f0", "f1", "f2"],
       ids,
       most: 3,
     });
 
     asked.length = 0;
-    failing.add("f1");
-    await expect(readAll()).rejects.toThrow("Google is down");
-    expect({ underWay: underWay.size, asked }).toStrictEqual({
+    let settled = false;
+    const failingRead = (async () => {
+      try {
+        await readAll();
+        return "answered";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      } finally {
+        settled = true;
+      }
+    })();
+    await flush();
+    // Fail one while the other two stay held: the read must wait for them
+    // and start no fourth file.
+    gates.get("f1")?.reject(new Error("Google is down"));
+    await flush();
+    const afterFailure = {
+      settled,
+      underWay: [...underWay].toSorted((one, other) =>
+        one.localeCompare(other)
+      ),
+      asked: [...asked].toSorted((one, other) => one.localeCompare(other)),
+    };
+    // Let one sibling finish: one is still under way, so the read stays
+    // pending and still asks for no further file.
+    gates.get("f0")?.resolve(null);
+    await flush();
+    const afterFirstSibling = {
+      settled,
+      underWay: [...underWay],
+      asked: [...asked].toSorted((one, other) => one.localeCompare(other)),
+    };
+    // Let the last sibling finish: only now does the read reject.
+    gates.get("f2")?.resolve(null);
+    const outcome = await failingRead;
+    expect({
+      afterFailure,
+      afterFirstSibling,
+      outcome,
+      underWay: underWay.size,
+      asked: [...asked].toSorted((one, other) => one.localeCompare(other)),
+    }).toStrictEqual({
+      afterFailure: {
+        settled: false,
+        underWay: ["f0", "f2"],
+        asked: ["f0", "f1", "f2"],
+      },
+      afterFirstSibling: {
+        settled: false,
+        underWay: ["f2"],
+        asked: ["f0", "f1", "f2"],
+      },
+      outcome: "Google is down",
       underWay: 0,
       asked: ["f0", "f1", "f2"],
     });
