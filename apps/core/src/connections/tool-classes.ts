@@ -22,7 +22,6 @@ import type {
   ConnectionToolChoice,
   StandingToolChoice,
 } from "@grasp-os/shared/connector-tools";
-import { allInOrder } from "@grasp-os/shared/in-order";
 import type { PermissionObject, Authority } from "@grasp-os/shared/permissions";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -711,16 +710,27 @@ export const setToolChoicesAs = async (
 };
 
 /**
- * The classes of a connector's tools, from its server's list as it is now,
- * not as it was last kept; undefined for any other connection.
+ * `requireToolClassOn`, for the agent's call of a connection whose owner
+ * is known.
  */
-const listedClassesOf = async (
+const requireToolClassOf = async (
   env: Env,
-  { id, source }: Pick<ConnectionAccess, "id" | "source">
-): Promise<ClassedOwner["toolClasses"]> =>
-  source === "connector"
-    ? await env.CONNECT.connectorToolClasses(id)
-    : undefined;
+  owner: ClassedOwner,
+  action: string,
+  onHome = false
+): Promise<ClassedCall> => {
+  const [choices, on] = await Promise.all([
+    toolChoicesOf(env, [owner.id]),
+    toSuite(owner) ? classesOn(env) : [],
+  ]);
+  return toolChoiceGate(
+    owner,
+    action,
+    choiceIn(choices[owner.id], action),
+    on,
+    onHome
+  );
+};
 
 /**
  * Refuses a call of the chat's agent the gate of its connection refuses,
@@ -730,23 +740,15 @@ const listedClassesOf = async (
  * aren't gated: their admins approve each binding, tool by tool. `onHome`:
  * the call is the person's own Home's (`toolChoiceGate`). `read`: what
  * connect just said of the connection, where the caller asked it beside
- * other checks. `chosenAgain`: connect reads the tool's choice again before
- * anything comes of the call (its calls/tool-choices.ts).
+ * other checks.
  */
 export const requireToolClassOn = async (
   env: Env,
   authority: Authority,
   connection: ConnectionObject,
   action: string,
-  {
-    onHome = false,
-    read,
-    chosenAgain = false,
-  }: {
-    onHome?: boolean;
-    read?: readonly ConnectionAccess[] | undefined;
-    chosenAgain?: boolean;
-  } = {}
+  onHome = false,
+  read?: readonly ConnectionAccess[]
 ): Promise<ClassedCall> => {
   if (authority.subject.type !== "agent") {
     return {};
@@ -756,27 +758,17 @@ export const requireToolClassOn = async (
   if (access === undefined) {
     throw connectErrors.create("connect.connection_not_found");
   }
-  const listing = listedClassesOf(env, access);
-  // Listing may wait on the connector's own server, for seconds, and the
-  // choice read beside it is that much older. Safe only because connect asks
-  // all of it again before it sends: the admin's block, Never, a tool chosen
-  // or classed otherwise since, a paid one (its mcp/mcp-connectors.ts
-  // `connectorAction` and calls/tool-choices.ts `asChosen`).
-  // Should connect stop, the choice must be read after the list here. Where
-  // this is the last check of the choice, it is.
-  if (!chosenAgain) {
-    await listing;
-  }
-  const [listed, choices, on] = await allInOrder([
-    listing,
-    toolChoicesOf(env, [access.id]),
-    toSuite(access) ? classesOn(env) : [],
-  ]);
-  return toolChoiceGate(
-    { ...access, toolClasses: listed },
+  // A connector's tools are classed from its server's list as it is now,
+  // not as it was last kept. The choice is read only after it, as listing
+  // may wait on the connector's own server for seconds.
+  const classes =
+    access.source === "connector"
+      ? await env.CONNECT.connectorToolClasses(access.id)
+      : undefined;
+  return await requireToolClassOf(
+    env,
+    { ...access, toolClasses: classes },
     action,
-    choiceIn(choices[access.id], action),
-    on,
     onHome
   );
 };

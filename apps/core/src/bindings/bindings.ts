@@ -135,14 +135,8 @@ const capabilityFor = async (
     authority,
     connection,
     context.type === "home" ? homeReadPermission(action) : action,
-    {
-      onHome: context.type === "home",
-      read,
-      // Without a key it can only be made, never read as a held call's
-      // outcome is, for which connect asks no choice (its calls/call.ts
-      // `heldOutcome`).
-      chosenAgain: idempotencyKey === undefined,
-    }
+    context.type === "home",
+    read
   );
   const scope = {
     connectionId: connection.connectionId,

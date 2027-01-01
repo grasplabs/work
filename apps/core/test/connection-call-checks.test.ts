@@ -264,25 +264,14 @@ const changing =
     return read;
   };
 
-/** `change`, for certain after core has read both a connector's list and its tool's choice. */
-const onceRead = (change: () => Promise<void>): Record<string, Hook> => {
-  const listed = Promise.withResolvers<null>();
-  return {
-    connectorToolClasses: async (own) => {
-      try {
-        return await own();
-      } finally {
-        listed.resolve(null);
-      }
-    },
-    toolChoices: async (own) => {
-      const read = await own();
-      await listed.promise;
-      await change();
-      return read;
-    },
-  };
-};
+/** `change`, once core has read its tool's choice. */
+const onceRead = (change: () => Promise<void>): Record<string, Hook> => ({
+  toolChoices: async (own) => {
+    const read = await own();
+    await change();
+    return read;
+  },
+});
 
 /** What connect makes of the search `signed` in core, once it is sent: `held` where it waits for its person. */
 const sent = async (
@@ -309,19 +298,6 @@ describe("checks of a connection's call made at once", setUpTime, () => {
 
     await signedUngrantedCall(
       hooked({ chat: first, connect: { connectionAccess: later } }),
-      call,
-      search
-    );
-
-    await expect(met()).resolves.toBeTruthy();
-  });
-
-  it("are its connector's list and its tool's choice, for a call connect asks the choice of again", async () => {
-    const { call } = await setUp();
-    const { first, later, met } = beside();
-
-    await signedUngrantedCall(
-      hooked({ connect: { connectorToolClasses: first, toolChoices: later } }),
       call,
       search
     );
@@ -406,19 +382,17 @@ describe("the first refusal in order", setUpTime, () => {
 
   it("is that its connector's list can't be read, though its choices can't either", async () => {
     const { call } = await setUp();
-    const { first, later, met } = beside();
 
     await expect(
       outcome(
         signedUngrantedCall(
           hooked({
             connect: {
-              connectorToolClasses: async (own) => {
-                await first(own);
+              connectorToolClasses: async () => {
+                await Promise.resolve();
                 throw connectErrors.create("connect.server_unavailable");
               },
-              toolChoices: async (own) =>
-                await later(async () => await failing(own)),
+              toolChoices: failing,
             },
           }),
           call,
@@ -426,7 +400,6 @@ describe("the first refusal in order", setUpTime, () => {
         )
       )
     ).resolves.toBe("connect.server_unavailable");
-    await expect(met()).resolves.toBeTruthy();
   });
 });
 
@@ -563,27 +536,35 @@ describe(
       }
     );
 
-    it("stops the read of how a held call ended, for which connect asks no choice, in core", async () => {
-      const { mail, call } = await setUp();
+    it.each([
+      { what: "a call", key: undefined },
+      // Connect asks no choice for it.
+      {
+        what: "the read of how a held call ended",
+        key: `held:${crypto.randomUUID()}`,
+      },
+    ])(
+      "stops $what in core once its tool is set to Never while its connector's list loads",
+      async ({ key }) => {
+        const { mail, call } = await setUp();
 
-      await expect(
-        outcome(
-          signedUngrantedCall(
-            hooked({
-              connect: {
-                connectorToolClasses: async (own) => {
-                  const read = await own();
-                  await toolsChosen(mail.id, { "mail.search": "never" });
-                  return read;
+        await expect(
+          outcome(
+            signedUngrantedCall(
+              hooked({
+                connect: {
+                  connectorToolClasses: changing(async () => {
+                    await toolsChosen(mail.id, { "mail.search": "never" });
+                  }),
                 },
-              },
-            }),
-            call,
-            { ...search, idempotencyKey: `held:${crypto.randomUUID()}` }
+              }),
+              call,
+              { ...search, idempotencyKey: key }
+            )
           )
-        )
-      ).resolves.toBe("connect.tool_off");
-    });
+        ).resolves.toBe("connect.tool_off");
+      }
+    );
 
     it("leaves a mailbox no longer pointed at its person out of what is signed", async () => {
       const { mail, call } = await setUp();
