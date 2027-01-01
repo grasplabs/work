@@ -6,6 +6,7 @@ import {
   duration,
   font,
   media,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import {
@@ -31,6 +32,8 @@ import type { Leads } from "./quiet-rows.tsx";
 const ONE = "@container agents (width < 44rem)";
 /** Between two of them. */
 const GAP = "0.625rem";
+/** How far the keyboard focus outline stands below a name. */
+const RING = `${size.ringOffsetText} + ${size.ringWidth}`;
 
 const styles = stylex.create({
   row: {
@@ -59,6 +62,11 @@ const styles = stylex.create({
     position: "relative",
     flexShrink: 0,
     width: { default: "8rem", [media.maxSm]: "5.25rem" },
+  },
+  // Room for the two-line hint and the keyboard focus outline above it, so
+  // pointing moves nothing and neither the next row nor what follows is covered.
+  withHint: {
+    paddingBlockEnd: `calc(${RING} + 2 * ${font.textXsLine})`,
   },
   wide: {
     width: { default: "12.5rem", [media.maxSm]: "50%" },
@@ -148,8 +156,8 @@ const styles = stylex.create({
   // In the air under its name, so nothing moves for it. Who can't point sees it in its chat.
   hint: {
     position: "absolute",
-    insetBlockStart: "100%",
-    insetInline: `calc(${GAP} / -2)`,
+    insetBlockStart: `calc(100% + ${RING})`,
+    insetInline: { default: `calc(${GAP} / -2)`, [media.maxSm]: 0 },
     maxWidth: "none",
     marginInline: 0,
     pointerEvents: "none",
@@ -231,55 +239,61 @@ export const RoundSoul = ({
   onOpen?: (() => void) | undefined;
   /** What else can be done with it. */
   corner?: ReactNode;
-}) => (
-  <li
-    {...stylex.props(
-      styles.place,
-      chosen === "wide" && styles.wide,
-      chosen === "few" && styles.cell
-    )}
-  >
-    <Link
-      {...to}
-      aria-label={`${name}, ${line}`}
-      onClick={pressed(onOpen)}
+}) => {
+  const hasHint = !news && chosen === undefined;
+  return (
+    <li
       {...stylex.props(
-        stylex.defaultMarker(),
-        styles.link,
-        focusMarker,
-        focusCarrier
+        styles.place,
+        chosen === "wide" && styles.wide,
+        chosen === "few" && styles.cell,
+        hasHint && styles.withHint
       )}
     >
-      <span
+      <Link
+        {...to}
+        aria-label={`${name}, ${line}`}
+        onClick={pressed(onOpen)}
         {...stylex.props(
-          styles.circle,
-          state === "ready" && styles.ring,
-          state === "begun" && styles.begun
+          stylex.defaultMarker(),
+          styles.link,
+          focusMarker,
+          focusCarrier
         )}
       >
-        <SoulPortrait asleep={state === "asleep"} design={design} />
-      </span>
-      <span {...stylex.props(look.line, look.medium, styles.name, focusLabel)}>
-        {name}
-      </span>
-      <span
-        {...stylex.props(
-          look.muted,
-          styles.line,
-          !news && chosen === undefined && styles.hint,
-          chosen === "wide" && styles.sentence,
-          news && styles.news,
-          state === "ready" && styles.good
-        )}
-      >
-        {line}
-      </span>
-    </Link>
-    {corner === undefined ? null : (
-      <span {...stylex.props(styles.corner)}>{corner}</span>
-    )}
-  </li>
-);
+        <span
+          {...stylex.props(
+            styles.circle,
+            state === "ready" && styles.ring,
+            state === "begun" && styles.begun
+          )}
+        >
+          <SoulPortrait asleep={state === "asleep"} design={design} />
+        </span>
+        <span
+          {...stylex.props(look.line, look.medium, styles.name, focusLabel)}
+        >
+          {name}
+        </span>
+        <span
+          {...stylex.props(
+            look.muted,
+            styles.line,
+            hasHint && styles.hint,
+            chosen === "wide" && styles.sentence,
+            news && styles.news,
+            state === "ready" && styles.good
+          )}
+        >
+          {line}
+        </span>
+      </Link>
+      {corner === undefined ? null : (
+        <span {...stylex.props(styles.corner)}>{corner}</span>
+      )}
+    </li>
+  );
+};
 
 /** The way to one more. */
 export const RoundNew = () => {
