@@ -167,7 +167,7 @@ const styles = stylex.create({
     // Its figure stands in the middle, not its line.
     textBox: "trim-both cap alphabetic",
     color: colors.card,
-    animationName: counts,
+    animationName: { default: counts, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
     animationTimingFunction: EASE,
   },
