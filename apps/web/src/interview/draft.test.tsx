@@ -6,10 +6,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { typeInPrompt } from "../chat/test-typing.ts";
 import { Composer } from "./composer.tsx";
 import { holdInterview, releaseInterview } from "./kept.ts";
-import { useInterviewWords } from "./words.ts";
+import { muteMic } from "./mic.ts";
 
 // What someone types in an interview and didn't send yet, as the box goes
 // and comes back: on a pause, and while Stephen's summary has its place.
@@ -22,22 +21,22 @@ let sent: string[] = [];
 const Box = () => (
   <Composer
     doing="listening"
-    line={1}
     micTrouble={null}
-    names={useInterviewWords().tag}
+    onPause={undefined}
     onSend={(text) => {
       sent.push(text);
     }}
     onTalk={() => {}}
     onTyping={() => {}}
-    placeholder="Type your answer…"
-    said={null}
     talking={false}
   />
 );
 
 /** The box, drawn anew, and what stands in it. */
-const shown = async (): Promise<{ box: HTMLElement; text: string }> => {
+const shown = async (): Promise<{
+  box: HTMLTextAreaElement;
+  text: string;
+}> => {
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -49,11 +48,11 @@ const shown = async (): Promise<{ box: HTMLElement; text: string }> => {
     );
     await Promise.resolve();
   });
-  const box = host.querySelector<HTMLElement>('[role="textbox"]');
+  const box = host.querySelector("textarea");
   if (box === null) {
     throw new Error("No box to answer in");
   }
-  return { box, text: box.textContent };
+  return { box, text: box.value };
 };
 
 /** The box goes, as on a pause. */
@@ -64,9 +63,16 @@ const gone = (): void => {
   document.body.replaceChildren();
 };
 
-const write = async (box: HTMLElement, words: string): Promise<void> => {
+const write = async (
+  box: HTMLTextAreaElement,
+  words: string
+): Promise<void> => {
   await act(async () => {
-    typeInPrompt(box, words);
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(box, words);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
     await Promise.resolve();
   });
 };
@@ -74,6 +80,7 @@ const write = async (box: HTMLElement, words: string): Promise<void> => {
 describe("a half-typed answer", () => {
   afterEach(() => {
     gone();
+    muteMic(false);
     releaseInterview();
     sent = [];
   });
@@ -106,6 +113,42 @@ describe("a half-typed answer", () => {
       sent: ["I check every inv"],
       afterSending: "",
       another: "",
+    });
+  });
+
+  it("shows the muted state first in a voice-only interview instead of saying it is listening", async () => {
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    const host = document.createElement("div");
+    document.body.append(host);
+    muteMic(true);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <Composer
+            doing="listening"
+            micTrouble={null}
+            onPause={undefined}
+            onSend={() => {}}
+            onTalk={() => {}}
+            onTyping={() => {}}
+            talking
+            voiceOnly
+          />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+    });
+    const mutedText = host.textContent;
+    await act(async () => {
+      muteMic(false);
+      await Promise.resolve();
+    });
+    const unmutedText = host.textContent;
+
+    expect({ mutedText, unmutedText }).toStrictEqual({
+      mutedText: "Your microphone is off",
+      unmutedText: "I’m listening",
     });
   });
 });

@@ -320,6 +320,7 @@ export const rpcParamNames: ParamNames = {
   },
   "InterviewRpc": {
     "approve": ["facts"],
+    "cards": [],
     "closeVoice": ["pass"],
     "delete": [],
     "giveFeedback": ["feedback"],

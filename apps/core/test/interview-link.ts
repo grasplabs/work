@@ -176,6 +176,7 @@ export const interviewOf = (
       await on(async (interview) => await interview.remindLater(at)),
     giveFeedback: async (feedback) =>
       await on(async (interview) => await interview.giveFeedback(feedback)),
+    cards: async () => await on(async (interview) => await interview.cards()),
     openVoice: async (open) =>
       await on(async (interview) => await interview.openVoice(open)),
     closeVoice: async (pass) => {

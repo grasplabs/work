@@ -227,6 +227,7 @@ import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
 import { OnboardingErasure } from "./erasure.ts";
+import type { CardsInput } from "./interview-cards.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -471,6 +472,21 @@ const waits = (id: string, known: Set<string>, waited: Set<string>) =>
 
 /** Most calls one link makes in a minute: a person talks far slower. */
 const linkCallsPerMinute = 60;
+
+/** Most times a day one interview has its cards put together (`cardsFor`): once a read-back, and a talk has few. */
+const cardsPerDay = 12;
+
+/**
+ * How often each person had their interview's cards put together on one
+ * day (`cardsPerDay`), under `cards_asked:<person>`: survives the store
+ * restarting, resets on the next day, and goes when the interview is
+ * erased (`#erase`) or withdrawn (`#withdrawOnce`).
+ */
+const cardsAskedPrefix = "cards_asked:";
+const cardsAskedSchema = z.object({
+  day: z.string(),
+  count: z.int().nonnegative(),
+});
 
 /** Why someone's interview refused a request (interview-rpc.ts). */
 export type LinkRefusal =
@@ -2941,6 +2957,46 @@ export class Onboarding extends CoreObject {
     return kept ? answered({ feedback: words }) : refused("interview.invalid");
   }
 
+  /**
+   * What the cards at the end of their interview are made from
+   * (interview-cards.ts), for the account it belongs to: their interview as
+   * kept, while they take part, and at most `cardsPerDay` times a day.
+   */
+  cardsFor(
+    account: string,
+    now: string = new Date().toISOString()
+  ): LinkAnswer<CardsInput> {
+    const found = this.#onLink({ account }, now, "save");
+    if (!found.ok) {
+      return found;
+    }
+    const { person } = found.value;
+    const taking = this.#participating(person.id);
+    if (taking !== null) {
+      return refused(taking);
+    }
+    const day = now.slice(0, 10);
+    const key = `${cardsAskedPrefix}${person.id}`;
+    return this.ctx.storage.transactionSync((): LinkAnswer<CardsInput> => {
+      const held = this.ctx.storage.kv.get(key);
+      const asked = held === undefined ? null : cardsAskedSchema.parse(held);
+      const count = asked?.day === day ? asked.count : 0;
+      if (count >= cardsPerDay) {
+        return refused("interview.rate_limited");
+      }
+      const progress = this.#held(person.id);
+      if (progress === null) {
+        return refused("interview.invalid");
+      }
+      this.ctx.storage.kv.put(key, { day, count: count + 1 });
+      const { lines, facts } = progress;
+      return answered({
+        kind: this.#kindOf(person.id, found.value.roster),
+        progress: { lines, facts },
+      });
+    });
+  }
+
   /** What `person` wrote with their rating; null when nothing. */
   #feedbackOf(person: string): string | null {
     const [row] = this.#db
@@ -3081,6 +3137,7 @@ export class Onboarding extends CoreObject {
     let opened = false;
     const forgetting = this.ctx.storage.transactionSync(() => {
       const queued = this.#queueSpokenOf(person.id);
+      this.ctx.storage.kv.delete(`${cardsAskedPrefix}${person.id}`);
       this.#db
         .update(participations)
         .set({ withdrawnAt: now })
@@ -10749,6 +10806,7 @@ export class Onboarding extends CoreObject {
   #erase(person: string, at: string): string[] {
     // The deck may hold what they told: put together again without them.
     this.#deck.forget();
+    this.ctx.storage.kv.delete(`${cardsAskedPrefix}${person}`);
     const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
     this.#invalidateTeamChecks(person);

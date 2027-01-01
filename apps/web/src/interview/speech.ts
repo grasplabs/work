@@ -14,7 +14,7 @@ import {
   loudnessOf,
 } from "../voice/clips.ts";
 import { interviewCall, labInviteId } from "./api.ts";
-import { scheduleOf, wordsOf } from "./spoken.tsx";
+import { scheduleOf, wordsOf } from "./spoken.ts";
 
 // The interviewer's voice in the interview (prototype `data/voice.ts`):
 // lines said through core's `POST /api/speech` for the session's
@@ -509,6 +509,7 @@ const playHeard = (
 ): void => {
   const began = performance.now();
   const schedule: Schedule = [];
+  let audible = true;
   let waitingForMore: (() => void) | null = null;
   const shown = (): void => {
     setLine({
@@ -516,7 +517,7 @@ const playHeard = (
       text: said.text,
       schedule: [...schedule],
       began,
-      audible: true,
+      audible,
     });
   };
   const begin = (at: number, own: Clip): void => {
@@ -531,6 +532,7 @@ const playHeard = (
         reached: piece.from + reached,
       }))
     );
+    audible = own.audio !== null;
     shown();
     // The piece after it is needed next: it goes ahead of what is fetched ahead.
     hurryPiece(said, at + 1);

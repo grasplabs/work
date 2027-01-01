@@ -1,188 +1,174 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
-import { Button } from "@grasp-os/ui/components/button";
+import { interviewerName } from "@grasp-os/shared/onboarding";
 import { Icon, PencilIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
-import { fadeIn } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  font,
-  media,
-  radius,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useRef, useState } from "react";
+import type { FocusEvent, KeyboardEvent } from "react";
 
+import { useBeat } from "./beat.ts";
+import { face } from "./face.stylex.ts";
 import { Marked } from "./marked-words.tsx";
-import { useSmoothWords } from "./smooth-words.ts";
+import { wordsOf } from "./spoken.ts";
 import { lineRow } from "./transcript-looks.stylex.ts";
 import { useInterviewWords } from "./words.ts";
 
-// How a line of the transcript looks: a chat. Stephen's lines at the
-// start, his name over each turn, no bubble; theirs at the end in a soft
-// bubble, as a message they sent. A line is removed from a small bin that
-// shows under a pointer resting on the line or with the keyboard on it,
-// and always, quietly, on a touch screen. Every line wraps evenly, so no
-// word is left alone.
+// A line of the transcript, as in a chat with a Soul: what each says in a
+// bubble, his at the start and theirs at the end, nobody's name on it. Words
+// come in one after another on an even beat. Their own line has a pencil
+// beside it: in the line they put right what they said, or take it out.
 
-/** A line where it stands in the conversation: its place is how core removes it. */
+/** A line where it stands in the conversation. */
 export interface Placed {
   line: InterviewLine;
-  place: number;
-  /** It starts a turn: the one before was the other's, or there was none. */
-  starts: boolean;
-  /** His line as far as he has said it, while he says it: not to be removed yet. */
-  saying?: boolean;
-  /** One of his quick guide's lines: kept on this page only, not to be removed. */
-  guide?: boolean;
+  /** Its place in the conversation as kept, which it is put right and removed by; none for one that isn't kept, or not yet. */
+  place: number | null;
+  /** It is being said now. */
+  saying: boolean;
+  /** It came after the talk opened: its words come in one after another. */
+  fresh: boolean;
+  /** The last of theirs: its pencil stands there without being pointed at. */
+  newest: boolean;
 }
 
-/** A screen without a resting pointer: the bin can't wait for one, so it stays, quietly. */
-const touch = "@media not ((hover: hover) and (pointer: fine))";
+const focus = stylex.keyframes({ from: { opacity: 0, filter: "blur(4px)" } });
+const appears = stylex.keyframes({ from: { opacity: 0 } });
 
 const styles = stylex.create({
-  // A word's fade ends with it: a finished one holds no animation the page keeps weighing.
-  word: { animationFillMode: "backwards" },
-  // The bin: hidden till a pointer rests on its line or the keyboard reaches it; quiet on touch.
-  bin: {
+  row: { display: "flex", width: "100%", minWidth: 0 },
+  end: { justifyContent: "flex-end" },
+  bubble: {
+    position: "relative",
+    boxSizing: "border-box",
+    minWidth: 0,
+    maxWidth: "88%",
+    paddingInline: "13px",
+    paddingBlock: "7px",
+    borderRadius: "19px",
+    fontFamily: font.sans,
+    fontSize: "1rem",
+    lineHeight: "1.5rem",
+    color: face.ink,
+  },
+  his: { backgroundColor: face.his },
+  theirs: {
+    maxWidth: "calc(88% - 8px)",
+    backgroundColor: face.theirs,
+  },
+  // From the bubble to its button nothing lets go of it.
+  bridge: {
+    "::before": {
+      content: "",
+      position: "absolute",
+      insetBlock: 0,
+      insetInline: "-40px 100%",
+    },
+  },
+  words: { margin: 0, overflowWrap: "anywhere" },
+  word: {
+    animationName: { default: focus, [media.reducedMotion]: "none" },
+    animationDuration: "300ms",
+    animationTimingFunction: "ease-out",
+    animationFillMode: "backwards",
+  },
+  removed: { color: face.soft, fontStyle: "italic" },
+  // In the middle of the bubble's height, beside it.
+  beside: {
+    position: "absolute",
+    insetBlockStart: "50%",
+    display: "grid",
+    placeItems: "center",
+    width: "2rem",
+    height: "2rem",
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: "50%",
+    color: face.ink,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": face.touch,
+      ":focus-visible": face.touch,
+    },
+    cursor: "pointer",
+    transform: "translateY(-50%)",
     opacity: {
       default: 0,
-      [touch]: 0.55,
-      [stylex.when.ancestor(":hover", lineRow)]: 1,
-      [stylex.when.ancestor(":focus-within", lineRow)]: 1,
+      [stylex.when.ancestor(":hover", lineRow)]: 0.55,
+      ":hover": 1,
+      ":focus-visible": 1,
     },
-    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
-    transitionDuration: duration.ui,
+    transitionProperty: "opacity, background-color",
+    transitionDuration: "150ms",
+    animationName: appears,
+    animationDuration: "250ms",
   },
-  line: {
-    textWrap: "pretty",
-    overflowWrap: "anywhere",
-    margin: 0,
+  before: { insetInlineEnd: "calc(100% + 5px)" },
+  after: { insetInlineStart: "calc(100% + 5px)" },
+  // Without a mouse nothing is pointed at: every pencil stands there, quietly.
+  stands: {
+    opacity: { default: 0.55, ":hover": 1, ":focus-visible": 1 },
   },
-  // While his words come, lines break as they fill: evened out they would move as each word comes.
-  coming: { textWrap: "wrap" },
-  // In the sans of theirs: the transcript is a record to read, the serif is for the stage.
-  his: {
-    fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: 1.55,
-    color: colors.foreground,
-  },
-  theirs: {
-    fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: 1.55,
-    color: colors.bodyForeground,
-  },
-  removed: {
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    fontStyle: "italic",
-    color: colors.mutedForeground,
-  },
-  who: {
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    fontWeight: font.weightMedium,
-    letterSpacing: font.trackingUi,
-    color: colors.mutedForeground,
-    whiteSpace: "nowrap",
-  },
-  whoThem: { color: colors.pine },
-
-  chatHis: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
-    columnGap: space["3"],
-    alignItems: "start",
-  },
-  chatHead: {
-    gridColumn: "1 / -1",
-    display: "flex",
-    alignItems: "center",
-    gap: space["3"],
-    paddingBlockEnd: space["1"],
-  },
-  chatHisText: { gridColumn: "1" },
-  // The bubble's tools, side by side, shown as the bin is: never squeezed by a long bubble, and
-  // at its foot, where a long one ends, a little apart from it.
-  tools: {
-    display: "inline-flex",
-    alignItems: "center",
-    flexShrink: 0,
-    gap: space["1"],
-    alignSelf: "flex-end",
-    paddingBlockEnd: space["1"],
+  standsOnTouch: {
+    opacity: {
+      default: 0,
+      "@media (hover: none)": 0.55,
+      [stylex.when.ancestor(":hover", lineRow)]: 0.55,
+      ":hover": 1,
+      ":focus-visible": 1,
+    },
   },
   editing: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-end",
-    gap: space["1"],
-    paddingInlineStart: "15%",
-  },
-  bubbleEditing: {
     width: "100%",
-    boxSizing: "border-box",
-    boxShadow: `inset 0 0 0 1px ${colors.border}`,
+    maxWidth: "100%",
+    boxShadow: `0 0 0 2px ${face.mark}`,
   },
-  // The words typed where they stood: no box, no ring, the bubble round them.
+  // Typed where the words stood: the bubble is the field.
   field: {
     display: "block",
     width: "100%",
+    margin: 0,
     padding: 0,
     borderWidth: 0,
     backgroundColor: "transparent",
+    color: "inherit",
+    font: "inherit",
     resize: "none",
     outline: "none",
     fieldSizing: "content",
-    caretColor: colors.foreground,
+    caretColor: face.mark,
   },
-  hint: {
-    fontFamily: font.sans,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    color: colors.mutedForeground,
-  },
-  chatTheirs: {
+  editor: {
     display: "flex",
-    flexDirection: "row-reverse",
-    alignItems: "center",
+    flexDirection: "column",
+    alignItems: "flex-end",
     gap: space["2"],
-    paddingInlineStart: "15%",
+    width: "calc(88% - 8px)",
   },
-  bubble: {
-    minWidth: 0,
-    paddingInline: space["4"],
-    paddingBlock: space["2"],
-    borderRadius: radius.xl,
-    borderEndEndRadius: radius.sm,
-    // The veil of ink on the page's own ground, so nothing behind shows through it.
-    backgroundColor: colors.background,
-    backgroundImage: `linear-gradient(${colors.secondary}, ${colors.secondary})`,
+  acts: { display: "flex", gap: space["2"] },
+  act: {
+    minHeight: "2.25rem",
+    margin: 0,
+    paddingBlock: 0,
+    paddingInline: "14px",
+    borderWidth: 0,
+    borderRadius: "99px",
+    fontFamily: font.sans,
+    fontSize: "0.9rem",
+    color: face.ink,
+    backgroundColor: { default: face.touch, ":hover": face.touchLit },
+    cursor: "pointer",
+  },
+  keep: {
+    color: "#fff",
+    backgroundColor: { default: face.pill, ":hover": face.pillLit },
   },
 });
 
-/** The small bin that removes a line, once confirmed. */
-const Bin = ({ label, onRemove }: { label: string; onRemove: () => void }) => (
-  <span {...stylex.props(styles.bin)}>
-    <Button
-      aria-label={label}
-      onClick={onRemove}
-      size="icon-xs"
-      tooltip={label}
-      variant="ghost"
-    >
-      <Icon icon={TrashIcon} />
-    </Button>
-  </span>
-);
-
-/** How many words of a line its remove button names it by. */
+/** How many words of a line its button names it by. */
 const namingWords = 6;
 
 /** The first words of `text`, to name its line by. */
@@ -192,286 +178,270 @@ const startOf = (text: string): string => {
   return words.length > namingWords ? `${start}…` : start;
 };
 
-/** A word with the space after it. */
-const WORD = /\S+\s*|\s+/gu;
-
-/**
- * `text` as it grows: what stood there when it was first drawn stands, and
- * each word that comes after fades in once whole, as the chat's answer does
- * (Damsko's Markdown `Words`). Each keeps its place as its key, so a word
- * never fades twice.
- */
-const FadingWords = ({ text }: { text: string }) => {
-  const [plain, setPlain] = useState(text.length);
-  // Written again shorter (his line corrected as he was talked over): what stands is not news.
-  if (text.length < plain) {
-    setPlain(text.length);
-  }
-  if (text.length <= plain) {
-    return text;
-  }
-  const parts: ReactNode[] = [text.slice(0, plain)];
-  for (const word of text.slice(plain).matchAll(WORD)) {
-    const at = plain + word.index;
-    parts.push(
-      <span key={at} {...stylex.props(fadeIn, styles.word)}>
-        {word[0]}
-      </span>
-    );
-  }
-  return parts;
-};
-
-/** The words of one line, in whose voice they are, with what he marked in theirs. */
-const Words = ({
-  line,
-  extra,
-  streaming = false,
-}: {
-  line: InterviewLine;
-  extra?: stylex.StyleXStyles;
-  /** His line as he says it: its words come in smoothly. */
-  streaming?: boolean;
-}) => {
-  const { t } = useLingui();
-  const smooth = useSmoothWords(line.text, streaming);
+/** The words of one line, with what he marked in theirs once all of them stand. */
+const Words = ({ line, fresh }: { line: InterviewLine; fresh: boolean }) => {
   const names = useInterviewWords().tag;
-  const stephen = line.from === "stephen";
-  if (line.removed === true) {
-    return (
-      <p {...stylex.props(styles.line, styles.removed, extra)}>
-        {stephen ? t`A message of mine, removed.` : t`Removed.`}
-      </p>
-    );
-  }
+  const words = wordsOf(line.text);
+  const shown = useBeat(words.length, fresh);
+  // Those there when it was first drawn are no news.
+  // oxlint-disable-next-line react/hook-use-state -- read once
+  const [stood] = useState(shown);
+  const marks = line.marks ?? [];
   return (
-    <p
-      {...stylex.props(
-        styles.line,
-        stephen ? styles.his : styles.theirs,
-        streaming && styles.coming,
-        extra
-      )}
-    >
-      {stephen ? (
-        <FadingWords text={smooth} />
+    <p {...stylex.props(styles.words)}>
+      {marks.length > 0 && shown === words.length ? (
+        <Marked marks={marks} names={names} text={line.text} />
       ) : (
-        <Marked marks={line.marks ?? []} names={names} text={line.text} />
+        words.slice(0, shown).map(({ word, start }, at) => (
+          <span key={start} {...stylex.props(at >= stood && styles.word)}>
+            {word}
+          </span>
+        ))
       )}
     </p>
   );
 };
 
-/** The bin for a line, or nothing once it is removed. */
-const BinFor = ({
-  line,
-  who,
+/** A line of his; one that is kept can be taken out, from a bin beside it under the pointer or the keyboard. */
+const HisLine = ({
+  placed: { line, saying, fresh, place },
   onRemove,
 }: {
-  line: InterviewLine;
-  who: string;
+  placed: Placed;
   onRemove: () => void;
 }) => {
   const { t } = useLingui();
-  if (line.removed === true) {
-    return <span />;
-  }
+  const who = interviewerName;
   const words = startOf(line.text);
+  const label = t`Remove ${who}’s message: ${words}`;
   return (
-    <Bin
-      label={
-        line.from === "stephen"
-          ? t`Remove ${who}’s message: ${words}`
-          : t`Remove your message: ${words}`
-      }
-      onRemove={onRemove}
-    />
-  );
-};
-
-/** Who spoke, as a short label: his name, or "You". */
-const Who = ({ stephen, who }: { stephen: boolean; who: string }) => {
-  const { t } = useLingui();
-  return (
-    <span {...stylex.props(styles.who, !stephen && styles.whoThem)}>
-      {stephen ? who : t({ message: "You", context: "the person interviewed" })}
-    </span>
+    <div {...stylex.props(styles.row, lineRow)}>
+      <div {...stylex.props(styles.bubble, styles.his)}>
+        <Words fresh={fresh} line={line} />
+        {saying || place === null ? null : (
+          <button
+            aria-label={label}
+            onClick={onRemove}
+            title={t`Remove`}
+            type="button"
+            {...stylex.props(styles.beside, styles.after, focusRing)}
+          >
+            <Icon icon={TrashIcon} />
+          </button>
+        )}
+      </div>
+    </div>
   );
 };
 
 /**
- * Their line, open to put right in its own bubble: the words as they
- * stand, Enter keeps them, Escape leaves them as they were. No ring: the
- * bubble's edge and the caret say where the words go.
+ * Their line, open to put right in its own bubble: Enter keeps the words,
+ * Escape leaves them as they were, and so it is taken out.
  */
 const LineEditor = ({
   text,
   onSave,
   onCancel,
+  onRemove,
 }: {
   text: string;
   onSave: (text: string) => void;
   onCancel: () => void;
+  onRemove: () => void;
 }) => {
   const { t } = useLingui();
-  const [words, setWords] = useState(text);
+  const [draft, setDraft] = useState(text);
   const save = () => {
-    const kept = words.trim();
+    const kept = draft.trim();
     if (kept === "") {
       onCancel();
-      return;
+    } else {
+      onSave(kept);
     }
-    onSave(kept);
   };
+  const editor = useRef<HTMLDivElement>(null);
+  /** They went on with something else: what they wrote is kept. */
+  const leaves = (event: FocusEvent) => {
+    if (editor.current?.contains(event.relatedTarget) !== true) {
+      save();
+    }
+  };
+  /** Escape leaves the editor first without closing the transcript sheet behind it. */
+  const cancelOnEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+      onCancel();
+    }
+  };
+  const words = startOf(text);
   return (
-    <div {...stylex.props(styles.editing)}>
-      <div {...stylex.props(styles.bubble, styles.bubbleEditing)}>
+    <div ref={editor} {...stylex.props(styles.editor)}>
+      <div {...stylex.props(styles.bubble, styles.theirs, styles.editing)}>
         <textarea
           aria-label={t`Your message`}
           autoFocus
           maxLength={interviewLimits.line}
-          onBlur={save}
+          onBlur={leaves}
           onChange={(event) => {
-            setWords(event.target.value);
+            setDraft(event.target.value);
           }}
           onFocus={(event) => {
             const end = event.currentTarget.value.length;
             event.currentTarget.setSelectionRange(end, end);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              // Only the change is put away, not the transcript.
-              event.stopPropagation();
-              event.preventDefault();
-              onCancel();
-            } else if (event.key === "Enter" && !event.shiftKey) {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               save();
+            } else {
+              cancelOnEscape(event);
             }
           }}
           rows={1}
-          value={words}
-          {...stylex.props(styles.line, styles.theirs, styles.field)}
+          value={draft}
+          {...stylex.props(styles.field)}
         />
       </div>
-      <span {...stylex.props(styles.hint)}>
-        {t`Enter to keep · Esc to leave it`}
-      </span>
-    </div>
-  );
-};
-
-/** A line of theirs, in a bubble at the end; under a resting pointer it can be put right or removed. */
-const TheirChatLine = ({
-  line,
-  onRemove,
-  onEdit,
-}: {
-  line: InterviewLine;
-  onRemove: () => void;
-  onEdit?: ((text: string) => void) | undefined;
-}) => {
-  const { t } = useLingui();
-  // The words the editor opened with, while it is open.
-  const [editing, setEditing] = useState<string | null>(null);
-  if (line.removed === true) {
-    return (
-      <div {...stylex.props(styles.chatTheirs)}>
-        <Words line={line} />
-      </div>
-    );
-  }
-  if (editing !== null && onEdit !== undefined) {
-    return (
-      <LineEditor
-        onCancel={() => {
-          setEditing(null);
-        }}
-        onSave={(text) => {
-          setEditing(null);
-          if (text !== editing) {
-            // What they went on to say meanwhile was added to the line: it stays, after the words put right.
-            const added = line.text.startsWith(editing)
-              ? line.text.slice(editing.length)
-              : "";
-            // A line holds so much: what no longer fits goes from the words put right.
-            const room = Math.max(0, interviewLimits.line - added.length);
-            onEdit(`${text.slice(0, room)}${added}`);
-          }
-        }}
-        text={editing}
-      />
-    );
-  }
-  const words = startOf(line.text);
-  return (
-    <div {...stylex.props(styles.chatTheirs, lineRow)}>
-      <div {...stylex.props(styles.bubble)}>
-        <Words line={line} />
-      </div>
-      <span {...stylex.props(styles.bin, styles.tools)}>
-        {onEdit === undefined ? null : (
-          <Button
-            aria-label={t`Edit your message: ${words}`}
-            onClick={() => {
-              setEditing(line.text);
-            }}
-            size="icon-xs"
-            tooltip={t({
-              message: "Edit",
-              context: "a message of theirs in the transcript",
-            })}
-            variant="ghost"
-          >
-            <Icon icon={PencilIcon} />
-          </Button>
-        )}
-        <Button
+      <div {...stylex.props(styles.acts)}>
+        <button
           aria-label={t`Remove your message: ${words}`}
+          onBlur={leaves}
           onClick={onRemove}
-          size="icon-xs"
-          tooltip={t`Remove`}
-          variant="ghost"
+          onKeyDown={cancelOnEscape}
+          type="button"
+          {...stylex.props(styles.act, focusRing)}
         >
-          <Icon icon={TrashIcon} />
-        </Button>
-      </span>
+          {t`Remove`}
+        </button>
+        <button
+          onBlur={leaves}
+          onClick={save}
+          onKeyDown={cancelOnEscape}
+          type="button"
+          {...stylex.props(styles.act, styles.keep, focusRing)}
+        >
+          {t`Save`}
+        </button>
+      </div>
     </div>
   );
 };
 
-/** A line of the chat, his at the start, theirs at the end in a bubble. */
-export const ChatLine = ({
-  placed,
-  who,
+/** A line of theirs, with its pencil. */
+const TheirLine = ({
+  placed: { line, saying, fresh, place, newest },
   onRemove,
   onEdit,
 }: {
   placed: Placed;
-  who: string;
   onRemove: () => void;
-  onEdit?: (text: string) => void;
+  onEdit: ((text: string) => void) | undefined;
 }) => {
-  if (placed.line.from === "stephen") {
+  const { t } = useLingui();
+  // The words the editor opened with, while it is open.
+  const [editing, setEditing] = useState<string | null>(null);
+  if (editing !== null && onEdit !== undefined) {
     return (
-      <div {...stylex.props(styles.chatHis, lineRow)}>
-        {placed.starts ? (
-          <div {...stylex.props(styles.chatHead)}>
-            <Who stephen who={who} />
-          </div>
-        ) : null}
-        <Words
-          extra={styles.chatHisText}
-          line={placed.line}
-          streaming={placed.saying === true}
+      <div {...stylex.props(styles.row, styles.end)}>
+        <LineEditor
+          onCancel={() => {
+            setEditing(null);
+          }}
+          onRemove={() => {
+            setEditing(null);
+            onRemove();
+          }}
+          onSave={(text) => {
+            setEditing(null);
+            if (text !== editing) {
+              // What they went on to say meanwhile was added to the line: it stays, after the words put right.
+              const added = line.text.startsWith(editing)
+                ? line.text.slice(editing.length)
+                : "";
+              // A line holds so much: what no longer fits goes from the words put right.
+              const room = Math.max(0, interviewLimits.line - added.length);
+              onEdit(`${text.slice(0, room)}${added}`);
+            }
+          }}
+          text={editing}
         />
-        {placed.saying === true || placed.guide === true ? null : (
-          <BinFor line={placed.line} onRemove={onRemove} who={who} />
-        )}
       </div>
     );
   }
+  const words = startOf(line.text);
   return (
-    <TheirChatLine line={placed.line} onEdit={onEdit} onRemove={onRemove} />
+    <div {...stylex.props(styles.row, styles.end, lineRow)}>
+      <div {...stylex.props(styles.bubble, styles.theirs, styles.bridge)}>
+        <Words fresh={fresh} line={line} />
+        {saying || place === null ? null : (
+          <button
+            aria-label={
+              onEdit === undefined
+                ? t`Remove your message: ${words}`
+                : t`Edit your message: ${words}`
+            }
+            onClick={() => {
+              if (onEdit === undefined) {
+                onRemove();
+              } else {
+                setEditing(line.text);
+              }
+            }}
+            title={
+              onEdit === undefined
+                ? t`Remove`
+                : t({
+                    message: "Edit",
+                    context: "a message of theirs in the transcript",
+                  })
+            }
+            type="button"
+            {...stylex.props(
+              styles.beside,
+              styles.before,
+              newest ? styles.stands : styles.standsOnTouch,
+              focusRing
+            )}
+          >
+            <Icon icon={onEdit === undefined ? TrashIcon : PencilIcon} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** A line of the talk: his at the start, theirs at the end. */
+export const TalkLine = ({
+  placed,
+  onRemove,
+  onEdit,
+}: {
+  placed: Placed;
+  onRemove: () => void;
+  /** Puts their words right; none where a line can only be removed. */
+  onEdit: ((text: string) => void) | undefined;
+}) => {
+  const { t } = useLingui();
+  const his = placed.line.from === "stephen";
+  if (placed.line.removed === true) {
+    return (
+      <div {...stylex.props(styles.row, !his && styles.end)}>
+        <p {...stylex.props(styles.words, styles.removed)}>
+          {his ? t`A message of mine, removed.` : t`Removed.`}
+        </p>
+      </div>
+    );
+  }
+  return his ? (
+    <HisLine onRemove={onRemove} placed={placed} />
+  ) : (
+    <TheirLine onEdit={onEdit} onRemove={onRemove} placed={placed} />
   );
 };

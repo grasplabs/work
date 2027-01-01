@@ -23,7 +23,13 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { leaveInterview } from "./api.ts";
 import { holdInterview, releaseInterview } from "./kept.ts";
 import { InterviewPage } from "./page.tsx";
-import { askedNames, reachFakeInterview } from "./test-interview.ts";
+import { ResearchContext } from "./research.tsx";
+import type { Research } from "./research.tsx";
+import {
+  askedNames,
+  coreFailing,
+  reachFakeInterview,
+} from "./test-interview.ts";
 import type { Asked } from "./test-interview.ts";
 
 // Deleting and withdrawing on the interview page (GRA-329, GRA-1790),
@@ -122,7 +128,8 @@ let asked: Asked[] = [];
 const shown = async (
   removed: InterviewDeleted | InterviewWithdrawal | null,
   opened: InterviewSession = session,
-  ready: () => boolean = () => buttonNamed("Delete my interview") !== undefined
+  ready: () => boolean = () => buttonNamed("Delete my interview") !== undefined,
+  options: { saveFails?: boolean; research?: Research | null } = {}
 ): Promise<void> => {
   // Nothing else the page asks for reaches a network.
   vi.stubGlobal(
@@ -139,7 +146,13 @@ const shown = async (
     ...(removed !== null && "withdrawn" in removed
       ? { withdraw: async () => await Promise.resolve(removed) }
       : {}),
-    save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    save: async () => {
+      if (options.saveFails === true) {
+        await Promise.resolve();
+        throw coreFailing();
+      }
+      return await Promise.resolve({ saved: true, version: 2 });
+    },
   }));
   holdInterview({
     kind: "own",
@@ -150,7 +163,11 @@ const shown = async (
   const page = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => <InterviewPage session={opened} />,
+    component: () => (
+      <ResearchContext value={options.research ?? null}>
+        <InterviewPage session={opened} />
+      </ResearchContext>
+    ),
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page]),
@@ -199,6 +216,28 @@ const choose = async (
 
 const deletes = (): number =>
   askedNames(asked).filter((method) => method === "delete").length;
+
+const removeMessageButton = (): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find((button) =>
+    (button.getAttribute("aria-label") ?? "").startsWith("Remove your message")
+  );
+
+const removeFirstLine = async (): Promise<void> => {
+  await act(async () => {
+    buttonNamed("Read or download our talk")?.click();
+    await Promise.resolve();
+  });
+  await until(() => removeMessageButton() !== undefined, "remove button");
+  await act(async () => {
+    removeMessageButton()?.click();
+    await Promise.resolve();
+  });
+  await until(() => buttonNamed("Remove") !== undefined, "confirm remove");
+  await act(async () => {
+    buttonNamed("Remove")?.click();
+    await Promise.resolve();
+  });
+};
 
 describe("deleting and withdrawing on the interview page", () => {
   afterEach(() => {
@@ -339,5 +378,77 @@ describe("deleting and withdrawing on the interview page", () => {
       offered: text().includes("You can still delete it."),
       delete: buttonNamed("Delete my interview") !== undefined,
     }).toStrictEqual({ read: true, offered: false, delete: false });
+  });
+
+  it("shows the save warning when removing a line fails to save on both withdrawal screens", async () => {
+    await shown(
+      null,
+      { ...session, withdrawn: true },
+      () => text().includes("You withdrew."),
+      { saveFails: true }
+    );
+    await removeFirstLine();
+    await until(
+      () => text().includes("Not saved yet. Trying again."),
+      "withdrawn save warning"
+    );
+    const withdrawnWarning = text().includes("Not saved yet. Trying again.");
+
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    releaseInterview();
+    leaveInterview();
+    document.body.replaceChildren();
+
+    const endedResearch: Research = {
+      locale: "en",
+      expiresAt: Date.parse("2026-12-31T10:00:00Z"),
+      recording: {
+        available: true,
+        ended: true,
+        chosen: false,
+        on: false,
+        training: "off",
+        withdrawTraining: async () => {
+          await Promise.resolve();
+        },
+        removeLegacyAudio: async () => {
+          await Promise.resolve();
+        },
+        participate: async () =>
+          await Promise.resolve({
+            participating: true,
+            notice: 1,
+            at: "2026-12-31T00:00:00Z",
+          }),
+        halt: () => {},
+        retry: () => {},
+      },
+      screens: {
+        Consent: () => null,
+        RecordingHeld: () => null,
+        RecordingSign: () => null,
+        Privacy: () => null,
+      },
+    };
+    await shown(
+      null,
+      session,
+      () => text().includes("You stopped taking part"),
+      { saveFails: true, research: endedResearch }
+    );
+    await removeFirstLine();
+    await until(
+      () => text().includes("Not saved yet. Trying again."),
+      "left research save warning"
+    );
+    const leftResearchWarning = text().includes("Not saved yet. Trying again.");
+
+    expect({ withdrawnWarning, leftResearchWarning }).toStrictEqual({
+      withdrawnWarning: true,
+      leftResearchWarning: true,
+    });
   });
 });

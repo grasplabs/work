@@ -5,7 +5,6 @@ import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
 
 import { wait } from "../core/core.ts";
-import { readingSeconds } from "../onboarding/setup.ts";
 import {
   inLab,
   isRefused,
@@ -56,24 +55,24 @@ import {
 import { openEar } from "./speech-listener.ts";
 import type { Ear } from "./speech-listener.ts";
 import { setSound, stopSpeaking } from "./speech.ts";
-import { questionOf } from "./spoken.tsx";
+import { questionOf } from "./spoken.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 import type { LoopWords } from "./words.ts";
 
 // The interview as it runs. It is one live conversation with Grasp's
 // ElevenLabs agent (live.ts): ElevenLabs hears them and Stephen answers
 // and speaks there, so he answers at once and they can talk over him.
-// Their words show over the box as they are heard, and go into the
-// transcript as each stretch is settled. Whoever can't or won't talk
+// Their words show in the transcript as they are heard, and are kept
+// as each stretch is settled. Whoever can't or won't talk
 // types to the same agent, in a conversation without sound: his answers
-// come as text, and stand on the stage to be read. The agent writes down
+// come as text, to be read. The agent writes down
 // what was said as it talks, through the page's `note` tool (live.ts):
 // each fact is checked against their last answers as the page heard them
 // (`notedLive`), and kept only when its words were said.
 //
 // At the end he sums it up himself, in the conversation: that summary is
-// the only one (the owner's ask, 2026-11-28). It stands on the stage as he
-// says it, they agree with a button or put it right, and once he says
+// the only one (the owner's ask, 2026-11-28). What they said lies on cards
+// as he says it (cards.tsx), they agree there or put it right, and once he says
 // goodbye and hangs up what was said is agreed as it stands. When the
 // minutes are over he is told so, and sums up the same way (`timeIsUp`).
 // What was said is kept with the interview (kept.ts); this is only the
@@ -127,7 +126,7 @@ export interface LoopState {
   /**
    * The summary he gives in the conversation (the agent's own, its one
    * summary): his line that sums it up, from the moment he begins it, and
-   * whether he asked if it is right. Shown big on the stage in his place.
+   * whether he asked if it is right. What they said lies on cards meanwhile (cards.tsx).
    */
   summary: {
     line: string;
@@ -138,7 +137,7 @@ export interface LoopState {
     round: number;
     /**
      * His answer to a change they asked for, when he gave it without the whole summary again
-     * ("I added it: … Is it right now?"): shown under the summary, which still stands.
+     * ("I added it: … Is it right now?"): read in the transcript before the cards come back.
      */
     update: string | null;
   } | null;
@@ -161,8 +160,6 @@ export interface Said {
 
 /** How long the pen stays his sign once he wrote something down. */
 const penMs = 1400;
-/** The shortest a line takes on screen, however short. */
-const leastMs = 700;
 
 /** The little he feels, by how he says a line. */
 const feelings: Partial<Record<VoiceTag, DotSign>> = {
@@ -220,10 +217,6 @@ let asked = false;
 let owed: (() => void) | null = null;
 /** The language the last session was opened in: one opened in another goes on in that one. */
 let sessionIn: string | null = null;
-
-/** How long a line stands before he goes on: the time it takes to say it. */
-export const sayingMs = (line: string): number =>
-  Math.max(leastMs, readingSeconds(line) * 1000);
 
 /** The sign for what he does now. */
 const signFor = (doing: LoopState["doing"]): DotSign | null => {
@@ -703,13 +696,15 @@ const muteQuietly = async (session: Live, muted: boolean): Promise<void> => {
 };
 
 /**
- * His summary asks its answer, and the two buttons under it give it: their
+ * His summary asks its answer, and what they press at the cards gives it: their
  * microphone and our own ear rest until they choose to change something, so
  * talk around them never reaches him or the transcript.
  */
 let summaryHeld = false;
 /** They asked to change something in his summary: his next line answers it. */
 let summaryChanging = false;
+/** The line he was still saying as they asked for that: it goes on, and answers nothing. */
+let saidBeforeChange: string | null = null;
 /** They agreed to his summary: nothing he says after it takes its place. */
 let summaryAgreed = false;
 /** He finished his goodbye line after they agreed to his summary. */
@@ -924,8 +919,9 @@ const takeSummary = (heardText: string, final: boolean): void => {
   ) {
     liveSumsUp = true;
   }
-  // Agreed to: what he says after it (his goodbye) is no summary, however long.
-  if (summaryAgreed) {
+  // Agreed to: what he says after it (his goodbye) is no summary, however long. Nor is the rest
+  // of a summary they asked to change while he was still at it his answer to that.
+  if (summaryAgreed || (summaryChanging && hisStretch === saidBeforeChange)) {
     return;
   }
   // After a change, only the summary said again takes its place: his short answer to the change
@@ -935,7 +931,7 @@ const takeSummary = (heardText: string, final: boolean): void => {
       ? heardText.length >= summaryChars
       : heardText.length >= Math.max(summaryChars, was.line.length * 0.7);
   if (liveSumsUp && restated) {
-    // His summary: it stands big on the stage as he says it, in his place; anew after a change.
+    // His summary: the cards come as he says it; anew after a change.
     // From now, reading it and answering it is no interview time: the clock stands still.
     if (was === null) {
       heldSince ??= Date.now();
@@ -951,7 +947,7 @@ const takeSummary = (heardText: string, final: boolean): void => {
       },
     });
   } else if (was !== null && summaryChanging && final) {
-    // His answer to the change, without the summary again: under it, and they answer once more
+    // His answer to the change, without the summary again: the cards come back after it
     // (four of four simulated people were left without the buttons, 2026-11-28).
     summaryChanging = false;
     set({
@@ -1083,8 +1079,8 @@ const liveDoing = (doing: LiveDoing): void => {
     // He finished his goodbye after they agreed: give his own hang-up a brief beat, then finish.
     endSummaryAfter(summaryAfterGoodbyeMs);
   } else if (state.summary !== null && !state.summary.asked) {
-    // His summary is said, and he asks whether it is right: they answer under it, with the
-    // buttons, and nothing more is listened to until they want to change something.
+    // His summary is said, and he asks whether it is right: they answer at the cards, and
+    // nothing more is listened to until they want to change something.
     set({ summary: { ...state.summary, asked: true } });
     holdForSummary(true);
   }
@@ -1333,7 +1329,7 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
     wary: () => state.doing === "speaking",
     onHeard: (event) => {
       if (live !== session || summaryHeld) {
-        // Over his summary's buttons, what the room says is not theirs.
+        // While they are at the cards, what the room says is not theirs.
         return;
       }
       if (event !== "speaking") {
@@ -1774,7 +1770,7 @@ const converse = async (): Promise<void> => {
  * The minutes are over, but for the time his summary takes to say (page.tsx `useClock`, at
  * `timeUpSecondsLeft`), as the owner asked (2026-11-28: one summary, never a second read-back of
  * its own): he is told so in the conversation, finishes his point and sums up as he always does
- * at the end, on the stage, and they answer it there. Said to him once.
+ * at the end, and they answer it at the cards. Said to him once.
  */
 export const timeIsUp = (): void => {
   if (toldTimeUp || words === null) {
@@ -1856,10 +1852,12 @@ export const agreeToSummary = (): void => {
 export const changeSummary = (): void => {
   clearSummaryEndTimer();
   summaryChanging = true;
+  saidBeforeChange = hisStretch;
   summaryAgreed = false;
   summaryGoodbyeSaid = false;
-  if (state.summary?.agreed === true) {
-    set({ summary: { ...state.summary, agreed: false } });
+  if (state.summary !== null) {
+    // Also while he still sums up: once he is done they are listened to, not held for an answer.
+    set({ summary: { ...state.summary, asked: true, agreed: false } });
   }
   holdForSummary(false);
 };

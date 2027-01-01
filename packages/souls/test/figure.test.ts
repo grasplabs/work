@@ -124,6 +124,24 @@ describe("a figure", () => {
     }).toStrictEqual({ gazeY: true, pitch: true });
   });
 
+  it("plays what it is asked for to the end whatever it feels, and feels the same after it", async () => {
+    const one = mount({});
+    comeIntoView();
+    await pass(200, { step, until: () => one.drawn });
+    one.feel("happy");
+    await pass(90, { step });
+    one.do("cheer");
+    // Longer than a play that gives way to a feeling lasts.
+    await pass(90, { step });
+    const during = [one.act, one.soul?.acting.at(-1)];
+    await pass(400, { step, until: () => one.act !== "cheer" });
+
+    expect({ during, feels: one.feeling }).toStrictEqual({
+      during: ["cheer", "cheer, plainly"],
+      feels: "happy",
+    });
+  });
+
   it("ends as the one it was asked to be last, though another was still being made ready", async () => {
     const one = mount({});
     comeIntoView();

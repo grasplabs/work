@@ -3,7 +3,6 @@ import type { InterviewSession } from "@grasp-os/shared/interview-links";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import type { SignInOption } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { useLingui } from "@lingui/react/macro";
 import { createRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -16,7 +15,6 @@ import {
 } from "../core/core-connection.ts";
 import type { CoreConnection } from "../core/core-connection.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { fromTheTop, gathering } from "../onboarding/field/poses.ts";
 import { Route as rootRoute } from "../routes/__root.tsx";
 import {
   signInErrorMessage,
@@ -159,7 +157,7 @@ const Notice = ({
   /** What they can do about it, under what there is to say. */
   children?: ReactNode;
 }) => (
-  <Frame pose={fromTheTop}>
+  <Frame>
     <Calm>
       {/* A refusal is said in the bar at the top, as every error is; the page keeps its title. */}
       <Words line={failed ? undefined : message} title={title} />
@@ -169,16 +167,18 @@ const Notice = ({
   </Frame>
 );
 
-/** While it opens: Stephen gathered round the words, in his serif, until the screen it opens takes him on. */
+/**
+ * While it opens: said only once it takes a while, so the panel on its way to
+ * the next screen stays quiet. That screen may be the one the language is
+ * picked on, so the header doesn't offer one yet.
+ */
 const Loading = () => {
   const { t } = useLingui();
   return (
-    <Frame pose={gathering}>
-      <Calm>
+    <Frame language={false}>
+      <Calm waiting>
         <output>
-          <Heading level={1} size="lg">
-            {t`Opening your conversation…`}
-          </Heading>
+          <Words title={t`Opening your conversation…`} />
         </output>
       </Calm>
     </Frame>
@@ -232,8 +232,8 @@ const SignIn = ({
 }) => {
   const { t } = useLingui();
   return (
-    <Frame pose={fromTheTop}>
-      <Calm>
+    <Frame>
+      <Calm mood="waits">
         <Words
           line={
             // One sentence a line: which account, then that it is recorded.

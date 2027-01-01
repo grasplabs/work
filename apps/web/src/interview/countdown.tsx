@@ -1,21 +1,23 @@
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, duration, font, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, font, media } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
+import { face } from "./face.stylex.ts";
+import { usePointedAt } from "./guide-points.ts";
 import { budgetMinutes, minutesAt, ticked } from "./progress.ts";
+import { fits, pointed } from "./talk.stylex.ts";
 
 // The interview's countdown, its one delight: the minutes and seconds left
-// of the one budget (20 minutes), counting down from 20:00 in the body's
-// words, with tabular numbers and no leading zero (19:42, 5:00, 0:00).
+// of the one budget (20 minutes), counting down from 20:00 in a pill of glass
+// beside the language, with tabular numbers and no leading zero (19:42, 5:00, 0:00).
 // Each digit stands in a cell of its own that cannot be seen and only
 // clips the roll: when a digit changes, the old one
 // slides up and fades as the new one comes in from below, inside the digits' own height, like an airport
-// board. Only the digits that change move. No fill, edge or shadow; the
-// colon is plain text. From 5:00 left it takes the warning colour; at 0:00
+// board. Only the digits that change move; the colon is plain text. From 5:00 left it takes the warning colour; at 0:00
 // it stands still. Each roll is over within the library's `ui` duration on
 // its curve; under reduced motion a digit simply changes. The digits are
 // decorative: one hidden line carries the time for a screen reader, and
@@ -100,17 +102,25 @@ const rollIn = stylex.keyframes({
 });
 
 const styles = stylex.create({
-  // The body's words: its family, size, line and colour.
   row: {
     display: "inline-flex",
     alignItems: "center",
+    flexShrink: 0,
+    paddingBlock: "7px",
+    paddingInline: { default: "18px", [fits.tight]: "11px" },
+    borderRadius: "99px",
+    backgroundColor: face.glass,
+    backdropFilter: "blur(16px)",
     fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
+    fontSize: "1.125rem",
+    fontWeight: 500,
+    lineHeight: "1.5rem",
     fontVariantNumeric: "tabular-nums",
-    color: colors.bodyForeground,
+    color: face.ink,
+    transitionProperty: "box-shadow, color",
+    transitionDuration: "600ms",
   },
-  warning: { color: colors.warning },
+  warning: { color: face.late },
   // One digit's cell: a tabular digit wide and as high as the digits themselves, clipped top and
   // bottom only, so a resting digit is never cut at its sides and a rolling one never stands
   // above or below the others.
@@ -180,12 +190,17 @@ export const Countdown = ({
   left: number;
 }) => {
   const { t } = useLingui();
+  const shown = usePointedAt("time");
   const seconds = Math.max(0, Math.round(left));
   const clock = clockOf(seconds);
   const [minutes = "0", secs = "00"] = clock.split(":");
   return (
     <span
-      {...stylex.props(styles.row, seconds <= nearSeconds && styles.warning)}
+      {...stylex.props(
+        styles.row,
+        seconds <= nearSeconds && styles.warning,
+        shown && pointed.at
+      )}
     >
       <span {...stylex.props(visuallyHidden)}>{t`Time left: ${clock}`}</span>
       {/* The tens of minutes only while there are any: 19:42, then 9:59, never 09:59. */}

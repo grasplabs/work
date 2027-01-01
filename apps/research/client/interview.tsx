@@ -213,6 +213,8 @@ const apiOf = ({
   participate: async (input) => await call("participate", input),
   approve: async (input) => await call("approve", input),
   giveFeedback: async (input) => await call("giveFeedback", input),
+  // No model reads a research interview for them: the page makes its cards from Stephen's notes.
+  cards: async () => await Promise.resolve([]),
   withdraw: async () => await call("withdraw"),
   delete: async () => await call("delete"),
   remindLater: async () =>

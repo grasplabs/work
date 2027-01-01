@@ -23,7 +23,6 @@ import { TopError } from "@grasp-os/web/frame/top-error";
 import { chooseLocale } from "@grasp-os/web/i18n";
 import { Actions, Page, Quiet, Words } from "@grasp-os/web/interview/calm";
 import { Frame } from "@grasp-os/web/interview/frame";
-import { fromTheTop } from "@grasp-os/web/onboarding/field/poses";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -231,7 +230,7 @@ export const ChooseInterview = ({
   };
   if (deleted) {
     return (
-      <Frame pose={fromTheTop} startOver={false}>
+      <Frame startOver={false}>
         <Page>
           <Words
             live
@@ -242,7 +241,7 @@ export const ChooseInterview = ({
     );
   }
   return (
-    <Frame pose={fromTheTop} startOver={false} language={false}>
+    <Frame startOver={false} language={false}>
       <Page wide>
         <Words
           title={t`Before you start`}

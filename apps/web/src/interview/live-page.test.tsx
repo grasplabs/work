@@ -248,6 +248,16 @@ const says = async (line: string): Promise<void> => {
   });
 };
 
+/** Whether what they said lies before them on cards. */
+const cards = (): boolean =>
+  document.querySelector('[aria-labelledby="cards"]') !== null;
+
+/** How many Pause buttons stand on the page right now. */
+const pauseButtons = (): number =>
+  [...document.querySelectorAll("button")].filter(
+    (button) => button.getAttribute("aria-label") === "Pause"
+  ).length;
+
 /** They type `text`. */
 const types = async (text: string): Promise<void> => {
   await act(async () => {
@@ -439,11 +449,29 @@ const opened = async (
   await says("Welcome back. Ready to continue?");
 };
 
-/** Where his question on the stage is read out, and what it holds. */
+/** The phone transcript toggle button's aria-expanded state. */
+const transcriptExpanded = (): string | null | undefined =>
+  document
+    .querySelector<HTMLElement>('[aria-controls="interview-transcript"]')
+    ?.getAttribute("aria-expanded");
+
+/** Dispatches a cancelable bubbling Escape keydown on `target`. */
+const escapeOn = async (target: EventTarget): Promise<void> => {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
+/** Where what he says is read out, and what it holds. */
 const region = () => {
-  const line = [...document.querySelectorAll('[aria-live="polite"]')].find(
-    (each) => each.querySelector("h1") !== null
-  );
+  const line = document.querySelector('main [aria-live="polite"]');
   return { line, words: line?.textContent };
 };
 
@@ -516,7 +544,7 @@ describe("the interview page in its live conversation", () => {
         const words = addedNodes[0]?.textContent;
         if (
           target instanceof HTMLElement &&
-          target.dataset.uiSdkAnnouncer === "" &&
+          target === region().line &&
           words === "I changed that. Is it right now?"
         ) {
           heard.push(words);
@@ -538,6 +566,117 @@ describe("the interview page in its live conversation", () => {
     seen.disconnect();
 
     expect(heard).toHaveLength(2);
+  });
+
+  it("brings the cards back over his answer to a change once there was time to read it", async () => {
+    await opened(underWay);
+    await calls(partFunction, { part: "readback" });
+    await says(
+      "Thank you, here is my summary. You check each invoice against the original order in the morning. You then reconcile the accounts and follow up on any differences. Is that right?"
+    );
+    await after(3000);
+    const summedUp = cards();
+    const pausesAtCards = pauseButtons();
+    // Escape while cards cover the transcript must not collapse it underneath.
+    await escapeOn(document);
+    await press("Something’s missing");
+    const telling = cards();
+    const pausesWhileTelling = pauseButtons();
+    const transcriptState = transcriptExpanded();
+    await types("It is in the evening.");
+    await says("I changed that. Is it right now?");
+    await after(500);
+    const answered = cards();
+    await after(8000);
+
+    expect({
+      summedUp,
+      pausesAtCards,
+      telling,
+      pausesWhileTelling,
+      transcriptExpanded: transcriptState,
+      answered,
+      read: cards(),
+      pausesBackAtCards: pauseButtons(),
+    }).toStrictEqual({
+      summedUp: true,
+      pausesAtCards: 1,
+      telling: false,
+      pausesWhileTelling: 1,
+      transcriptExpanded: "true",
+      answered: false,
+      read: true,
+      pausesBackAtCards: 1,
+    });
+  });
+
+  it("lets a focused message editor, dialog and menu handle Escape before closing the transcript", async () => {
+    await opened(underWay);
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[aria-label^="Edit your message"]')
+        ?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const editor = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Your message"]'
+    );
+    expect(editor).not.toBeNull();
+    if (editor !== null) {
+      await escapeOn(editor);
+    }
+    const afterEditorEscape = {
+      editorClosed:
+        document.querySelector('textarea[aria-label="Your message"]') === null,
+      expanded: transcriptExpanded(),
+    };
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[aria-label^="Remove Stephen"]')
+        ?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const dialogOpen = document.querySelector('[role="alertdialog"]') !== null;
+    await escapeOn(document);
+    const afterDialogEscape = {
+      dialogOpen,
+      dialogClosed: document.querySelector('[role="alertdialog"]') === null,
+      expanded: transcriptExpanded(),
+    };
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label^="Language:"]')
+        ?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const menuOpen = document.querySelector('[role="menu"]') !== null;
+    await escapeOn(document);
+    const afterMenuEscape = {
+      menuOpen,
+      menuClosed: document.querySelector('[role="menu"]') === null,
+      expanded: transcriptExpanded(),
+    };
+
+    await escapeOn(document);
+
+    expect({
+      afterEditorEscape,
+      afterDialogEscape,
+      afterMenuEscape,
+      afterSheetEscape: transcriptExpanded(),
+    }).toStrictEqual({
+      afterEditorEscape: { editorClosed: true, expanded: "true" },
+      afterDialogEscape: {
+        dialogOpen: true,
+        dialogClosed: true,
+        expanded: "true",
+      },
+      afterMenuEscape: { menuOpen: true, menuClosed: true, expanded: "true" },
+      afterSheetEscape: "false",
+    });
   });
 
   it.each(["a pause", "approval"])(

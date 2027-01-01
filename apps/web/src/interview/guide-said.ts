@@ -3,8 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { reachedNow } from "./speech.ts";
 
 // What Stephen says in the quick guide (guide.tsx), for the transcript:
-// each step's words come in as he says them, word by word with his voice
-// (the line's own timings, speech.ts), never ahead of it, and
+// each step stands there from the moment he begins to say it, and they
 // stay at the top of the transcript for as long as the page is open. They
 // are kept on this page only, never with the conversation: the guide is
 // how the screen works, not part of what they tell him.
@@ -66,25 +65,14 @@ const subscribe = (listener: () => void): (() => void) => {
 };
 const snapshot = (): (Step | undefined)[] => steps;
 
-/** `text` up to `count` characters, to the end of the word that reaches. */
-const toWordEnd = (text: string, count: number): string => {
-  if (count <= 0) {
-    return "";
-  }
-  const end = text.indexOf(" ", count);
-  return end === -1 ? text : text.slice(0, end);
-};
-
-/** What stands of `step` at `now`: what was kept of it, or more as his voice says more. */
+/** What stands of `step` at `now`: all of it once he has begun to say it. */
 const shownOf = (step: Step, now: number): string => {
   if (step.done) {
     return step.text;
   }
-  if (step.at === -Infinity) {
-    return step.kept;
-  }
-  const said = toWordEnd(step.text, reachedNow(step.text, now));
-  return said.length > step.kept.length ? said : step.kept;
+  return step.at !== -Infinity && reachedNow(step.text, now) > 0
+    ? step.text
+    : step.kept;
 };
 
 /** He said the step at `place` to its end: all of it stands. */
@@ -122,7 +110,7 @@ export const guideHeld = (): void => {
     }
     // Only a line he was really saying stands whole: one stopped the moment it began (the page
     // drawn again, React's second look in development) stands as far as it came, nothing, and
-    // comes word by word when he says it.
+    // comes when he says it.
     return now - step.at > heldAfterMs
       ? { ...step, at: -Infinity, kept: step.text, done: true }
       : { ...step, at: -Infinity, kept: shownOf(step, now) };
@@ -138,28 +126,28 @@ const ticking = (tick: () => void): (() => void) => {
   };
 };
 
-/** His guide lines as far as he has said them, oldest first, and whether one is still coming in. */
+/** His guide lines he has begun to say, oldest first, and whether he is still saying the last of them. */
 export const useGuideSaid = (): { lines: string[]; saying: boolean } => {
   const now = useSyncExternalStore(subscribe, snapshot);
   const [at, setAt] = useState(() => performance.now());
-  const coming = now.some(
+  const waits = now.some(
     (step) =>
       step !== undefined &&
       step.at !== -Infinity &&
-      shownOf(step, at).length < step.text.length
+      shownOf(step, at) !== step.text
   );
   useEffect(
     () =>
-      coming
+      waits
         ? ticking(() => {
             setAt(performance.now());
           })
         : undefined,
-    [coming]
+    [waits]
   );
-  const lines = now
-    .filter((step) => step !== undefined)
+  const all = now.filter((step) => step !== undefined);
+  const lines = all
     .map((step) => shownOf(step, at))
     .filter((text) => text !== "");
-  return { lines, saying: coming };
+  return { lines, saying: all.at(-1)?.done === false && !waits };
 };

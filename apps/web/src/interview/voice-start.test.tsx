@@ -152,10 +152,10 @@ const completed: InterviewProgress = {
 
 /** His first words in the guide, as the page greets Oli of a company it has no name for. */
 const opening =
-  "Hey Oli, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at your company, together with you. First, let me quickly show you how everything works. You can just talk to me like you would to a colleague.";
+  "Hey Oli, great to have you here. I’m Stephen, an AI interviewer from Grasp. I’d love to hear how your work really goes.";
 /** The guide's second step, said as the first is. */
 const typeLine =
-  "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well.";
+  "Just talk to me like you would to a colleague. Rather type? That’s fine too.";
 
 /** His line as they press "I'm ready", before the conversation takes over. */
 const bridge = "Great, let’s get started.";
@@ -220,6 +220,9 @@ class FakeAudioContext {
 
 /** The microphone, asked for: how often, and when. */
 let micAsks = 0;
+
+const transcriptToggle = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[aria-controls="interview-transcript"]');
 
 const button = (name: string): HTMLElement | undefined =>
   [...document.querySelectorAll<HTMLElement>("button")].find(
@@ -454,15 +457,38 @@ describe("the voice as the interview starts", () => {
       button("Let’s start")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
+    await after(2000);
+    const transcript = document.querySelector("#interview-transcript");
+    const silentOpened = {
+      hasOpening: transcript?.textContent?.includes(opening) ?? false,
+      expanded: transcriptToggle()?.getAttribute("aria-expanded"),
+    };
+    // Stays open across a silent step boundary until closed manually.
+    await after(10_000);
+    const stillOpen = transcriptToggle()?.getAttribute("aria-expanded");
+    await act(async () => {
+      transcriptToggle()?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const manuallyClosed = transcriptToggle()?.getAttribute("aria-expanded");
     await toReady();
+    const stayedClosed = transcriptToggle()?.getAttribute("aria-expanded");
     const asked = new Set(spoken.map(({ text }) => text));
 
     expect({
+      silentOpened,
+      stillOpen,
+      manuallyClosed,
+      stayedClosed,
       wholeOpening: asked.has(opening),
       wholeType: asked.has(typeLine),
       openingSentences: piecesOf(opening).every(({ text }) => asked.has(text)),
       typeSentences: piecesOf(typeLine).every(({ text }) => asked.has(text)),
     }).toStrictEqual({
+      silentOpened: { hasOpening: true, expanded: "true" },
+      stillOpen: "true",
+      manuallyClosed: "false",
+      stayedClosed: "false",
       wholeOpening: false,
       wholeType: false,
       openingSentences: true,

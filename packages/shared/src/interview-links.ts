@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sha256Hex } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { sha256Schema } from "./ids.ts";
+import type { InterviewCard } from "./interview-cards.ts";
 import type { VoiceOpen, VoiceSessionJoin } from "./interview-voice.ts";
 import { canonicalJson } from "./json.ts";
 import { interviewerSchema } from "./onboarding.ts";
@@ -595,6 +596,11 @@ export interface InterviewApi {
   remindLater: (at: string) => Promise<InterviewLater>;
   /** What they write with their rating; empty takes it away. */
   giveFeedback: (feedback: string) => Promise<InterviewFeedback>;
+  /**
+   * What came out of it as kept now, on cards for them to go through
+   * (interview-cards.ts), the most told first; none when no model gave any.
+   */
+  cards: () => Promise<InterviewCard[]>;
   /** Opens its live conversation with Grasp's ElevenLabs agent (interview-voice.ts). */
   openVoice: (open: VoiceOpen) => Promise<VoiceSessionJoin>;
   /** The page left the conversation, which it ended at ElevenLabs itself: taken on its pass alone. */

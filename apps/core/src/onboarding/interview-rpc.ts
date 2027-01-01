@@ -1,3 +1,4 @@
+import type { InterviewCard } from "@grasp-os/shared/interview-cards";
 import {
   approvalOf,
   approvedFactsSchema,
@@ -35,6 +36,7 @@ import { organizationName } from "../organization/company-name.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";
 import { eraseOwedOfPersonQuietly } from "./brain-bridge.ts";
 import { sessionCaller } from "./interview-caller.ts";
+import { interviewCards } from "./interview-cards.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkActed, LinkAnswer, LinkCaller } from "./store.ts";
 import { closeVoice, openVoice } from "./voice.ts";
@@ -273,6 +275,18 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
     const written = parsed(interviewFeedbackSchema, feedback);
     return valueOf(
       await onboardingStore(this.#env).giveFeedback(account, written)
+    );
+  }
+
+  async cards(): Promise<InterviewCard[]> {
+    const { account } = await this.#caller();
+    const store = onboardingStore(this.#env);
+    return await interviewCards(
+      this.#env,
+      valueOf(await store.cardsFor(account)),
+      async (took) => {
+        await store.meter(took);
+      }
     );
   }
 

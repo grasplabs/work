@@ -5,10 +5,13 @@ import { playAgent, shortInterview } from "./interview-agent.ts";
 import type { ShortInterview } from "./interview-agent.ts";
 import {
   addressOf,
+  goesThroughTheCards,
   invited,
   personIn,
   signedInFor,
   throughTheGuide,
+  transcriptOf,
+  typesInstead,
   voiceless,
 } from "./interview-turns.ts";
 import { signInStaff } from "./people.ts";
@@ -72,21 +75,30 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   await page.goto(link);
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Let’s start" }).click();
-  await page.getByRole("button", { name: "Type instead" }).click();
+  await typesInstead(page);
   // The interview, typed.
-  // Typed, his question stands on the stage to be read.
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
-    first: page.getByRole("heading", { name: "What do you do most?" }),
+    first: transcriptOf(page).getByText("What do you do most?"),
   });
+  // Typed, he isn't heard: what he asks stands over the whole screen. Closed,
+  // the screen is his, until they ask for it again.
+  const jump = page.locator(
+    '#interview-transcript [data-slot="message-scroller-button"]'
+  );
+  await page.getByRole("button", { name: "Close transcript" }).click();
+  await expect(transcriptOf(page)).toBeHidden();
+  await expect(jump).toHaveCSS("display", "none");
+  await page.getByRole("button", { name: "Transcript", exact: true }).click();
+  await expect(transcriptOf(page)).toBeInViewport({ ratio: 0.9 });
+  await expect(jump).toHaveCSS("display", "flex");
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
   await answer.press("Enter");
 
-  // The summary, and they agree to it as it is.
-  const shown = page.getByRole("region", { name: "Summary" });
-  await expect(shown).toContainText("you send it to Sam");
-  await shown.getByRole("button", { name: "Yes, that's right" }).click();
+  // What came out of it, and they agree to it as it is.
+  await goesThroughTheCards(page, "You check the invoice in Exact");
+  await page.getByRole("button", { name: "Finish" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Mila." })
   ).toBeVisible();

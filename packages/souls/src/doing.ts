@@ -46,6 +46,17 @@ export type ActName =
   | "think"
   | "wave";
 
+/** What else it can be asked to do once. */
+export type Trick =
+  | ActName
+  | "cheer"
+  | "closer"
+  | "dance"
+  | "giggle"
+  | "peek"
+  | "sigh"
+  | "thanks";
+
 /** What it does then, one after the other, and how long it waits between two, in seconds: at least, and how much longer at most. */
 export const rounds: Record<
   Doing,

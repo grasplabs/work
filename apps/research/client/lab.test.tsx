@@ -427,9 +427,8 @@ describe("lab participation", () => {
       expect(speech).not.toContain("Rather type");
     });
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("let me quickly show you");
+      expect(document.body.textContent).toContain("Skip intro");
     });
-    expect(document.body.textContent).toContain("Step 1 of 6");
     expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
   });
 
@@ -437,15 +436,11 @@ describe("lab participation", () => {
     const { asked } = await showRole();
     await press("Continue");
     await press("Start interview");
-    expect(
-      document.querySelector('[data-slot="prompt-input-voice-mute"]')
-    ).not.toBeNull();
-    expect(
-      document.querySelector('[data-slot="prompt-input-voice-close"]')
-    ).toBeNull();
-    expect(
-      document.querySelector('[data-slot="prompt-input"] textarea')
-    ).toBeNull();
+    expect({
+      voice:
+        document.querySelector('[aria-label="Mute your microphone"]') !== null,
+      typing: document.querySelector("form textarea") !== null,
+    }).toStrictEqual({ voice: true, typing: false });
     await press("Your role");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("Back to the interview");
@@ -578,7 +573,7 @@ describe("lab participation", () => {
     await render(api, { results: "You uncovered 3 of 4 facts." });
     expect(document.body.textContent).toContain("original link");
     await press("Try again");
-    expect(document.body.textContent).toContain("How was talking to Stephen?");
+    expect(document.body.textContent).toContain("How was our talk?");
     expect(document.body.textContent).toContain("You uncovered 3 of 4 facts.");
   });
 

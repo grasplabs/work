@@ -1,296 +1,158 @@
-import { interviewerName } from "@grasp-os/shared/onboarding";
+import type { Feeling, Trick } from "@grasp-os/souls/draw";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@grasp-os/ui/components/dialog";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  font,
-  media,
-  radius,
-  size as sizes,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { reportError } from "../errors/error-reports.ts";
-import { FACE_CELLS, ditherFaces } from "./rating-faces.ts";
-import type { FaceMood } from "./rating-faces.ts";
+import { face } from "./face.stylex.ts";
+import { lights } from "./stage/feels.ts";
+import { stephen } from "./stage/stephen.ts";
 
-// How it was to talk to Stephen, at the end of the interview: five faces in
-// the system's own dither (rating-faces.ts), from a dim worried one to a
-// laughing one that glows. They answer the pointer: under it a face lifts
-// and its light comes up, the dots filling in a sixteenth at a time in
-// the dither's order. The chosen one pops, shimmers once and stays lit; the
-// rest dim and step back. Once one is picked, a card under it, pointing up
-// at it, asks why. Both are theirs to give or leave, and to change while the
-// link works.
+// How it was to talk to Stephen, at the end of the interview: five round
+// faces, each in the light he gives when he feels like that, and he feels
+// along: he turns to the one they point at, and once they press one he shows
+// what it does to him. Then a box asks why. Both are theirs to give or
+// leave, and to change while the link works.
 
-/** How big a face is (3px cells), and how far apart they stand. */
-const faceSize = "3.75rem";
-const faceGap = "0.625rem";
-/** A spring that overshoots a little, for faces that answer the pointer. */
-const springy = "cubic-bezier(0.34, 1.56, 0.64, 1)";
-
-const pop = stylex.keyframes({
-  "0%": { transform: "scale(1)" },
-  "45%": { transform: "scale(1.28)" },
-  "100%": { transform: "scale(1.15)" },
+const comes = stylex.keyframes({
+  from: { opacity: 0, transform: "translateY(12px)" },
 });
-
-const open = stylex.keyframes({
-  from: { opacity: 0, transform: "translateY(-0.375rem) scale(0.98)" },
-  to: { opacity: 1, transform: "none" },
-});
-
-/** A pass of the glint, flashing over the chosen face and gone. */
-const glint = stylex.keyframes({
-  "0%": { opacity: 0 },
-  "35%": { opacity: 1 },
-  "100%": { opacity: 0 },
-});
-
-// A face under the pointer lifts and grows a little. Never turned: a turned
-// grid of cells smears.
-const lifts = stylex.create({
-  lift: {
-    transform: { default: "none", ":hover": "translateY(-3px) scale(1.08)" },
-  },
-});
+const springs = "cubic-bezier(0.3, 1.7, 0.5, 1)";
+const narrow = "@container interview (width < 40rem)";
+const tight = "@container interview (width < 24rem)";
 
 const styles = stylex.create({
-  // The rating's room on the page: whole until their words are sent and
-  // thanked for, then it folds shut (and takes the page's gap above it with
-  // it), so nothing jumps when it goes.
-  fold: {
-    display: "grid",
-    gridTemplateRows: "1fr",
-    width: "100%",
-    transitionProperty: {
-      default: "grid-template-rows, margin-block-start, opacity, transform",
-      [media.reducedMotion]: "none",
-    },
-    transitionDuration: duration.open,
-    transitionTimingFunction: duration.ease,
-  },
-  folded: {
-    gridTemplateRows: "0fr",
-    marginBlockStart: `calc(-1 * ${space["8"]})`,
-    opacity: 0,
-    transform: "scale(0.96)",
-  },
-  folding: { minHeight: 0, overflow: "hidden" },
-  open: { minHeight: 0 },
-  // The face they chose, at the top of the thanks.
-  thanksFace: {
-    display: "block",
-    width: "5rem",
-    height: "5rem",
-    marginBlockEnd: space["2"],
-  },
   rating: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
+    gap: space["4"],
     width: "100%",
+    minWidth: 0,
     margin: 0,
     padding: 0,
     borderWidth: 0,
   },
   faces: {
     display: "flex",
-    alignItems: "center",
-    gap: faceGap,
-    marginBlockStart: space["4"],
+    justifyContent: "center",
+    gap: { default: "12px", [narrow]: "8px", [tight]: "6px" },
+    paddingBlock: space["1"],
   },
   face: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: faceSize,
-    height: faceSize,
+    position: "relative",
+    display: "grid",
+    placeItems: "center",
+    width: { default: "68px", [narrow]: "56px", [tight]: "48px" },
+    height: { default: "68px", [narrow]: "56px", [tight]: "48px" },
+    margin: 0,
     padding: 0,
     borderWidth: 0,
-    borderRadius: radius.circle,
-    backgroundColor: "transparent",
+    borderRadius: "50%",
+    backgroundColor: "rgb(255 255 255 / 0.8)",
+    color: face.ink,
     cursor: "pointer",
+    transform: { default: "none", ":hover": "translateY(-5px) scale(1.06)" },
     transitionProperty: {
-      default: "transform, opacity",
+      default: "transform, color, box-shadow",
       [media.reducedMotion]: "none",
     },
-    transitionDuration: "240ms",
-    transitionTimingFunction: springy,
+    transitionDuration: "500ms, 300ms, 400ms",
+    transitionTimingFunction: `${springs}, ease, ease`,
   },
-  // Another one is chosen: this one steps back, dimmer and a little
-  // smaller, still there to change to.
+  chosen: (deep: string) => ({
+    color: "#fff",
+    transform: "translateY(-4px) scale(1.18)",
+    boxShadow: `0 18px 34px -16px ${deep}`,
+  }),
   other: {
-    transform: {
-      default: "scale(0.88)",
-      ":hover": "translateY(-3px) scale(1.02)",
-    },
+    transform: { default: "scale(0.88)", ":hover": "translateY(-3px)" },
   },
-  chosen: {
-    transform: "scale(1.15)",
-    animationName: { default: pop, [media.reducedMotion]: "none" },
-    animationDuration: duration.open,
-    animationTimingFunction: springy,
-  },
-  drawing: { display: "block", width: "100%", height: "100%" },
-  // A pass of a light that comes and goes: hidden until its face asks for
-  // it, then in, a sixteenth at a time in the dither's order.
-  pass: {
+  // Its light, up while they point at it and all the way once they choose it.
+  light: {
+    position: "absolute",
+    inset: 0,
+    borderRadius: "50%",
     opacity: 0,
     transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
-    transitionDuration: "40ms",
-    transitionTimingFunction: "steps(1, end)",
+    transitionDuration: "350ms",
   },
-  shown: { opacity: 1 },
-  // A cell of a face that gives way to the page.
-  fade: { fill: colors.background },
-  // The glint's passes: each flashes once, in the dither's order.
-  glinting: {
-    opacity: 0,
-    animationName: { default: glint, [media.reducedMotion]: "none" },
-    animationDuration: duration.mark,
-    animationTimingFunction: "ease-out",
-    animationFillMode: "both",
-  },
-  // The name of the face under the pointer, or of the chosen one.
-  name: {
-    minHeight: font.textSmLine,
-    marginBlockStart: space["3"],
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
-    color: colors.foreground,
-  },
-  // The box for their words, opened under the faces once they pick one,
-  // over the room below them, so nothing above it moves when it opens.
-  // In the page's flow, under the faces: what stands under it (the way to add something) makes
-  // room for it, never lies under it.
-  card: {
+  glows: (bright: string, full: string, deep: string) => ({
+    backgroundImage: `linear-gradient(165deg, ${bright}, ${full} 55%, ${deep})`,
+  }),
+  half: { opacity: 0.55 },
+  whole: { opacity: 1 },
+  drawing: {
     position: "relative",
-    marginBlockStart: space["3"],
-    marginInline: "auto",
+    width: "56%",
+    height: "56%",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2.1,
+    strokeLinecap: "round",
+  },
+  why: {
     display: "flex",
     flexDirection: "column",
-    gap: space["2"],
+    alignItems: "center",
+    gap: space["3"],
     width: "100%",
     maxWidth: "24rem",
-    textAlign: "start",
-    animationName: { default: open, [media.reducedMotion]: "none" },
-    animationDuration: duration.open,
-    animationTimingFunction: duration.ease,
+    animationName: { default: comes, [media.reducedMotion]: "none" },
+    animationDuration: "500ms",
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
   },
-  // Its point, up at the face they chose: the field's own fill and edge, over
-  // the field's top edge, so the two read as one shape.
-  point: {
-    position: "absolute",
-    zIndex: 1,
-    insetBlockStart: "-0.4375rem",
-    width: "0.875rem",
-    height: "0.875rem",
-    marginInlineStart: "-0.4375rem",
-    // The field's fill over the page, so the field's edge under it is
-    // covered even where the fill lets the page through; only its upper
-    // half, the part over the field's edge.
-    backgroundColor: colors.background,
-    backgroundImage: `linear-gradient(${colors.inputBg}, ${colors.inputBg})`,
-    boxShadow: `inset 1px 1px 0 0 ${colors.input}`,
-    clipPath: "polygon(0 0, 100% 0, 0 100%)",
-    transform: "rotate(45deg)",
-  },
-  send: { alignSelf: "flex-end" },
-  // The page under the field, so Stephen's dots never show through it.
-  backing: {
-    display: "block",
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
-    cornerShape: radius.shape,
-    backgroundColor: colors.background,
-  },
+  field: { display: "block", width: "100%", textAlign: "start" },
 });
 
-// The seven stops of the light, darkest first.
-const stops = stylex.create({
-  s0: { fill: colors.brandNight },
-  s1: { fill: colors.brandInk },
-  s2: { fill: colors.brandPine },
-  s3: { fill: colors.brandMint },
-  s4: { fill: colors.brandSea },
-  s5: { fill: colors.brandLime },
-  s6: { fill: colors.brandPaper },
-});
-const stopStyles = [
-  stops.s0,
-  stops.s1,
-  stops.s2,
-  stops.s3,
-  stops.s4,
-  stops.s5,
-  stops.s6,
-] as const;
+/** The five faces, worst first: how it makes Stephen feel, what he does then, and how far its mouth turns up. */
+const faces: readonly { feels: Feeling; does: Trick; smile: number }[] = [
+  { feels: "sad", does: "sigh", smile: -4.6 },
+  { feels: "unsure", does: "shrug", smile: -2.2 },
+  { feels: "calm", does: "nod", smile: 0 },
+  { feels: "happy", does: "giggle", smile: 2.8 },
+  { feels: "proud", does: "cheer", smile: 5.6 },
+];
 
-/** When each pass of the dither comes in: a light in 265ms, the glint in 290ms, inside 300ms. */
-const passAt = stylex.create({
-  0: { transitionDelay: "0ms", animationDelay: "0ms" },
-  1: { transitionDelay: "15ms", animationDelay: "6ms" },
-  2: { transitionDelay: "30ms", animationDelay: "12ms" },
-  3: { transitionDelay: "45ms", animationDelay: "18ms" },
-  4: { transitionDelay: "60ms", animationDelay: "24ms" },
-  5: { transitionDelay: "75ms", animationDelay: "30ms" },
-  6: { transitionDelay: "90ms", animationDelay: "36ms" },
-  7: { transitionDelay: "105ms", animationDelay: "42ms" },
-  8: { transitionDelay: "120ms", animationDelay: "48ms" },
-  9: { transitionDelay: "135ms", animationDelay: "54ms" },
-  10: { transitionDelay: "150ms", animationDelay: "60ms" },
-  11: { transitionDelay: "165ms", animationDelay: "66ms" },
-  12: { transitionDelay: "180ms", animationDelay: "72ms" },
-  13: { transitionDelay: "195ms", animationDelay: "78ms" },
-  14: { transitionDelay: "210ms", animationDelay: "84ms" },
-  15: { transitionDelay: "225ms", animationDelay: "90ms" },
-});
-/** The same, in the dither's order: integer keys keep it. */
-const passDelays = Object.values(passAt);
-
-/** Where the card's point stands: over the chosen face, from the middle. */
-const pointAt = stylex.create({
-  1: { insetInlineStart: `calc(50% - 2 * (${faceSize} + ${faceGap}))` },
-  2: { insetInlineStart: `calc(50% - (${faceSize} + ${faceGap}))` },
-  3: { insetInlineStart: "50%" },
-  4: { insetInlineStart: `calc(50% + (${faceSize} + ${faceGap}))` },
-  5: { insetInlineStart: `calc(50% + 2 * (${faceSize} + ${faceGap}))` },
-});
-
-/** The face's name stands under the face, wherever it is in the row. */
-const nameAt = stylex.create({
-  1: { transform: `translateX(calc(-2 * (${faceSize} + ${faceGap})))` },
-  2: { transform: `translateX(calc(-1 * (${faceSize} + ${faceGap})))` },
-  3: { transform: "none" },
-  4: { transform: `translateX(calc(${faceSize} + ${faceGap}))` },
-  5: { transform: `translateX(calc(2 * (${faceSize} + ${faceGap})))` },
-});
-
-/** The five faces, worst first: what each one draws, where its name stands and where the card points. */
-const faces = [
-  { mood: "worried", point: pointAt[1], name: nameAt[1] },
-  { mood: "unsure", point: pointAt[2], name: nameAt[2] },
-  { mood: "level", point: pointAt[3], name: nameAt[3] },
-  { mood: "pleased", point: pointAt[4], name: nameAt[4] },
-  { mood: "laughing", point: pointAt[5], name: nameAt[5] },
-] as const;
+/** He takes a face as they press it; for the best one he throws his arms up, and dances after. */
+const takes = (rating: number): void => {
+  const pressed = faces[rating - 1];
+  if (pressed === undefined) {
+    return;
+  }
+  const { feels, does } = pressed;
+  stephen.feels(feels);
+  if (does !== "cheer") {
+    stephen.soon([
+      0.26,
+      () => {
+        stephen.acts(does);
+      },
+    ]);
+    return;
+  }
+  stephen.soon(
+    [
+      0.48,
+      () => {
+        stephen.acts("cheer");
+      },
+    ],
+    [
+      3.8,
+      () => {
+        stephen.feels("happy");
+        stephen.acts("dance");
+      },
+    ]
+  );
+};
 
 /** What the box asks, by how it went. */
 const askedFor = (
@@ -303,154 +165,40 @@ const askedFor = (
   return value === 3 ? ask.middling : ask.bad;
 };
 
-/** A light's passes, each in its stops; `shown` brings them in, `glinting` flashes them once. */
-const Passes = ({
-  passes,
-  shown,
-  glinting,
+/** Two eyes and a mouth. */
+const Drawing = ({ smile }: { smile: number }) => (
+  <svg
+    aria-hidden="true"
+    focusable="false"
+    viewBox="0 0 30 30"
+    {...stylex.props(styles.drawing)}
+  >
+    <path
+      d={`M10.2 9.8v2.6M19.8 9.8v2.6M9 ${19.6 - smile / 2.4}q6 ${smile * 1.5} 12 0`}
+    />
+  </svg>
+);
+
+/** Why it was like that, in their own words: sent with Enter, or the button. */
+const Why = ({
+  asks,
+  first,
+  field,
+  onSend,
 }: {
-  passes: string[][];
-  shown?: boolean;
-  glinting?: boolean;
-}) =>
-  passes.map((inStops, pass) => (
-    <g
-      key={pass}
-      {...stylex.props(
-        glinting === true ? styles.glinting : styles.pass,
-        shown === true && styles.shown,
-        passDelays[pass]
-      )}
-    >
-      {inStops.map((d, stop) =>
-        d === "" ? null : (
-          <path d={d} key={stop} {...stylex.props(stopStyles[stop])} />
-        )
-      )}
-    </g>
-  ));
-
-/** How many passes of a face give way to the page when another is chosen. */
-const FADED = 5;
-
-/** The head at rest: every pass at once, so in each stop one path. */
-const atRest = (passes: string[][]): string[] =>
-  stopStyles.map((_, stop) => passes.map((inStops) => inStops[stop]).join(""));
-
-/** One face: its head at rest, the lights that come and go over it, and its features on top. */
-const Face = ({
-  mood,
-  lit,
-  dim,
-  chosen,
-}: {
-  mood: FaceMood;
-  lit: boolean;
-  dim: boolean;
-  chosen: boolean;
-}) => {
-  const { heads, fade, rim, ink, glow, tongue } = ditherFaces[mood];
-  return (
-    <svg
-      aria-hidden="true"
-      focusable="false"
-      shapeRendering="crispEdges"
-      viewBox={`0 0 ${FACE_CELLS} ${FACE_CELLS}`}
-      {...stylex.props(styles.drawing)}
-    >
-      {atRest(heads.rest).map((d, stop) =>
-        d === "" ? null : (
-          <path d={d} key={stop} {...stylex.props(stopStyles[stop])} />
-        )
-      )}
-      <Passes passes={heads.lit} shown={lit} />
-      {chosen ? <Passes glinting passes={heads.glint} /> : null}
-      {fade.slice(0, FADED).map((d, pass) => (
-        <path
-          d={d}
-          key={pass}
-          {...stylex.props(
-            styles.pass,
-            styles.fade,
-            dim && styles.shown,
-            passDelays[pass]
-          )}
-        />
-      ))}
-      <path d={rim} {...stylex.props(stops.s2)} />
-      <path d={ink} {...stylex.props(stops.s0)} />
-      <path d={glow} {...stylex.props(stops.s5)} />
-      <path d={tongue} {...stylex.props(stops.s3)} />
-    </svg>
-  );
-};
-
-/**
- * Whether the rating is done with: thanked for and folded away, or their
- * words kept while they weren't writing here (sent before they went to
- * add something and agreed again, answered only now), as when they were
- * sent before this screen came.
- */
-const nothingToAsk = ({
-  stage,
-  feedback,
-  writing,
-}: {
-  stage: "asking" | "thanked" | "leaving" | "gone";
-  feedback: string | undefined;
-  writing: boolean;
-}): boolean =>
-  stage === "gone" ||
-  (stage === "asking" && feedback !== undefined && !writing);
-
-/**
- * How it was to talk to him: five faces to press, and once one is
- * pressed, a card under it to say why. A face is kept at once; their words
- * when they send them (Enter, or the button).
- */
-export const Rating = ({
-  value,
-  feedback,
-  onRate,
-  onFeedback,
-  onLean,
-}: {
-  value: number | undefined;
-  feedback: string | undefined;
-  onRate: (rating: number) => void;
-  /** Sends their words: whether they were kept (when not, the card stays open with them). */
-  onFeedback: (feedback: string) => Promise<boolean>;
-  /** The face under the pointer or the keyboard's focus, or none: for what answers it before a press (his orb). */
-  onLean?: (rating: number | null) => void;
+  asks: string;
+  first: string;
+  field: RefObject<HTMLTextAreaElement | null>;
+  /** Whether they were kept: when not, the box stays open with them. */
+  onSend: (words: string) => Promise<boolean>;
 }) => {
   const { t } = useLingui();
-  const who = interviewerName;
-  const question = t`How was talking to ${who}?`;
-  const names = [t`Bad`, t`Not great`, t`Okay`, t`Good`, t`Great`] as const;
-  // Their words while they write them; the card stays open until they send.
-  const [draft, setDraft] = useState(feedback ?? "");
-  const [writing, setWriting] = useState(false);
-  // The face under the pointer, to name it.
-  const [over, setOver] = useState<number | null>(null);
+  const [draft, setDraft] = useState(first);
   const box = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
   // Opened by their own press: their words go straight in.
   useEffect(() => {
-    if (writing) {
-      field.current?.focus();
-    }
-  }, [writing]);
-  const asks = askedFor(value, {
-    good: t`What made it good? Anything that could be better?`,
-    middling: t`What would have made it better?`,
-    bad: t`What went wrong? Every word helps.`,
-  });
-  // Their words sent: thanks in a dialog, then the faces fold away. Sent
-  // before this screen came, there is nothing left to ask.
-  const [stage, setStage] = useState<"asking" | "thanked" | "leaving" | "gone">(
-    feedback === undefined ? "asking" : "gone"
-  );
-  const leaving = stage === "leaving";
+    field.current?.focus();
+  }, [field]);
   // While their words are on their way, the button says so and takes no
   // second press, nor Enter: read and set at once, unlike `sending`, which
   // a press in the same tick still reads as before.
@@ -462,184 +210,171 @@ export const Rating = ({
     }
     busy.current = true;
     setSending(true);
-    // One that throws keeps nothing: the card stays open with their words,
+    // One that throws keeps nothing: the box stays open with their words,
     // ready to send again, and the fault is reported.
-    const kept = await onFeedback(draft).catch((error: unknown) => {
+    const kept = await onSend(draft).catch((error: unknown) => {
       void reportError("uncaught", error);
       return false;
     });
     busy.current = false;
-    setSending(false);
     if (!kept) {
-      return;
-    }
-    setWriting(false);
-    if (draft.trim() !== "") {
-      setStage("thanked");
+      setSending(false);
     }
   };
-  const fold = (): void => {
-    // With reduced motion nothing moves, so nothing ends: gone at once.
-    setStage(
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "gone"
-        : "leaving"
-    );
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+      {...stylex.props(styles.why)}
+    >
+      <label htmlFor={box} {...stylex.props(visuallyHidden)}>
+        {asks}
+      </label>
+      <span {...stylex.props(styles.field)}>
+        <Textarea
+          id={box}
+          onValueChange={setDraft}
+          placeholder={asks}
+          ref={field}
+          // Held as sent while they go: nothing typed meanwhile is lost.
+          readOnly={sending}
+          rows={3}
+          submitShortcut="enter"
+          value={draft}
+        />
+      </span>
+      <Button status={sending ? "loading" : "idle"} type="submit">
+        {t`Send`}
+      </Button>
+    </form>
+  );
+};
+
+/**
+ * How it was to talk to him: five faces to press, and once one is pressed,
+ * a box under them to say why. A face is kept at once; their words when they
+ * send them.
+ */
+export const Rating = ({
+  value,
+  feedback,
+  onRate,
+  onFeedback,
+  writing,
+  onWriting,
+}: {
+  value: number | undefined;
+  feedback: string | undefined;
+  onRate: (rating: number) => void;
+  /** Sends their words: whether they were kept (when not, the box stays open with them). */
+  onFeedback: (feedback: string) => Promise<boolean>;
+  /** The box for their words is open. */
+  writing: boolean;
+  onWriting: (writing: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  const question = t`How was our talk?`;
+  const names = [t`Bad`, t`Not great`, t`Okay`, t`Good`, t`Great`] as const;
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Sent while this screen stood: he thanks them for it.
+  const [sent, setSent] = useState(false);
+  // The face they point at, before they press one.
+  const [over, setOver] = useState<number | null>(null);
+  const asks = askedFor(value, {
+    good: t`What made it good? Anything that could be better?`,
+    middling: t`What would have made it better?`,
+    bad: t`What went wrong? Every word helps.`,
+  });
+  const leans = (rating: number | null): void => {
+    setOver(rating);
+    const feels = faces[(rating ?? 0) - 1]?.feels;
+    if (value === undefined && feels !== undefined) {
+      stephen.feels(feels, true);
+    }
   };
+  // Told on an earlier visit, there is nothing left to ask.
+  if (feedback !== undefined && !writing && !sent) {
+    return null;
+  }
   let heading = question;
   if (value !== undefined) {
     heading =
-      feedback !== undefined && !writing
-        ? t`Thank you for telling me.`
-        : t`Thank you. Want to say why?`;
-  }
-  const named = over ?? value;
-  const chosenFace = value === undefined ? undefined : faces[value - 1];
-  const namedFace =
-    named === undefined || named === null ? undefined : faces[named - 1];
-  const thanks = (
-    <Dialog
-      onOpenChange={(opened) => {
-        if (!opened) {
-          fold();
-        }
-      }}
-      open={stage === "thanked"}
-    >
-      <DialogContent>
-        <DialogHeader>
-          {chosenFace === undefined ? null : (
-            <span {...stylex.props(styles.thanksFace)}>
-              <Face chosen dim={false} lit mood={chosenFace.mood} />
-            </span>
-          )}
-          <DialogTitle>{t`Thank you for telling me.`}</DialogTitle>
-          <DialogDescription>
-            {t`Every word helps ${who} get better at this.`}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose variant="default">{t`Continue`}</DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-  if (nothingToAsk({ stage, feedback, writing })) {
-    return null;
+      sent && !writing ? t`Thank you for telling me.` : t`Want to say why?`;
   }
   return (
-    <div
-      onTransitionEnd={(event) => {
-        if (leaving && event.target === event.currentTarget) {
-          setStage("gone");
-        }
-      }}
-      {...stylex.props(styles.fold, leaving && styles.folded)}
-    >
-      {thanks}
-      <div {...stylex.props(leaving ? styles.folding : styles.open)}>
-        <fieldset {...stylex.props(styles.rating)}>
-          <legend {...stylex.props(visuallyHidden)}>{question}</legend>
-          <Text aria-live="polite" as="span" color="muted">
-            {heading}
-          </Text>
-          <span {...stylex.props(styles.faces)}>
-            {faces.map(({ mood }, at) => {
-              const rating = at + 1;
-              const chosen = value === rating;
-              const under = over === rating;
-              return (
-                <button
-                  aria-label={names[at]}
-                  aria-pressed={chosen}
-                  key={mood}
-                  onBlur={() => {
-                    setOver(null);
-                    onLean?.(null);
-                  }}
-                  onClick={() => {
-                    onRate(rating);
-                    setWriting(true);
-                  }}
-                  onFocus={() => {
-                    setOver(rating);
-                    onLean?.(rating);
-                  }}
-                  onPointerEnter={() => {
-                    setOver(rating);
-                    onLean?.(rating);
-                  }}
-                  onPointerLeave={() => {
-                    setOver(null);
-                    onLean?.(null);
-                  }}
-                  type="button"
-                  {...stylex.props(
-                    styles.face,
-                    lifts.lift,
-                    focusRing,
-                    value !== undefined && !chosen && styles.other,
-                    chosen && styles.chosen
-                  )}
-                >
-                  <Face
-                    chosen={chosen}
-                    dim={value !== undefined && !chosen && !under}
-                    lit={chosen || under}
-                    mood={mood}
-                  />
-                </button>
-              );
-            })}
-          </span>
-          <span
-            aria-hidden="true"
-            {...stylex.props(styles.name, namedFace?.name)}
-          >
-            {named === undefined || named === null ? "" : names[named - 1]}
-          </span>
-          {chosenFace !== undefined && writing ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void send();
+    <fieldset {...stylex.props(styles.rating)}>
+      <legend {...stylex.props(visuallyHidden)}>{question}</legend>
+      <Text aria-live="polite" as="span" size="lg">
+        {heading}
+      </Text>
+      <span {...stylex.props(styles.faces)}>
+        {faces.map(({ feels, smile }, at) => {
+          const rating = at + 1;
+          const chosen = value === rating;
+          const { 1: bright, 2: full, 3: deep } = lights[feels];
+          return (
+            <button
+              aria-label={names[at]}
+              aria-pressed={chosen}
+              key={feels}
+              onBlur={() => {
+                leans(null);
               }}
-              {...stylex.props(styles.card)}
+              onClick={() => {
+                takes(rating);
+                onRate(rating);
+                onWriting(true);
+                // Another face with the box open already: they write on.
+                field.current?.focus();
+              }}
+              onFocus={() => {
+                leans(rating);
+              }}
+              onPointerEnter={() => {
+                leans(rating);
+              }}
+              onPointerLeave={() => {
+                leans(null);
+              }}
+              title={names[at]}
+              type="button"
+              {...stylex.props(
+                styles.face,
+                focusRing,
+                value !== undefined && !chosen && styles.other,
+                chosen && styles.chosen(deep)
+              )}
             >
               <span
-                aria-hidden="true"
-                {...stylex.props(styles.point, chosenFace.point)}
+                {...stylex.props(
+                  styles.light,
+                  styles.glows(bright, full, deep),
+                  over === rating && styles.half,
+                  chosen && styles.whole
+                )}
               />
-              <label htmlFor={box} {...stylex.props(visuallyHidden)}>
-                {asks}
-              </label>
-              <span {...stylex.props(styles.backing)}>
-                <Textarea
-                  id={box}
-                  onValueChange={(next) => {
-                    setDraft(next);
-                  }}
-                  placeholder={asks}
-                  ref={field}
-                  // Held as sent while they go: nothing typed meanwhile is lost.
-                  readOnly={sending}
-                  rows={3}
-                  submitShortcut="enter"
-                  value={draft}
-                />
-              </span>
-              <Button
-                size="sm"
-                status={sending ? "loading" : "idle"}
-                style={styles.send}
-                type="submit"
-              >
-                {t`Send`}
-              </Button>
-            </form>
-          ) : null}
-        </fieldset>
-      </div>
-    </div>
+              <Drawing smile={smile} />
+            </button>
+          );
+        })}
+      </span>
+      {value !== undefined && writing ? (
+        <Why
+          asks={asks}
+          field={field}
+          first={feedback ?? ""}
+          onSend={async (words) => {
+            const kept = await onFeedback(words);
+            if (kept) {
+              onWriting(false);
+              setSent(words.trim() !== "");
+            }
+            return kept;
+          }}
+        />
+      ) : null}
+    </fieldset>
   );
 };
