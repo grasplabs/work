@@ -194,8 +194,10 @@ interface Parsed {
 }
 
 // As `shapes` below: by its text alone, which says all of it, and emptied
-// when full, so typing in a long formula keeps no more than this many.
+// when full. By characters too, as each letter typed in a long formula keeps
+// one more, its nodes some forty times the size of its text.
 const parsedBefore = new Map<string, Parsed | undefined>();
+let charactersParsed = 0;
 
 /**
  * `expression` as the format's parser reads it, with the nodes that stood
@@ -208,9 +210,11 @@ export const parsedExpression = (expression: string): Parsed | undefined => {
     return undefined;
   }
   if (!parsedBefore.has(expression)) {
-    if (parsedBefore.size > 2000) {
+    if (parsedBefore.size > 2000 || charactersParsed > 500_000) {
       parsedBefore.clear();
+      charactersParsed = 0;
     }
+    charactersParsed += expression.length;
     const parsed = parse(expression, "js");
     parsedBefore.set(
       expression,
