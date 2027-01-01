@@ -35,7 +35,7 @@ import type {
   WorkflowStart,
 } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -58,7 +58,6 @@ import { personOf } from "../src/connections/person.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
-import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
 import {
   grantPermission,
   requestPermission,
@@ -686,9 +685,7 @@ const settledOf = async (store: OpenStore) => {
 
 /** Hands the store's outbox over, as its alarm does, leaving nothing owed. */
 const delivered = async (store: OpenStore) => {
-  await runInDurableObject(objectOf(store), async (_instance, state) => {
-    await new StoreHost(state, env).outbox.drain(storeOutboxConsumers(env));
-  });
+  await runDurableObjectAlarm(objectOf(store));
   const entries = await settledOf(store);
   // Whatever is still owed shows in the failure, not just that one is.
   expect(entries.filter(({ settled }) => !settled)).toStrictEqual([]);
@@ -705,7 +702,7 @@ const dispatch: OutboxConsumer = async (entry) =>
   await dispatchStartIntent(env, entry);
 
 // Each test settles what it started. A commit's starts were handed over by
-// its store's alarm (not set here now), and a run is activated by its own
+// its store's alarm (held here now), and a run is activated by its own
 // alarm, neither of which a test waited for: from the middle of this file
 // on, the runtime fired those alarms only once the tests stopped, and
 // about 60 runs (26 of them started by the last three tests' commits)

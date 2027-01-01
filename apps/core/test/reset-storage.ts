@@ -145,6 +145,23 @@ let alarmGeneration = 0;
  */
 let missed = false;
 
+/**
+ * Optional `setAlarm` deadline override by namespace, used by tests that
+ * defer a namespace's alarms at the storage boundary (store-alarms.ts).
+ */
+let setAlarmOverride:
+  | ((namespace: DurableObjectNamespace, at: number) => number)
+  | undefined;
+
+/** Installs or clears the per-namespace `setAlarm` deadline override. */
+export const setAlarmTimeOverride = (
+  override:
+    | ((namespace: DurableObjectNamespace, at: number) => number)
+    | undefined
+): void => {
+  setAlarmOverride = override;
+};
+
 let alarmsWatched = false;
 
 /**
@@ -207,7 +224,30 @@ export const watchAlarms = async (): Promise<void> => {
           alarmGeneration += 1;
           armed.set(id, alarmGeneration);
         }
-        const result: unknown = Reflect.apply(originalSetAlarm, this, args);
+        const [scheduledTime, ...rest] = args;
+        let forwarded = args;
+        if (
+          setAlarmOverride !== undefined &&
+          id !== undefined &&
+          (typeof scheduledTime === "number" || scheduledTime instanceof Date)
+        ) {
+          const namespace = reached.get(id)?.namespace;
+          if (namespace !== undefined) {
+            const at =
+              scheduledTime instanceof Date
+                ? scheduledTime.getTime()
+                : scheduledTime;
+            const next = setAlarmOverride(namespace, at);
+            if (next !== at) {
+              forwarded = [next, ...rest];
+            }
+          }
+        }
+        const result: unknown = Reflect.apply(
+          originalSetAlarm,
+          this,
+          forwarded
+        );
         return result;
       }
     );
@@ -442,6 +482,7 @@ export const resetStorage = async (): Promise<void> => {
   });
   await reset();
   armed.clear();
+  setAlarmOverride = undefined;
   missed = false;
   // The requests and D1 statements of the objects it aborted, which never
   // get an answer.

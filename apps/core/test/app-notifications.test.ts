@@ -28,7 +28,7 @@ import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { appNotificationsPerHour } from "@grasp-os/shared/notifications";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -304,20 +304,8 @@ const messageFeeds = async (recipient: Identity, runEnv: Env = env) => {
 };
 
 /** Hands the store's outbox over, as its alarm does. */
-const drain = async (
-  fx: Fixture,
-  runEnv: Env = env,
-  now = new Date()
-): Promise<void> => {
-  await runInDurableObject(
-    env.DATA_STORES.getByName(fx.store.id),
-    async (_instance, state) => {
-      await new StoreHost(state, env).outbox.drain(
-        storeOutboxConsumers(runEnv),
-        { now }
-      );
-    }
-  );
+const drain = async (fx: Fixture): Promise<void> => {
+  await runDurableObjectAlarm(env.DATA_STORES.getByName(fx.store.id));
 };
 
 /** The audit events of `name` on App `app`, oldest first: actor and detail. */
@@ -793,7 +781,18 @@ describe("a mutation's ctx.notifyPeople", () => {
       const fx = await fixture();
       await grantSharedMail(fx.app);
       await call(fx, fx.bob, "orders.place", { to: fx.ada.userId });
-      await drain(fx, connectionOwnerOutage(allowed));
+      const dispatch = async (runEnv: Env, now: Date) => {
+        await runInDurableObject(
+          env.DATA_STORES.getByName(fx.store.id),
+          async (_instance, state) => {
+            await new StoreHost(state, env).outbox.drain(
+              storeOutboxConsumers(runEnv),
+              { now }
+            );
+          }
+        );
+      };
+      await dispatch(connectionOwnerOutage(allowed), new Date());
       expect({
         queued: await settledOf(fx.store),
         notified: await titlesTo(fx.ada),
@@ -803,7 +802,7 @@ describe("a mutation's ctx.notifyPeople", () => {
         notified: [],
         refused: 0,
       });
-      await drain(fx, env, new Date(Date.now() + 60_000));
+      await dispatch(env, new Date(Date.now() + 60_000));
       expect({
         outbox: await settledOf(fx.store),
         notified: await titlesTo(fx.ada),

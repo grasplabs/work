@@ -25,6 +25,7 @@ import type {
 import { storeOfNewApp } from "./app-stores.ts";
 import { gatedConsumer } from "./gated-consumer.ts";
 import { seedResourceRun } from "./runs.ts";
+import { holdStoreAlarms } from "./store-alarms.ts";
 import {
   applied,
   manifestHash,
@@ -155,19 +156,23 @@ const inHost = async <T>(
 
 /**
  * Commits `commit` with `consumers` taking its intents, inside the object.
- * The drains are the test's own: the commit sets no alarm.
+ * The drains are the test's own: `storage.setAlarm` is stubbed at the
+ * storage boundary so the commit sets no alarm.
  */
 const commitWith = async (
   store: OpenStore,
   commit: Omit<Commit, "storeId">,
   consumers: OutboxConsumers
 ): Promise<Committed> =>
-  await inHost(store, async (host) => {
-    const held = vi.spyOn(host, "schedule").mockResolvedValue();
+  await runInDurableObject(objectOf(store), async (_instance, state) => {
+    const setAlarm = vi.spyOn(state.storage, "setAlarm").mockResolvedValue();
     try {
-      return await host.commit({ ...commit, storeId: store.id }, consumers);
+      return await new StoreHost(state, env).commit(
+        { ...commit, storeId: store.id },
+        consumers
+      );
     } finally {
-      held.mockRestore();
+      setAlarm.mockRestore();
     }
   });
 
@@ -616,6 +621,7 @@ describe("outbox", () => {
       { "workflow.start": taker([]) }
     );
     // Nothing in this deployment takes starts now.
+    holdStoreAlarms();
     await expect(
       store.claim(await claimOf("k1", input))
     ).resolves.toMatchObject({
@@ -936,6 +942,8 @@ describe("outbox", () => {
       }),
       { "workflow.start": taker([]) }
     );
+    // Keep the object's wake-up alarm held after the abort below.
+    holdStoreAlarms();
     const seen: string[] = [];
     // The object dies after the hand-over, before the drain settles it.
     await runInDurableObject(objectOf(store), async (_instance, state) => {
