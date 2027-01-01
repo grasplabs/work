@@ -57,19 +57,21 @@ const styles = stylex.create({
   },
   low: {
     "--card-wide": "min(40rem, calc(100cqw - 24px))",
-    "--card-most": "calc(100% - 12px)",
-    insetInlineStart: "calc((100cqw - var(--card-wide)) / 2)",
-    insetBlockEnd: {
+    "--card-bottom": {
       default: "5cqh",
       [fits.narrow]: "max(12px, env(safe-area-inset-bottom))",
       [low]: "12px",
     },
+    "--card-most": "calc(100cqh - var(--card-bottom))",
+    insetInlineStart: "calc((100cqw - var(--card-wide)) / 2)",
+    insetBlockEnd: "var(--card-bottom)",
   },
   beside: {
     "--card-wide": { default: room.paneWide, [fits.narrow]: "100cqw" },
+    // Bounded to main's own height (100cqh) so an error banner over the header never clips the card.
     "--card-most": {
-      default: "calc(100cqh - 102px)",
-      [fits.narrow]: { default: "67cqh", [low]: "calc(100cqh - 58px)" },
+      default: "calc(100cqh - 28px)",
+      [fits.narrow]: { default: "min(67svh, 100cqh)", [low]: "100cqh" },
     },
     insetInlineEnd: { default: "34px", [fits.narrow]: 0 },
     insetBlockStart: { default: 0, [fits.narrow]: "auto" },

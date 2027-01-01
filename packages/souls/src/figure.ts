@@ -189,7 +189,7 @@ export const mountFigure = (
   const frame = (): Frame => ({
     name,
     side: wide,
-    more: [across, up + (2 * (entrance?.over() ?? 0)) / wide],
+    more: [across, up + (wide > 0 ? (2 * (entrance?.over() ?? 0)) / wide : 0)],
     lens: camera,
   });
   /** Goes over to how the other one is seen, as it turns into that. */

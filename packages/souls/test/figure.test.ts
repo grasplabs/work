@@ -45,6 +45,11 @@ describe("a figure", () => {
     closePage();
   });
 
+  it("keeps its initial framing finite before its host is measured", () => {
+    const one = mount({});
+    expect(one.more.every((scale) => Number.isFinite(scale))).toBeTruthy();
+  });
+
   it("tells that it is drawn where it comes into view long after it was put there, though nobody steps it", async () => {
     const onDrawn = vi.fn<() => void>();
     mount({ onDrawn });

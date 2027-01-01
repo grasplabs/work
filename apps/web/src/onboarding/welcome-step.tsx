@@ -95,12 +95,21 @@ const styles = stylex.create({
       default: "none",
       [stylex.when.ancestor(":hover")]: {
         default: null,
-        [media.hover]: "translateY(-5px) scale(1.07)",
+        [media.hover]: {
+          default: "translateY(-5px) scale(1.07)",
+          [media.reducedMotion]: "none",
+        },
       },
-      [stylex.when.ancestor(":active")]: "scale(0.94)",
+      [stylex.when.ancestor(":active")]: {
+        default: "scale(0.94)",
+        [media.reducedMotion]: "none",
+      },
     },
-    transitionProperty: "transform",
-    transitionDuration: { default: "300ms", [media.reducedMotion]: "0s" },
+    transitionProperty: {
+      default: "transform",
+      [media.reducedMotion]: "none",
+    },
+    transitionDuration: "300ms",
     transitionTimingFunction: "cubic-bezier(0.3, 1.7, 0.5, 1)",
   },
   // What the admin can have forgotten, when there is anything.
@@ -111,6 +120,14 @@ const pick = async (locale: Locale): Promise<void> => {
   await chooseLocale(locale);
   languagePicked.note();
 };
+
+/** What the admin can have forgotten on this screen, when there is anything. */
+const Forget = ({ view }: { view: StepProps["data"]["view"] }) => (
+  <div {...stylex.props(styles.forget)}>
+    <ForgetKickoff kickoff={view.kickoff} />
+    <ForgetTeams teamsInBrain={view.teamsInBrain} />
+  </div>
+);
 
 /** The language they want to go through the setup in: a press chooses it, and the hello comes in it. */
 const PickLanguage = ({ data }: StepProps) => {
@@ -144,19 +161,22 @@ const PickLanguage = ({ data }: StepProps) => {
           </li>
         ))}
       </ul>
-      <div {...stylex.props(styles.forget)}>
-        <ForgetKickoff kickoff={data.view.kickoff} />
-        <ForgetTeams teamsInBrain={data.view.teamsInBrain} />
-      </div>
+      <Forget view={data.view} />
     </CardStep>
   );
 };
 
 /** One question, and a quiet way out: nothing is lost by it. */
-const Hello = ({ data: { admin }, onward }: StepProps) => {
+const Hello = ({ data: { admin, view }, onward }: StepProps) => {
   const { t } = useLingui();
   const leave = useLeave();
   const [leaving, setLeaving] = useState(false);
+  // Kept mounted once anything could be forgotten so its confirmation stays after refresh.
+  const hasForget = view.kickoff !== null || view.teamsInBrain !== null;
+  const [showForget, setShowForget] = useState(hasForget);
+  if (hasForget && !showForget) {
+    setShowForget(true);
+  }
   return (
     <CardStep
       centred
@@ -195,7 +215,9 @@ const Hello = ({ data: { admin }, onward }: StepProps) => {
           ? t`Hi, shall we set up Grasp?`
           : t`Hi ${admin}, shall we set up Grasp?`
       }
-    />
+    >
+      {showForget ? <Forget view={view} /> : null}
+    </CardStep>
   );
 };
 

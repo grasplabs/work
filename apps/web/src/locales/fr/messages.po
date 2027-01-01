@@ -154,7 +154,7 @@ msgstr "{ai, select, tool {Un outil d’IA, selon l’équipe} builtIn {IA inté
 
 #: src/onboarding/leads-step.tsx
 msgid "{all, plural, one {{inTeam} of # person takes part} other {{inTeam} of # people take part}}"
-msgstr "{all, plural, one {{inTeam} personne sur # participe} other {{inTeam} personnes sur # participent}}"
+msgstr "{all, plural, one {{inTeam} personne sur # participe} other {{inTeam, plural, one {{inTeam} personne sur {all} participe} other {{inTeam} personnes sur {all} participent}}}}"
 
 #: src/onboarding/leads-step.tsx
 msgid "{all, plural, one {# person takes part} other {# people take part}}"

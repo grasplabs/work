@@ -1,6 +1,6 @@
 import type { DirectorySuite } from "@grasp-os/shared/directory";
 import { noTeamId, onboardingPeopleMax } from "@grasp-os/shared/onboarding";
-import type { RosterTeam } from "@grasp-os/shared/onboarding";
+import type { RosterPerson, RosterTeam } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   InputGroup,
@@ -54,7 +54,7 @@ import { useAnswer, useLeaving } from "./step-voice.tsx";
 // the organization as it stands (core checks it is the admin, and every
 // address).
 
-/** More people than this, and there is a search and a box for everyone at once. */
+/** From this many people on, there is a search and a box for everyone at once. */
 const manyPeople = 30;
 
 const styles = stylex.create({
@@ -105,6 +105,99 @@ const styles = stylex.create({
 const titleOf = (team: RosterTeam, noTeam: string): string =>
   team.id === noTeamId ? noTeam : team.name;
 
+/** Search and the box for everyone in the shown list, from `manyPeople` on. */
+const RosterTools = ({
+  query,
+  onQuery,
+  searching,
+  picks,
+  shown,
+  place,
+  onPicks,
+}: {
+  query: string;
+  onQuery: (next: string) => void;
+  searching: boolean;
+  picks: Picks;
+  shown: readonly RosterPerson[];
+  place: number;
+  onPicks: (picks: Picks) => void;
+}) => {
+  const { t } = useLingui();
+  const foundCount = shown.length;
+  const taking = shown.filter((person) => takesPart(picks, person)).length;
+  return (
+    <div {...stylex.props(styles.tools)}>
+      <InputGroup>
+        <InputGroupAddon>
+          <Icon icon={SearchIcon} />
+        </InputGroupAddon>
+        <InputGroupInput
+          aria-label={t`Search people`}
+          onValueChange={onQuery}
+          placeholder={t`Search by name, email or team`}
+          type="search"
+          value={query}
+        />
+        <InputGroupClear aria-label={t`Clear the search`} />
+      </InputGroup>
+      <div {...stylex.props(styles.all)}>
+        <RoundBox
+          label={searching ? t`Everyone found` : t`Everyone`}
+          onTicked={(on) => {
+            onPicks(withTaking(picks, new Set(shown.map(({ id }) => id)), on));
+          }}
+          place={place}
+          ticked={tickedOf(taking, foundCount)}
+        />
+        <Text as="span" color="muted" size="sm">
+          {searching
+            ? plural(foundCount, {
+                0: "Nobody found by that name",
+                one: "# person found",
+                other: "# people found",
+              })
+            : t`Everyone`}
+        </Text>
+      </div>
+    </div>
+  );
+};
+
+/** An address searched for that isn't on the list yet, offered to be added right there. */
+const MissingRow = ({
+  missing,
+  onAdd,
+}: {
+  missing: readonly { email: string }[];
+  onAdd: () => void;
+}) => {
+  const { t } = useLingui();
+  const missingCount = missing.length;
+  if (missingCount === 0) {
+    return null;
+  }
+  return (
+    <li {...stylex.props(styles.missing)}>
+      <Icon icon={UserPlusIcon} />
+      <span {...stylex.props(pane.words, pane.grow)}>
+        <span {...stylex.props(pane.cut)}>
+          {formatList(missing.map(({ email }) => email))}
+        </span>
+        <span {...stylex.props(pane.small)}>
+          {plural(missingCount, {
+            one: "Not on the list yet",
+            other: "# addresses not on the list yet",
+          })}
+        </span>
+      </span>
+      <Button onClick={onAdd} size="sm" variant="outline">
+        {t`Add`}
+      </Button>
+    </li>
+  );
+};
+
 /** Every team, or, searched, whoever was found; and the way to everyone at once in a larger company. */
 const Teams = ({
   picks,
@@ -135,10 +228,8 @@ const Teams = ({
   }, [cameFrom]);
   const searching = query.trim() !== "";
   const shown = found(picks, query);
-  const foundCount = shown.length;
   // An address searched for that isn't on the list: offered to be added, right where it was looked for.
   const missing = unlisted(picks, query);
-  const missingCount = missing.length;
   const rows = teamRowsOf(picks, shown, noTeamId, leadIdsOf(picks)).map(
     ({ team, people }) => ({
       team: { ...team, name: titleOf(team, noTeam) },
@@ -151,77 +242,30 @@ const Teams = ({
       picks.teams.findIndex((team) => team.id === id)
     );
   const nameOf = new Map(rows.map(({ team }) => [team.id, team.name]));
-  const taking = shown.filter((person) => takesPart(picks, person)).length;
   return (
     <div {...stylex.props(pane.sheet, styles.sheet)}>
-      {picks.people.length > manyPeople ? (
-        <div {...stylex.props(styles.tools)}>
-          <InputGroup>
-            <InputGroupAddon>
-              <Icon icon={SearchIcon} />
-            </InputGroupAddon>
-            <InputGroupInput
-              aria-label={t`Search people`}
-              onValueChange={setQuery}
-              placeholder={t`Search by name, email or team`}
-              type="search"
-              value={query}
-            />
-            <InputGroupClear aria-label={t`Clear the search`} />
-          </InputGroup>
-          <div {...stylex.props(styles.all)}>
-            <RoundBox
-              label={searching ? t`Everyone found` : t`Everyone`}
-              onTicked={(on) => {
-                onPicks(
-                  withTaking(picks, new Set(shown.map(({ id }) => id)), on)
-                );
-              }}
-              place={0}
-              ticked={tickedOf(taking, foundCount)}
-            />
-            <Text as="span" color="muted" size="sm">
-              {searching
-                ? plural(foundCount, {
-                    0: "Nobody found by that name",
-                    one: "# person found",
-                    other: "# people found",
-                  })
-                : t`Everyone`}
-            </Text>
-          </div>
-        </div>
+      {picks.people.length >= manyPeople ? (
+        <RosterTools
+          onPicks={onPicks}
+          onQuery={setQuery}
+          picks={picks}
+          place={0}
+          query={query}
+          searching={searching}
+          shown={shown}
+        />
       ) : null}
       <ul
         aria-label={t`People`}
         ref={list}
         {...stylex.props(styles.list, rows.length < 3 && styles.few)}
       >
-        {missing.length === 0 ? null : (
-          <li {...stylex.props(styles.missing)}>
-            <Icon icon={UserPlusIcon} />
-            <span {...stylex.props(pane.words, pane.grow)}>
-              <span {...stylex.props(pane.cut)}>
-                {formatList(missing.map(({ email }) => email))}
-              </span>
-              <span {...stylex.props(pane.small)}>
-                {plural(missingCount, {
-                  one: "Not on the list yet",
-                  other: "# addresses not on the list yet",
-                })}
-              </span>
-            </span>
-            <Button
-              onClick={() => {
-                onAddTyped(query);
-              }}
-              size="sm"
-              variant="outline"
-            >
-              {t`Add`}
-            </Button>
-          </li>
-        )}
+        <MissingRow
+          missing={missing}
+          onAdd={() => {
+            onAddTyped(query);
+          }}
+        />
         {searching ? (
           <PersonRows
             onPicks={onPicks}
@@ -250,20 +294,24 @@ const Teams = ({
   );
 };
 
-/** One team opened: everyone in it. */
+/** One team opened (or the only populated team): everyone in it, with search and Everyone from `manyPeople` on. */
 const OpenTeam = ({
   team,
   picks,
   onPicks,
   focused,
+  onAddTyped,
 }: {
   team: string;
   picks: Picks;
   onPicks: (picks: Picks) => void;
   /** Opened by a press: the keyboard goes on in the list. */
   focused: boolean;
+  /** Adds the addresses searched for that aren't on the list, picking their team. */
+  onAddTyped: (text: string) => void;
 }) => {
   const { t } = useLingui();
+  const [query, setQuery] = useState("");
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (focused) {
@@ -280,21 +328,43 @@ const OpenTeam = ({
       noTeamId,
       first
     )[0]?.people ?? [];
+  const searching = query.trim() !== "";
+  const shown = searching
+    ? found({ teams: picks.teams, people }, query)
+    : people;
+  const missing = unlisted(picks, query);
   const place = Math.max(
     0,
     picks.teams.findIndex(({ id }) => id === team)
   );
   return (
     <div {...stylex.props(pane.sheet, styles.sheet)}>
+      {people.length >= manyPeople ? (
+        <RosterTools
+          onPicks={onPicks}
+          onQuery={setQuery}
+          picks={picks}
+          place={place}
+          query={query}
+          searching={searching}
+          shown={shown}
+        />
+      ) : null}
       <ul
         aria-label={t`People`}
         ref={list}
         tabIndex={-1}
-        {...stylex.props(styles.list, people.length < 3 && styles.few)}
+        {...stylex.props(styles.list, shown.length < 3 && styles.few)}
       >
+        <MissingRow
+          missing={missing}
+          onAdd={() => {
+            onAddTyped(query);
+          }}
+        />
         <PersonRows
           onPicks={onPicks}
-          people={people}
+          people={shown}
           picks={picks}
           placeOf={() => place}
           teamNameOf={() => null}
@@ -540,6 +610,11 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
         <OpenTeam
           focused={team !== undefined}
           key={shown}
+          onAddTyped={(text) => {
+            setSearched(text);
+            setAddKey(addKey + 1);
+            setAdding(true);
+          }}
           onPicks={pick}
           picks={picks}
           team={shown}
