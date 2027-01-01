@@ -34164,6 +34164,7 @@ msgstr "Rédige un brouillon"
 msgid "Writes quotes from your prices"
 msgstr "Rédige des devis avec vos prix"
 
+#: src/chat/thread/thread-answer.tsx
 #: src/chat/thread/thread.tsx
 msgid "Writing"
 msgstr "Rédaction"

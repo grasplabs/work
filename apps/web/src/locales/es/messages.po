@@ -34164,6 +34164,7 @@ msgstr "Escribe un borrador"
 msgid "Writes quotes from your prices"
 msgstr "Escribe presupuestos con tus precios"
 
+#: src/chat/thread/thread-answer.tsx
 #: src/chat/thread/thread.tsx
 msgid "Writing"
 msgstr "Escribiendo"
