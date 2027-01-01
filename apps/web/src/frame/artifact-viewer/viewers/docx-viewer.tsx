@@ -1,7 +1,7 @@
 import { radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import type * as DocxPreviewModule from "docx-preview";
+import { renderAsync } from "docx-preview";
 import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -55,13 +55,6 @@ const styles = stylex.create({
   zoomed: (zoom: number) => ({ zoom }),
 });
 
-/** docx-preview, as its module gives it. */
-type DocxPreview = typeof DocxPreviewModule;
-
-/** docx-preview, loaded once it is needed. */
-const loadDocxPreview = async (): Promise<DocxPreview> =>
-  await import("docx-preview");
-
 /** A computed length, "96px", as its number. */
 const pixels = (length: string): number => Number(length.replace("px", ""));
 
@@ -92,7 +85,6 @@ const drawDocx = async (
   onLink: (href: string) => void
 ): Promise<boolean> => {
   try {
-    const { renderAsync } = await loadDocxPreview();
     await renderAsync(bytes, into, into, {
       inWrapper: true,
       ignoreWidth: false,
