@@ -43,6 +43,8 @@ import { useSendFlight } from "./send-flight.ts";
 import type { SoulAsking } from "./soul-asks.tsx";
 import { SoulLine } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
+import { soulWorkOf } from "./soul-work.ts";
+import type { ToldWork } from "./soul-work.ts";
 import type { SourceName } from "./sources.tsx";
 import { TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import { AnswerRow, onlyThinks } from "./thread-answer.tsx";
@@ -52,6 +54,7 @@ import type { ThreadOlder } from "./thread-older.tsx";
 import { Question, QueuedQuestion, questionOf } from "./thread-question.tsx";
 import {
   afterRow,
+  answeringRow,
   answersAbove,
   askedOver,
   flyingRowId,
@@ -189,6 +192,36 @@ const noTools: readonly ChatToolEvent[] = [];
 
 /** Where nothing is queued. */
 const noQueued: readonly ChatQueued[] = [];
+
+/** The Soul the chat is with, at what it does now, under the thread's rows; nothing in Grasp's own chats. */
+const SoulFoot = ({
+  soul,
+  withSoul,
+  row,
+  told,
+  drafts,
+  pending,
+  running,
+}: {
+  soul: ThreadSoul | undefined;
+  withSoul: boolean;
+  row: string | undefined;
+  told: ToldWork | undefined;
+  drafts: string | undefined;
+  pending: PendingQuestion | undefined;
+  running: boolean;
+}) => {
+  const { t } = useLingui();
+  const asked = pending !== undefined && !pending.queues;
+  const work = soulWorkOf({
+    row,
+    told,
+    drafts,
+    busy: asked || running,
+    thinking: t`Thinking`,
+  });
+  return withSoul ? <SoulLine fresh={asked} soul={soul} work={work} /> : null;
+};
 
 /** The keys of the loading pairs: the same each time. */
 const loadingPairs = ["first", "second"] as const;
@@ -480,8 +513,8 @@ export const ChatThread = ({
   children?: ReactNode;
 }) => {
   const { t } = useLingui();
-  /** What the Soul does now. */
-  const [works, setWorks] = useState<string | null>();
+  const [told, setTold] = useState<ToldWork>();
+  const [drafts, setDrafts] = useState<string>();
   const workingLabelOf = useWorkingLabel();
   const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
@@ -525,7 +558,9 @@ export const ChatThread = ({
     chatId,
     soul,
     withSoul,
-    onWorks: setWorks,
+    onTold: setTold,
+    tells: false,
+    onDrafts: setDrafts,
     isNewest: false,
     sourceNames,
     recovered,
@@ -552,6 +587,30 @@ export const ChatThread = ({
     asking: undefined,
   };
   const isSettled = !running && pending === undefined;
+  const logId = useId();
+  const talk = useTalk(withSoul, onQuote);
+  // The question just sent flies from the box to its place in the thread.
+  useSendFlight(logId, flyingRowId(pending));
+  const waitingRows = queuedRowsOf(queued, {
+    running,
+    waits: changeWaits === true,
+    onSendNow,
+  });
+  const thread = withForYou(
+    withLast(
+      waitsOnDecision(rows, changeWaits === true, running),
+      pending,
+      { running, partial: shown },
+      waitingRows,
+      // Continue under the answer it cut off, else after the thread.
+      afterRow(
+        withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
+      )
+    ),
+    forYou
+  );
+  const items = withUnsent(thread, notSent, pending);
+  const answering = answeringRow(items);
   const ownOf = (turn: AnswerTurn): Partial<RowContext> | undefined => {
     const isLast = turn.id === lastAnswerRow?.id;
     if (!turn.live && !isLast && !holdsPlan(turn, appPlan)) {
@@ -581,31 +640,9 @@ export const ChatThread = ({
       sources: isLast && !turn.live ? sources : undefined,
       asking: isLast ? asking : undefined,
       isNewest: isLast && isSettled,
+      tells: turn.id === answering,
     };
   };
-  const logId = useId();
-  const talk = useTalk(withSoul, onQuote);
-  // The question just sent flies from the box to its place in the thread.
-  useSendFlight(logId, flyingRowId(pending));
-  const waitingRows = queuedRowsOf(queued, {
-    running,
-    waits: changeWaits === true,
-    onSendNow,
-  });
-  const thread = withForYou(
-    withLast(
-      waitsOnDecision(rows, changeWaits === true, running),
-      pending,
-      { running, partial: shown },
-      waitingRows,
-      // Continue under the answer it cut off, else after the thread.
-      afterRow(
-        withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
-      )
-    ),
-    forYou
-  );
-  const items = withUnsent(thread, notSent, pending);
   // What it shows after its last message is no row of the log: a question
   // sent after it is still the newest, which the log goes to wherever the
   // reader is.
@@ -642,7 +679,15 @@ export const ChatThread = ({
                   foot={footOf(
                     items.slice(last),
                     loaded,
-                    <SoulLine soul={soul} words={works} />
+                    <SoulFoot
+                      pending={pending}
+                      row={answering}
+                      running={running}
+                      soul={soul}
+                      told={told}
+                      withSoul={withSoul}
+                      drafts={drafts}
+                    />
                   )}
                   flows={talk !== undefined}
                   style={
