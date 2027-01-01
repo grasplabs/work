@@ -1213,10 +1213,11 @@ describe("the picked SharePoint libraries' content", () => {
     await vi.waitFor(() => {
       expect([...gates.keys()]).toStrictEqual(["f0", "f1", "f2"]);
     });
-    gates.get("f1")?.reject(new Error("SharePoint is down"));
+    // The later file fails sooner: the read still fails as the first did.
+    gates.get("f2")?.reject(new Error("Not this one"));
     await scheduler.wait(0);
     const whileOneIsLeft = settled;
-    end("f2");
+    gates.get("f1")?.reject(new Error("SharePoint is down"));
     await expect(read).rejects.toThrow("SharePoint is down");
     expect({ whileOneIsLeft, asked: [...gates.keys()] }).toStrictEqual({
       whileOneIsLeft: false,

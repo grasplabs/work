@@ -1720,8 +1720,8 @@ describe("a person's own OneDrive's content", () => {
   });
 
   // As above, a stub: both files read at once are still under way at the
-  // deadline, and each is confirmed after it.
-  it("answers the files it was downloading when the deadline passed", async () => {
+  // deadline, and each is confirmed after it: "b" changed meanwhile.
+  it("answers the files it was downloading when the deadline passed, each only at the version it was read at", async () => {
     const deadline = Date.parse("2026-12-08T10:00:00Z");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(deadline - 1000);
@@ -1749,7 +1749,7 @@ describe("a person's own OneDrive's content", () => {
       }
       return await Promise.resolve({
         id: item,
-        eTag: `"{${item}},1"`,
+        eTag: `"{${item}},${item === "b" && downloaded.length > 0 ? 2 : 1}"`,
         size: 8,
         file: { mimeType: "application/pdf" },
         parentReference: { driveId },
@@ -1768,7 +1768,7 @@ describe("a person's own OneDrive's content", () => {
         read.map(({ id, content }) => [id, content !== null])
       ).toStrictEqual([
         ["a", true],
-        ["b", true],
+        ["b", false],
       ]);
       expect(downloaded).toHaveLength(2);
     } finally {
