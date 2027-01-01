@@ -31,22 +31,6 @@ describe("a choice", () => {
     expect(choiceHolds(choice, ["a", "b"])).toBeTruthy();
   });
 
-  it("starts again on the next working day where its own passed, at its hour, each team held back after it as it was", () => {
-    const at = new Date("2026-09-28T14:30:00").toISOString();
-    const again = (later: Record<string, string | null>) =>
-      choiceAgain({ start: "2026-09-28", at, later }, "2026-10-05", ["a", "b"]);
-    const anew = { day: "2026-10-06", time: "14:30", held: ["b"] };
-    expect({
-      unplanned: again({ b: null, gone: null }),
-      after: again({ b: new Date("2026-10-12T10:00:00").toISOString() }),
-      passed: again({ b: new Date("2026-10-01T10:00:00").toISOString() }),
-    }).toStrictEqual({
-      unplanned: { ...anew, heldDay: null, heldTime: "09:00" },
-      after: { ...anew, heldDay: "2026-10-12", heldTime: "10:00" },
-      passed: { ...anew, heldDay: "2026-10-07", heldTime: "10:00" },
-    });
-  });
-
   it("becomes a plan with the moment on this device's clock", () => {
     const plan = planOf(choice, 14);
     expect(plan.start).toBe("2026-10-06");
@@ -63,16 +47,13 @@ describe("a choice", () => {
     ).toStrictEqual({ b: new Date("2026-10-12T09:00:00").toISOString() });
   });
 
-  it("does not hold without a real moment, with nobody to send to, or with a later team before the first", () => {
+  it("does not hold without a real moment or with nobody to send to, and no team held back stands in its way", () => {
     expect(choiceHolds({ ...choice, time: "" }, ["a"])).toBeFalsy();
     expect(
       choiceHolds({ ...choice, held: ["a", "b"] }, ["a", "b"])
     ).toBeFalsy();
     expect(
       choiceHolds({ ...choice, held: ["b"], heldDay: "2026-10-05" }, ["a", "b"])
-    ).toBeFalsy();
-    expect(
-      choiceHolds({ ...choice, held: ["b"], heldDay: "2026-10-06" }, ["a", "b"])
     ).toBeTruthy();
     expect(momentOf("tomorrow", "09:00")).toBeNull();
   });
@@ -145,6 +126,38 @@ describe("a plan saved again", () => {
       days: 21,
       at: new Date(`2026-10-07T${choice.time}:00`).toISOString(),
       later: { north, south, east: null },
+    });
+  });
+
+  it("moves only the team the first day now comes after, where that is missed or picked later", () => {
+    const teams = ["north", "south", "east", "west"];
+    const missed = replanOf(choiceAgain(saved, "2026-10-12", teams), saved, 14);
+    const picked = replanOf(
+      { ...choiceOfPlan(saved), day: "2026-10-15" },
+      saved,
+      14
+    );
+    expect({
+      missed: [missed.start, missed.later],
+      picked: [picked.start, picked.later],
+    }).toStrictEqual({
+      // North's own day passed with the first; South's is still to come, and East has none.
+      missed: [
+        "2026-10-13",
+        {
+          north: new Date("2026-10-14T09:00:00").toISOString(),
+          south,
+          east: null,
+        },
+      ],
+      picked: [
+        "2026-10-15",
+        {
+          north: new Date("2026-10-16T09:00:00").toISOString(),
+          south: new Date("2026-10-16T13:30:00").toISOString(),
+          east: null,
+        },
+      ],
     });
   });
 

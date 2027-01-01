@@ -2205,27 +2205,9 @@ export class Onboarding extends CoreObject {
     }
   }
 
-  /**
-   * Sets when the interviews run. Links go out by it, once the interviews
-   * are open. Whose link is out but never reached them (`#resendable`)
-   * goes with their team to its new moment: the admin picked another day
-   * to send on, so it is sent then.
-   */
+  /** Sets when the interviews run. Links go out by it, once the interviews are open. */
   savePlan(plan: Plan, by: AuditActor): OnboardingView {
     this.ctx.storage.transactionSync(() => {
-      const before = this.#row().plan;
-      if (before !== null) {
-        const again = this.#resendable();
-        for (const { id, team } of this.#roster()?.people ?? []) {
-          if (
-            again.has(id) &&
-            sendsFrom(plan, team) !== sendsFrom(before, team)
-          ) {
-            this.#db.delete(links).where(eq(links.person, id)).run();
-            this.#mail.dropLinkMail(id);
-          }
-        }
-      }
       this.#db
         .update(onboarding)
         .set({ plan: JSON.stringify(plan) })
@@ -4572,13 +4554,13 @@ export class Onboarding extends CoreObject {
     person: string,
     failed: readonly { key: string }[],
     to: string,
-    by: AuditActor
+    by: AuditActor,
+    now: string = new Date().toISOString()
   ): void {
     // None where the deployment sends no mail: the mail stays as it is.
     if (!mailSends(this.env)) {
       return;
     }
-    const now = new Date().toISOString();
     for (const { key } of failed) {
       const [kind = "mail"] = key.split("/");
       if (kind === "link" || kind === "reminder") {
@@ -4986,7 +4968,7 @@ export class Onboarding extends CoreObject {
     );
     // Everyone's link mail read once: the list can be thousands.
     const mails = this.#mail.linkStates();
-    const again = this.#resendable();
+    const again = this.#neverLeft(roster);
     return listed.map((person) => {
       const taken = out.get(person.id);
       const mail = mails.get(person.id);
@@ -6365,35 +6347,27 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Whose link another day in the plan sends again: out, its mail never
-   * left for want of a sender, not handed over by the admin, and nothing
-   * of their interview begun. Never an address that refused it, nor
-   * someone who withdrew or was erased.
+   * Whose link mail a later moment of their team sends again, with when it
+   * failed: it never left, for want of a sender, and the admin never sent
+   * the link themselves. Read from the mail alone, never from whether
+   * their interview began: the admin sees who these are
+   * (`LinkToSend.resends`). None where the deployment sends no mail.
    */
-  #resendable(): Set<string> {
+  #neverLeft(roster: Roster): Map<string, string> {
     if (!mailSends(this.env)) {
-      return new Set();
+      return new Map();
     }
-    const again = this.#mail.linksNeverLeft();
-    const kept = [
-      ...this.#db
-        .select({ person: links.person })
-        .from(links)
-        .where(or(isNotNull(links.takenAt), isNotNull(links.erasedAt)))
-        .all(),
-      ...this.#db
-        .select({ person: interviewStates.person })
-        .from(interviewStates)
-        .all(),
-      ...this.#db
-        .select({ person: participations.person })
-        .from(participations)
-        .all(),
-    ];
-    for (const { person } of kept) {
-      again.delete(person);
-    }
-    return again;
+    const failed = this.#mail.linksNeverLeft();
+    return new Map(
+      roster.people.flatMap((person) => {
+        const at = failed.get(person.id);
+        return at === undefined ||
+          person.email === "" ||
+          !takingPart(roster, person)
+          ? []
+          : [[person.id, at]];
+      })
+    );
   }
 
   /** Whether `person`'s link is out and still the admin's to send (`#unsentLink`). */
@@ -6841,7 +6815,8 @@ export class Onboarding extends CoreObject {
   /**
    * Releases every link due by `now`, while the interviews are open, and
    * emails each to whoever has an address (the others' are handed to them).
-   * Returns whose.
+   * Sends the link mails again that never left (`#sendNeverLeft`) too.
+   * Returns whose link went out.
    */
   async releaseDue(now: string = new Date().toISOString()): Promise<string[]> {
     // First: no other call comes in between what is read below and the
@@ -6852,6 +6827,7 @@ export class Onboarding extends CoreObject {
     if (roster === null || plan === null || !this.isOpen()) {
       return [];
     }
+    this.#sendNeverLeft(roster, plan, now);
     const due = dueLinks(roster, plan, this.#linkFacts(), now);
     if (due.length === 0) {
       return [];
@@ -6867,6 +6843,51 @@ export class Onboarding extends CoreObject {
     this.#outbox.deliverSoon();
     this.#mail.deliverSoon();
     return due;
+  }
+
+  /**
+   * Sends the link mails again that never left for want of a sender, once
+   * a moment of their team's has come that is later than when they failed:
+   * the admin picked another day to send on. Failed again, they wait for
+   * the next one. The link stays the one it was, with whoever opened it
+   * and what they said: only its mail goes.
+   */
+  #sendNeverLeft(roster: Roster, plan: Plan, now: string): void {
+    const due: string[] = [];
+    const again = this.#neverLeft(roster);
+    for (const { id, team } of roster.people) {
+      const failedAt = again.get(id);
+      const from = sendsFrom(plan, team);
+      if (
+        failedAt !== undefined &&
+        from !== null &&
+        Date.parse(from) <= Date.parse(now) &&
+        Date.parse(from) > Date.parse(failedAt)
+      ) {
+        due.push(id);
+      }
+    }
+    if (due.length === 0) {
+      return;
+    }
+    const by: AuditActor = { type: "system" };
+    const email = new Map(roster.people.map((one) => [one.id, one.email]));
+    this.ctx.storage.transactionSync(() => {
+      for (const person of due) {
+        this.#queueFailedAgain(
+          person,
+          mailAbout(this.ctx.storage.sql, person).filter(
+            ({ key, state }) => state === "failed" && key.startsWith("link/")
+          ),
+          email.get(person) ?? "",
+          by,
+          now
+        );
+      }
+      this.#changed(by, "onboarding.mail.resent", {});
+    });
+    this.#outbox.deliverSoon();
+    this.#mail.deliverSoon();
   }
 
   /**
@@ -7035,15 +7056,18 @@ export class Onboarding extends CoreObject {
     // Only to whom their link reached: a link mail of Grasp's went, or the
     // admin marked it sent. A link still the admin's to send, or whose
     // mail bounced, gets none by itself: never to an address known to
-    // bounce. Once the admin corrects it and the link mail goes, the next
-    // run reminds them.
+    // bounce. Once the link mail goes after all, the days count from then.
     const mails = this.#mail.linkStates();
+    const mailed = this.#mail.linksMailed();
     return this.#owedReminders(roster)
       .filter(
         (link) =>
           link.remindedAt === null &&
           dayOf(now) >=
-            addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays) &&
+            addWorkingDays(
+              dayOf(mailed.get(link.person) ?? link.sentAt),
+              remindAfterWorkingDays
+            ) &&
           (link.takenAt !== null || mails.get(link.person) === "sent")
       )
       .map(({ person, sentAt }) => ({ person, sentAt }));
@@ -7235,6 +7259,7 @@ export class Onboarding extends CoreObject {
       return;
     }
     const now = Date.now();
+    const neverLeft = this.#neverLeft(roster);
     // A reminder someone asked for goes at its own moment, as a team's links do.
     const asked = this.#db
       .select({ laterAt: links.laterAt })
@@ -7244,6 +7269,9 @@ export class Onboarding extends CoreObject {
       .map(({ laterAt }) => laterAt);
     const moments = [
       ...waiting.map((person) => sendsFrom(plan, person.team)),
+      ...roster.people
+        .filter((person) => neverLeft.has(person.id))
+        .map((person) => sendsFrom(plan, person.team)),
       ...asked,
     ]
       .filter((moment) => moment !== null)

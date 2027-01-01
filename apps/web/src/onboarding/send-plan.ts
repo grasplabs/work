@@ -86,22 +86,10 @@ export const momentOf = (day: string, time: string): string | null => {
   return Number.isNaN(moment.getTime()) ? null : moment.toISOString();
 };
 
-/** Whether a choice can be sent: a real moment, and the teams that go later not before it. */
-export const choiceHolds = (choice: SendChoice, teams: string[]): boolean => {
-  const first = momentOf(choice.day, choice.time);
-  if (first === null) {
-    return false;
-  }
-  // Somebody has to get a link.
-  if (teams.length > 0 && teams.every((team) => choice.held.includes(team))) {
-    return false;
-  }
-  if (choice.held.length === 0 || choice.heldDay === null) {
-    return true;
-  }
-  const later = momentOf(choice.heldDay, choice.heldTime);
-  return later !== null && later >= first;
-};
+/** Whether a choice can be sent: a real moment, and somebody who gets a link. Teams that go later never stand in its way (`inOrder`). */
+export const choiceHolds = (choice: SendChoice, teams: string[]): boolean =>
+  momentOf(choice.day, choice.time) !== null &&
+  (teams.length === 0 || teams.some((team) => !choice.held.includes(team)));
 
 /** The plan a choice makes, for interviews that run `days` days. */
 export const planOf = (choice: SendChoice, days: number): PlanInput => {
@@ -121,7 +109,7 @@ export const planOf = (choice: SendChoice, days: number): PlanInput => {
 };
 
 /** The hour of a moment on this device's own clock, as HH:MM. */
-const clockOf = (moment: string): string => {
+export const clockOf = (moment: string): string => {
   const at = new Date(moment);
   return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 };
@@ -200,24 +188,36 @@ export const choiceShown = (
 /**
  * What the screen starts from where the day of `plan` passed and its links
  * are to be sent again: the next working day, and all else as it was set.
- * Teams left out for later still are, at a moment after the new one.
  */
 export const choiceAgain = (
   plan: Parameters<typeof choiceOfPlan>[0],
   today: string,
   teams: readonly string[]
-): SendChoice => {
-  const was = heldAmong(choiceOfPlan(plan), teams);
-  const day = addWorkingDays(today, 1);
-  const from = momentOf(day, was.time) ?? "";
-  const tooSoon = was.held.some((team) => {
-    const moment = plan.later?.[team] ?? null;
-    return moment !== null && new Date(moment) < new Date(from);
-  });
+): SendChoice => ({
+  ...choiceShown(plan, today, teams),
+  day: addWorkingDays(today, 1),
+});
+
+/**
+ * `plan` with no team held back going before the first: one whose own
+ * moment would come earlier goes the working day after it, at its hour.
+ * Every other team keeps its own moment, or none.
+ */
+const inOrder = (plan: PlanInput): PlanInput => {
+  const { at, later, start } = plan;
+  if (at === undefined || later === undefined) {
+    return plan;
+  }
   return {
-    ...was,
-    day,
-    ...(tooSoon ? { heldDay: addWorkingDays(day, 1) } : {}),
+    ...plan,
+    later: Object.fromEntries(
+      Object.entries(later).map(([team, moment]) => [
+        team,
+        moment !== null && Date.parse(moment) < Date.parse(at)
+          ? momentOf(addWorkingDays(start, 1), clockOf(moment))
+          : moment,
+      ])
+    ),
   };
 };
 
@@ -226,7 +226,8 @@ export const choiceAgain = (
  * not change stays as it was. How many days the interviews run is not on
  * the screen, so it stays; the first moment stays while its day and hour
  * do; and while the later day and hour are as the screen showed them, each
- * team held before keeps its own moment, as only the first is shown.
+ * team held before keeps its own moment. Only one the first day now comes
+ * after moves along (`inOrder`).
  */
 export const replanOf = (
   choice: SendChoice,
@@ -239,7 +240,7 @@ export const replanOf = (
   usualDays: number
 ): PlanInput => {
   if (saved === null) {
-    return planOf(choice, usualDays);
+    return inOrder(planOf(choice, usualDays));
   }
   const plan = planOf(choice, saved.days);
   const shown = choiceOfPlan(saved);
@@ -247,7 +248,7 @@ export const replanOf = (
   const sameLater =
     choice.heldDay === shown.heldDay && choice.heldTime === shown.heldTime;
   const savedLater = saved.later ?? {};
-  return {
+  return inOrder({
     ...plan,
     ...(sameFirst && saved.at !== undefined ? { at: saved.at } : {}),
     ...(plan.later !== undefined && sameLater
@@ -262,5 +263,5 @@ export const replanOf = (
           ),
         }
       : {}),
-  };
+  });
 };

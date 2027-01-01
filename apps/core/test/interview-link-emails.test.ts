@@ -766,57 +766,84 @@ describe("the interview link emails", () => {
     }
   });
 
-  it("go again on another day the admin picks where theirs never left for want of a sender: not once they started, or the admin sent it", async () => {
+  it("go again on another day the admin picks where theirs never left for want of a sender, each link still whose it was, and nothing telling who started", async () => {
     const start = startMonday();
     const by = { type: "system" } as const;
     const store = await plannedStore(start);
     const stopped = "E_ACCOUNT_SUSPENDED";
     const mail = await captureMail(store, stopped, stopped, stopped);
-    /** Whose links are out, and whether another day sends them again. */
-    const out = async () => {
-      const links = await store.linksToSend();
-      return Object.fromEntries(
-        links
-          .filter((link) => link.path !== null)
-          .map((link) => [link.person, link.resends])
-      );
-    };
     await store.releaseDue(morning(start));
     await store.deliverMail(Date.parse(morning(start)));
-    const leadFailed = await out();
     await interviewed(store, "lea", morning(start, 1));
     await store.releaseDue(morning(start, 3));
     await store.deliverMail(Date.parse(morning(start, 3)));
     await store.linksTaken(["sam"], by);
-    const failed = await out();
-    // The same day again, for longer: nothing to send again.
+    /** Everything the company's admin is told of the links, by person, but who they are. */
+    const told = async () => {
+      const links = await store.linksToSend();
+      return Object.fromEntries(
+        links.map(({ person: id, path, fresh, mailFailed, resends }) => [
+          id,
+          [path !== null, fresh, mailFailed, resends],
+        ])
+      );
+    };
+    /** Each link as it is kept: when it went out, and whose account opened it. */
+    const kept = async () =>
+      await runInDurableObject(store, (_instance, state) =>
+        state.storage.sql
+          .exec(
+            "SELECT person, sent_at, user_id, reminded_at FROM links ORDER BY person"
+          )
+          .toArray()
+      );
+    const linksBefore = await kept();
+    const failed = await told();
+    // The same day again, for longer: nothing goes again.
     await store.savePlan({ start, days: 21 }, by);
-    const sameDay = await out();
+    await store.releaseDue(morning(start, 4));
     const next = addDays(start, 7);
     await store.savePlan({ start: next, days: 14 }, by);
+    const replanned = await told();
+    await store.releaseDue(morning(next, -1));
+    await store.deliverMail(Date.parse(morning(next, -1)));
+    const ahead = mail.tried.length;
     await store.releaseDue(morning(next));
     await store.deliverMail(Date.parse(morning(next)));
-    const ahead = { out: await out(), sent: mail.sent.length };
-    // The team's wait for its lead counts from the new day, as for any other.
-    await store.releaseDue(morning(next, 3));
-    await store.deliverMail(Date.parse(morning(next, 3)));
-    const links = await store.linksToSend();
-    const sid = links.find((link) => link.person === "sid");
+    await store.releaseDue(morning(next, 1));
+    await store.deliverMail(Date.parse(morning(next, 1)));
+    const sent = await told();
+    const linksAfter = await kept();
+    // The wait for a reminder counts from the mail that went, not from the link's first day.
+    const reminded = [
+      await store.remindDue(morning(next, 1)),
+      await store.remindDue(morning(next, 3)),
+    ];
+    const open = [true, true, true, true];
+    const byAdmin = [true, false, true, false];
+    // Pia has no address: hers was never a mail of Grasp's.
+    const byHand = [true, true, false, false];
+    const gone = [true, false, false, false];
     expect({
-      leadFailed,
       failed,
-      sameDay,
+      replanned,
       ahead,
-      sent: mail.sent.map(whichTo),
-      sid: [sid?.fresh, sid?.mailFailed, sid?.resends],
+      mailed: mail.sent.map(whichTo),
+      sent,
+      same: linksAfter,
+      reminded,
     }).toStrictEqual({
-      leadFailed: { lea: true },
-      // Pia has no address: hers was never a mail of Grasp's.
-      failed: { lea: false, sam: false, sid: true, pia: false },
-      sameDay: { lea: false, sam: false, sid: true, pia: false },
-      ahead: { out: { lea: false, sam: false, pia: false }, sent: 0 },
-      sent: [["sid@acme.test", "link"]],
-      sid: [false, false, false],
+      // Lea finished her interview and Sid never began: told alike, before and after.
+      failed: { lea: open, sam: byAdmin, sid: open, pia: byHand },
+      replanned: { lea: open, sam: byAdmin, sid: open, pia: byHand },
+      ahead: 3,
+      mailed: [
+        ["lea@acme.test", "link"],
+        ["sid@acme.test", "link"],
+      ],
+      sent: { lea: gone, sam: byAdmin, sid: gone, pia: byHand },
+      same: linksBefore,
+      reminded: [["sam"], ["sid"]],
     });
   });
 

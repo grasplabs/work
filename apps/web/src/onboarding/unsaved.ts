@@ -30,7 +30,7 @@ export const firstDayMissed = (
 /**
  * Whether the plan's first day is fixed: it has passed and at least one
  * link was already issued (`path` set). Core counts an issued link as
- * sent, and issues it again on another day only where its mail never left
+ * sent, and mails it again on another day only where its mail never left
  * for want of a sender (`firstDayMissed`); it refuses a start date before
  * today.
  */

@@ -441,6 +441,9 @@ const toldFrom = (start: string): SetupData => ({
   ],
 });
 
+/** Nine in the morning on `day`, on this device's clock. */
+const moment = (day: string) => momentOf(day, "09:00") ?? "";
+
 /** Whether the step offers a day to pick. */
 const dayOffered = () => Object.keys(days()).length > 0;
 
@@ -599,6 +602,56 @@ describe("the team step's confirmation", () => {
           later: { ops: null },
         },
       ],
+    });
+  });
+
+  it("says which links are still theirs to send where some go again on a new day, the day still offered", async () => {
+    const told = toldFrom("2026-11-16");
+    const [ana] = told.links;
+    if (ana === undefined) {
+      throw new Error("No link");
+    }
+    const failed = { ...ana, fresh: true, mailFailed: true };
+    await shown("en", {
+      given: {
+        ...told,
+        links: [
+          { ...failed, resends: true },
+          // The address refused it.
+          { ...failed, person: "bo", name: "Bo", team: "Ops" },
+        ],
+      },
+    });
+    const words =
+      "The day you picked has passed and nothing has been sent. Pick a new day. Some links I can’t send myself. On the Interviews page you can correct the email address or send the link yourself.";
+    expect({
+      says: document.body.textContent?.includes(words),
+      offered: dayOffered(),
+    }).toStrictEqual({ says: true, offered: true });
+  });
+
+  it("shows each team held back at its own moment, and moves along only the one a later first day comes after", async () => {
+    const given: SetupData = {
+      ...data,
+      view: {
+        ...view,
+        plan: {
+          start: "2026-11-24",
+          days: 14,
+          at: moment("2026-11-24"),
+          later: { ops: moment("2026-11-25") },
+        },
+      },
+    };
+    const { saved } = await shown("en", { given });
+    const before = nextSaid().at(-1);
+    await press("Thursday, November 26");
+    const after = nextSaid().at(-1);
+    await press("Continue");
+    expect({ before, after, later: saved[0]?.later }).toStrictEqual({
+      before: "Wednesday, November 25 at 09:00: Ops",
+      after: "Friday, November 27 at 09:00: Ops",
+      later: { ops: moment("2026-11-27") },
     });
   });
 

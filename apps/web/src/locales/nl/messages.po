@@ -25712,6 +25712,10 @@ msgstr "Er ontbreken misschien een paar items."
 msgid "Some lines are still empty. <0>Fill in what you know.</0>"
 msgstr "Sommige regels zijn nog leeg. <0>Vul in wat je weet.</0>"
 
+#: src/onboarding/team-step.tsx
+msgid "Some links I can’t send myself. On the Interviews page you can correct the email address or send the link yourself."
+msgstr "Sommige links kan ik niet zelf versturen. Op de pagina Interviews kun je het e-mailadres verbeteren of de link zelf sturen."
+
 #: src/errors/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Sommige van hun koppelingen worden nog ontkoppeld. Grasp wist hun gegevens daarna vanzelf."

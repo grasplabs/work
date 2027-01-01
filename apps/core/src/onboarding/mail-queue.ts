@@ -219,25 +219,30 @@ export class OnboardingMail {
 
   /**
    * Whose mail of the link they have now never left, for want of a sender
-   * (`neverLeft`): not one refused over their address.
+   * (`neverLeft`), and when it failed: not one refused over their address,
+   * nor a link the admin sent themselves or that was erased.
    */
-  linksNeverLeft(): Set<string> {
-    return new Set(
+  linksNeverLeft(): Map<string, string> {
+    return new Map(
       this.#storage.sql
-        .exec<{ about: string }>(
-          `SELECT mail_outbox.about AS about FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at WHERE mail_outbox.state = 'failed' AND mail_outbox.reason IN (${neverLeft.map(() => "?").join(", ")})`,
+        .exec<{ about: string; at: string }>(
+          `SELECT mail_outbox.about AS about, mail_outbox.settled_at AS at FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at WHERE links.taken_at IS NULL AND links.erased_at IS NULL AND mail_outbox.state = 'failed' AND mail_outbox.settled_at IS NOT NULL AND mail_outbox.reason IN (${neverLeft.map(() => "?").join(", ")})`,
           ...neverLeft
         )
         .toArray()
-        .map(({ about }) => about)
+        .map(({ about, at }) => [about, at])
     );
   }
 
-  /** Takes the link mail that failed for `person` out, with the link it carried: call it in the transaction that takes the link back. */
-  dropLinkMail(person: string): void {
-    this.#storage.sql.exec(
-      "DELETE FROM mail_outbox WHERE about = ? AND state = 'failed' AND key LIKE 'link/%'",
-      person
+  /** When the mail of the link each person has now last went on its way, where that was after the link itself: sent again since. */
+  linksMailed(): Map<string, string> {
+    return new Map(
+      this.#storage.sql
+        .exec<{ about: string; at: string }>(
+          "SELECT mail_outbox.about AS about, mail_outbox.queued_at AS at FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at WHERE mail_outbox.state = 'sent' AND mail_outbox.queued_at > links.sent_at"
+        )
+        .toArray()
+        .map(({ about, at }) => [about, at])
     );
   }
 

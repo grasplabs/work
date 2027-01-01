@@ -13,6 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { useCoreAction } from "../core/use-core-action.ts";
+import { dayOnClock } from "../day-on-clock.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { face } from "../interview/face.stylex.ts";
@@ -23,6 +24,7 @@ import {
   choiceAgain,
   choiceHolds,
   choiceShown,
+  clockOf,
   heldAmong,
   replanOf,
   unchangedFrom,
@@ -61,8 +63,12 @@ const copied = msg`Copied. Send it from your own email.`;
 
 /** What the card holds: days to pick, or why there are none. */
 type Shows =
-  /** `missed`: the day picked before passed, and nothing was sent on it. */
-  | { kind: "day"; missed: boolean }
+  /**
+   * `missed`: the day picked before passed, and nothing was sent on it.
+   * `byHand`: some of its links don't go on another day either, and are
+   * the admin's to send.
+   */
+  | { kind: "day"; missed: boolean; byHand: boolean }
   | { kind: "nobody" }
   /**
    * Fixed: the first day passed with links already issued, on which day and
@@ -104,23 +110,29 @@ const useTeamWords = (shows: Shows): { body: string; spoken: string } => {
     };
   }
   const gets = t`Everyone gets a personal link and talks to me when it suits them, in about 20 minutes.`;
+  const tell = t`Tell your team before that day. I’ve written a message you can send them.`;
+  if (shows.missed) {
+    const passed = t`The day you picked has passed and nothing has been sent. Pick a new day.`;
+    const body = shows.byHand
+      ? `${passed} ${t`Some links I can’t send myself. On the Interviews page you can correct the email address or send the link yourself.`}`
+      : passed;
+    return { body, spoken: `${body} ${tell}` };
+  }
   return {
-    body: shows.missed
-      ? t`The day you picked has passed and nothing has been sent. Pick a new day.`
-      : gets,
-    spoken: `${t`On which day shall I send the invitations?`} ${gets} ${t`Tell your team before that day. I’ve written a message you can send them.`}`,
+    body: gets,
+    spoken: `${t`On which day shall I send the invitations?`} ${gets} ${tell}`,
   };
 };
 
 /**
- * Who gets their link when, under the plan as `choice` makes it, for the
- * `teams` that take part: the leads on the day, everyone else once their
- * lead has talked (with no lead marked, everyone on the day), and the
- * teams held back.
+ * Who gets their link when, under the plan as `choice` makes it over the
+ * one `saved`: the leads on the day, everyone else once their lead has
+ * talked (with no lead marked, everyone on the day), and the teams held
+ * back, each at its own moment.
  */
 const useRounds = (
   choice: SendChoice,
-  teams: readonly { id: string; name: string }[],
+  saved: OnboardingView["plan"],
   roster: OnboardingView["roster"],
   today: string
 ): Next[] => {
@@ -130,9 +142,10 @@ const useRounds = (
     const date = words(day);
     return t`${date} at ${time}`;
   };
-  const { leadCount, others } = roundsOf(roster, {
-    later: Object.fromEntries(choice.held.map((id) => [id, null])),
-  });
+  const { leadCount, others, held } = roundsOf(
+    roster,
+    replanOf(choice, saved, planDays.usual)
+  );
   const when = whenOf(choice.day, choice.time);
   const next: Next[] = [];
   if (leadCount > 0) {
@@ -162,22 +175,16 @@ const useRounds = (
     });
   }
   // A team taken out waits, unplanned, unless a plan set before has a day for it.
-  if (choice.held.length > 0) {
-    const names = formatList(
-      teams
-        .filter((team) => choice.held.includes(team.id))
-        .map((team) => team.name)
+  for (const { teams, at } of held) {
+    const names = formatList(teams);
+    next.push(
+      at === null
+        ? {
+            when: t({ message: "Later", context: "the setup's last screen" }),
+            what: t`${names}, on a day you plan with Grasp’s team`,
+          }
+        : { when: whenOf(dayOnClock(at), clockOf(at)), what: names }
     );
-    next.push({
-      when:
-        choice.heldDay === null
-          ? t({ message: "Later", context: "the setup's last screen" })
-          : whenOf(choice.heldDay, choice.heldTime),
-      what:
-        choice.heldDay === null
-          ? t`${names}, on a day you plan with Grasp’s team`
-          : names,
-    });
   }
   return next;
 };
@@ -273,7 +280,13 @@ const showsOf = (
   }
   return data.view.roster === null
     ? { kind: "nobody" }
-    : { kind: "day", missed: firstDayMissed(data, today) };
+    : {
+        kind: "day",
+        missed: firstDayMissed(data, today),
+        byHand: data.links.some(
+          (link) => link.path !== null && link.fresh && !link.resends
+        ),
+      };
 };
 
 export const TeamStep = ({
@@ -316,7 +329,7 @@ export const TeamStep = ({
   };
   // Sent, it stays busy until every step reads what core now has, so it can't be pressed twice.
   const [refreshing, setRefreshing] = useState(false);
-  const next = useRounds(choice, teams, view.roster, today);
+  const next = useRounds(choice, view.plan, view.roster, today);
   const holds = choiceHolds(choice, teamIds);
   const send = async () => {
     if (!holds || busy || refreshing) {

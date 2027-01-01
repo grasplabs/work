@@ -395,8 +395,8 @@ export interface LinkToSend {
   mailFailed: boolean;
   /**
    * Their mail never left, for want of a sender rather than over their
-   * address, and they haven't begun: another day in the plan
-   * (`savePlan`) has Grasp send it on that day instead.
+   * address: on another day in the plan (`savePlan`) Grasp sends it again.
+   * Says nothing of whether they began: read from the mail alone.
    */
   resends: boolean;
 }
