@@ -574,16 +574,17 @@ describe("a Load More on a paginated list that shows only what was cached", () =
       expect(list.titles()).toStrictEqual(["a", "b"]);
     });
     await list.pager.loadMore();
+    const before = host.asked.length;
     // A new version: every cursor read before expires as it reconnects.
     host.state.version = 1;
     host.state.hold = "all";
     host.reconnect();
-    const more = list.pager.loadMore();
     await vi.waitFor(() => {
-      expect(list.pager.pages.map(({ entry }) => entry.live)).not.toContain(
-        undefined
-      );
+      expect(host.asked).toHaveLength(before + 2);
     });
+    // Four more, not two: if the list kept what was asked across the
+    // restart, it would load six records instead of the four it refills.
+    const more = list.pager.loadMore(4);
     host.release();
     await more;
     await vi.waitFor(() => {
