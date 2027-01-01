@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { layOf, liesFlat, pressY, settingIn, TITLE_LINE } from "./deck-lay.ts";
+import {
+  hasWords,
+  layOf,
+  liesFlat,
+  pressY,
+  settingIn,
+  TITLE_LINE,
+} from "./deck-lay.ts";
 import type { Lying, Span, Spot } from "./deck-lay.ts";
 import { alone, headIn } from "./stage/stephen.ts";
 
@@ -79,6 +86,27 @@ describe(layOf, () => {
       );
 
       expect(over).toStrictEqual([]);
+    }
+  );
+});
+
+describe(hasWords, () => {
+  const now: Lying = { place: "now", taller: 0 };
+  const isIn = (span: Span) =>
+    layOf([now], span, { all: false, mine: null }).map((spot) => ({
+      words: hasWords(spot, "Matching every invoice by hand"),
+      pressed: pressY(span, null) + 44 <= span.height,
+      clear: sides(spot, span).bottom < pressY(span, null),
+    }))[0];
+
+  it.each(screens)(
+    "keeps the card before them clear of what there is to press on %s, with what they said where it has room",
+    (_, span) => {
+      expect(isIn(span)).toStrictEqual({
+        words: span.height > 300,
+        pressed: true,
+        clear: true,
+      });
     }
   );
 });

@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 
 import { onResolvedThemeChange } from "../frame/theme.ts";
 import { TopErrorBar } from "../frame/top-error.tsx";
+import { roomWindows } from "../onboarding/room-windows.ts";
 import { StartOver } from "../onboarding/start-over.tsx";
 import { face } from "./face.stylex.ts";
 import { FlagMenu } from "./flag-menu.tsx";
@@ -79,6 +80,11 @@ const styles = stylex.create({
     "--damsko-heading-xl-line": "1.1",
     "--damsko-heading-lg": "clamp(1.8rem, 2.6cqw, 2.2rem)",
     "--damsko-heading-lg-line": "1.12",
+    // On a phone what is pressed is a thumb high.
+    "--damsko-control-default": {
+      default: null,
+      "@media (width < 760px)": "44px",
+    },
   },
   // The bar every error is said in, at the very top, above the header.
   errors: { gridRow: "1", position: "relative", zIndex: 2 },
@@ -139,7 +145,7 @@ const styles = stylex.create({
  * apart.
  */
 export const tool = {
-  button: "icon-sm",
+  button: "icon",
   select: "sm",
 } as const;
 
@@ -196,6 +202,7 @@ export const Frame = ({
   const [start, setStart] = useState<HTMLElement | null>(null);
   const [end, setEnd] = useState<HTMLElement | null>(null);
   useEffect(lightRoom, []);
+  useEffect(roomWindows, []);
   return (
     <div
       {...stylex.props(styles.frame, height !== null && styles.visible(height))}
@@ -207,7 +214,7 @@ export const Frame = ({
       <header {...stylex.props(styles.header)}>
         <span ref={setStart} {...stylex.props(styles.start)} />
         <span ref={setEnd} {...stylex.props(styles.tool)}>
-          {startOver ? <StartOver size="icon-sm" /> : null}
+          {startOver ? <StartOver size="icon" /> : null}
           {actions}
         </span>
         {language ? (

@@ -1,6 +1,7 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
 import { interviewerName } from "@grasp-os/shared/onboarding";
+import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PencilIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -45,9 +46,9 @@ const styles = stylex.create({
     boxSizing: "border-box",
     minWidth: 0,
     maxWidth: "88%",
-    paddingInline: "13px",
-    paddingBlock: "7px",
-    borderRadius: "19px",
+    paddingInline: "16px",
+    paddingBlock: "10px",
+    borderRadius: "20px",
     fontFamily: font.sans,
     fontSize: "1rem",
     lineHeight: "1.5rem",
@@ -149,23 +150,6 @@ const styles = stylex.create({
     width: "calc(88% - 8px)",
   },
   acts: { display: "flex", gap: space["2"] },
-  act: {
-    minHeight: "2.25rem",
-    margin: 0,
-    paddingBlock: 0,
-    paddingInline: "14px",
-    borderWidth: 0,
-    borderRadius: "99px",
-    fontFamily: font.sans,
-    fontSize: "0.9rem",
-    color: face.ink,
-    backgroundColor: { default: face.touch, ":hover": face.touchLit },
-    cursor: "pointer",
-  },
-  keep: {
-    color: "#fff",
-    backgroundColor: { default: face.pill, ":hover": face.pillLit },
-  },
 });
 
 /** How many words of a line its button names it by. */
@@ -309,25 +293,24 @@ const LineEditor = ({
         />
       </div>
       <div {...stylex.props(styles.acts)}>
-        <button
+        <Button
           aria-label={t`Remove your message: ${words}`}
           onBlur={leaves}
           onClick={onRemove}
           onKeyDown={cancelOnEscape}
-          type="button"
-          {...stylex.props(styles.act, focusRing)}
+          size="sm"
+          variant="outline"
         >
           {t`Remove`}
-        </button>
-        <button
+        </Button>
+        <Button
           onBlur={leaves}
           onClick={save}
           onKeyDown={cancelOnEscape}
-          type="button"
-          {...stylex.props(styles.act, styles.keep, focusRing)}
+          size="sm"
         >
           {t`Save`}
-        </button>
+        </Button>
       </div>
     </div>
   );

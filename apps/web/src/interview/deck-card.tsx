@@ -7,7 +7,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
 
-import { lightWide, TITLE_LINE } from "./deck-lay.ts";
+import { hasWords, lightWide, longName, TITLE_LINE } from "./deck-lay.ts";
 import type { Setting, Spot } from "./deck-lay.ts";
 import { leaveCardOut, titleCard } from "./deck.ts";
 import type { DeckCard } from "./deck.ts";
@@ -31,7 +31,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     overflow: "clip",
-    padding: { default: "10px", [fits.narrow]: "9px" },
+    padding: { default: "10px", [fits.narrow]: "8px" },
     borderRadius: { default: "36px", [fits.narrow]: "32px" },
     backgroundColor: "#fff",
     color: face.ink,
@@ -72,7 +72,7 @@ const styles = stylex.create({
     alignItems: "flex-end",
     flexGrow: 1,
     minHeight: 0,
-    padding: { default: "18px", [fits.low]: "12px" },
+    padding: "12px",
     borderRadius: { default: "26px", [fits.narrow]: "24px" },
     overflow: "clip",
     transitionProperty: "filter",
@@ -125,7 +125,7 @@ const styles = stylex.create({
     maxWidth: "100%",
     paddingInline: "16px",
     paddingBlock: "10px 11px",
-    borderRadius: "20px 20px 20px 7px",
+    borderRadius: "16px",
     backgroundColor: "#fff",
     color: face.ink,
     fontSize: "0.97rem",
@@ -152,8 +152,8 @@ const styles = stylex.create({
     gap: "8px",
     boxSizing: "border-box",
     minHeight: { default: "92px", [fits.low]: "68px" },
-    paddingBlock: "12px 10px",
-    paddingInline: "12px 8px",
+    paddingBlock: "10px 8px",
+    paddingInline: "12px",
   },
   title: {
     flexGrow: 1,
@@ -214,14 +214,14 @@ const styles = stylex.create({
   },
   corner: {
     position: "absolute",
-    insetBlockStart: { default: "20px", [fits.low]: "18px" },
-    insetInlineEnd: "20px",
+    insetBlockStart: { default: "22px", [fits.narrow]: "20px" },
+    insetInlineEnd: { default: "22px", [fits.narrow]: "20px" },
     backgroundColor: { default: "rgb(255 255 255 / 0.9)", ":hover": "#fff" },
   },
   times: {
     position: "absolute",
-    insetBlockStart: { default: "20px", [fits.low]: "18px" },
-    insetInlineStart: "20px",
+    insetBlockStart: { default: "22px", [fits.narrow]: "20px" },
+    insetInlineStart: { default: "22px", [fits.narrow]: "20px" },
     width: "auto",
     paddingInline: "15px",
     backgroundColor: { default: "rgb(255 255 255 / 0.9)", ":hover": "#fff" },
@@ -241,10 +241,10 @@ const styles = stylex.create({
   lyingName: (high: number) => ({
     minWidth: 0,
     minHeight: high,
-    paddingInline: "10px 8px",
+    paddingInline: "12px",
   }),
-  lying: { padding: "9px", borderRadius: "32px" },
-  lyingField: { padding: "14px", borderRadius: "24px" },
+  lying: { padding: "8px", borderRadius: "32px" },
+  lyingField: { padding: "12px", borderRadius: "24px" },
   // As large as fits (deck-lay.ts); a name longer than its room ends in dots.
   lyingTitle: (size: string, lines: number) => ({
     display: "-webkit-box",
@@ -276,9 +276,6 @@ const styles = stylex.create({
   },
   unseen: { display: "none" },
 });
-
-/** Longer than this a title is set smaller, so it stays within three lines. */
-const longTitle = 44;
 
 /** Its name; put right where it stands. */
 const Title = ({
@@ -342,7 +339,7 @@ const Title = ({
         id={id}
         {...stylex.props(
           styles.title,
-          title.length > longTitle && styles.longer,
+          title.length > longName && styles.longer,
           setting !== null &&
             styles.lyingTitle(`${setting.size / 16}rem`, setting.lines),
           draft !== null && styles.written
@@ -401,6 +398,7 @@ const Field = ({
   opened,
   setting,
   light: lit,
+  wordless,
   dim,
 }: {
   card: DeckCard;
@@ -409,6 +407,8 @@ const Field = ({
   setting: Setting | null;
   /** How wide its light is at the start of a card that lies flat. */
   light: number | null;
+  /** No room for a sentence under what stands in its corners. */
+  wordless: boolean;
   dim: boolean;
 }) => {
   const { t } = useLingui();
@@ -433,7 +433,10 @@ const Field = ({
       />
       <ul
         aria-label={t`What you said about it`}
-        {...stylex.props(styles.said, lit !== null && styles.unseen)}
+        {...stylex.props(
+          styles.said,
+          (lit !== null || wordless) && styles.unseen
+        )}
       >
         {(opened ? said : said.slice(0, 1)).map((sentence, at) => (
           <li
@@ -606,6 +609,7 @@ export const Card = ({
         light={flat ? lightWide(spot) : null}
         opened={opened}
         setting={setting}
+        wordless={now && !opened && !hasWords(spot, title)}
       />
       <Title
         draft={editing}

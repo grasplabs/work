@@ -26,6 +26,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { windowTitle } from "../onboarding/room-windows.ts";
 import { face } from "./face.stylex.ts";
 import { InHeader } from "./frame.tsx";
 import { usePointedAt } from "./guide-points.ts";
@@ -75,7 +76,7 @@ const styles = stylex.create({
     width: { default: room.paneWide, [fits.narrow]: "100%" },
     height: "100%",
     overflow: { default: "clip", [fits.narrow]: "visible" },
-    borderStartStartRadius: { default: "38px", [fits.narrow]: 0 },
+    borderStartStartRadius: { default: "40px", [fits.narrow]: 0 },
     backgroundColor: {
       default: face.glassFirm,
       [fits.narrow]: face.sheet,
@@ -87,7 +88,7 @@ const styles = stylex.create({
         "inset 1px 1px 0 rgb(255 255 255 / 0.9), 0 0 90px -40px rgb(30 30 120 / 0.6)",
       [fits.narrow]: "none",
     },
-    transitionProperty: "opacity, box-shadow",
+    transitionProperty: "box-shadow",
     transitionDuration: "600ms",
     animationName: {
       default: comes,
@@ -144,7 +145,6 @@ const styles = stylex.create({
   // come in once it is up.
   closed: { visibility: { default: null, [fits.narrow]: "hidden" } },
   away: { display: { default: "none", [fits.narrow]: "block" } },
-  resting: { opacity: { default: 0.72, [fits.narrow]: 1 } },
   // Scrolled back, what was said goes on behind the header.
   edge: {
     display: { default: "none", [fits.narrow]: "block" },
@@ -181,8 +181,13 @@ const styles = stylex.create({
       [fits.narrow]: `calc(100% - ${room.behindBox})`,
     },
   },
-  // Each row of the scroller has 16 px of its own round it: less of it between two messages.
-  first: { marginBlockStart: "8px", marginBlockEnd: "-16px" },
+  // Each row of the scroller has 16 px of its own round it: less of it between two messages, and on
+  // the pane 20 px to every edge, its round corner as far round the first bubble as its sides are.
+  row: {
+    marginInline: { default: "4px", [fits.narrow]: 0 },
+    width: { default: "calc(100% - 8px)", [fits.narrow]: "100%" },
+  },
+  first: { marginBlockStart: "4px", marginBlockEnd: "-16px" },
   next: { marginBlockStart: "0px", marginBlockEnd: "-16px" },
   goesOn: { marginBlockStart: "-10px", marginBlockEnd: "-16px" },
   latest: { insetBlockEnd: { default: 0, [fits.narrow]: "38px" } },
@@ -213,7 +218,11 @@ export const RemoveLine = ({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t`Remove this message?`}</AlertDialogTitle>
+          <AlertDialogTitle>
+            <span
+              {...stylex.props(windowTitle.serif)}
+            >{t`Remove this message?`}</span>
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {after
               ? t`The message is deleted now, and so is what I marked in it. What I wrote down from our talk stays as it is. This can’t be undone.`
@@ -396,15 +405,12 @@ export const Transcript = ({
   work,
   open = false,
   away = false,
-  resting = false,
 }: {
   work: Work | null;
   /** Where it has no room beside him: it stands over the whole screen. */
   open?: boolean;
   /** Something else has the room: the cards at the end. */
   away?: boolean;
-  /** They paused: it stands back a little. */
-  resting?: boolean;
 }) => {
   const { t } = useLingui();
   const [removing, setRemoving] = useState<number | null>(null);
@@ -427,7 +433,6 @@ export const Transcript = ({
         !open && styles.closed,
         !open && wasOpen && styles.down,
         away && styles.away,
-        resting && styles.resting,
         shown && pointed.at
       )}
     >
@@ -443,6 +448,7 @@ export const Transcript = ({
                   messageId={String(at)}
                   scrollAnchor={one.line.from === "person"}
                   style={[
+                    styles.row,
                     styles.next,
                     at === 0 && styles.first,
                     goesOn(placed, at) && styles.goesOn,

@@ -306,7 +306,7 @@ export const Rating = ({
   return (
     <fieldset {...stylex.props(styles.rating)}>
       <legend {...stylex.props(visuallyHidden)}>{question}</legend>
-      <Text aria-live="polite" as="span" size="lg">
+      <Text aria-live="polite" as="span">
         {heading}
       </Text>
       <span {...stylex.props(styles.faces)}>

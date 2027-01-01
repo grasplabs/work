@@ -31,6 +31,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { windowTitle } from "../onboarding/room-windows.ts";
 import { Actions, Page, Words } from "./calm-screen.tsx";
 import { tool } from "./frame.tsx";
 import { useProgress } from "./kept.ts";
@@ -231,7 +232,7 @@ export const RoleBriefing = ({
         line={t`Answer as ${name} would, in your own words. You can read this again during the interview.`}
       />
       <div {...stylex.props(styles.details)}>
-        <Text size="lg">{persona.background}</Text>
+        <Text>{persona.background}</Text>
         <Profile persona={persona} />
         <HowToAnswer variant={persona.variant} />
         <section {...stylex.props(styles.part)}>
@@ -245,7 +246,7 @@ export const RoleBriefing = ({
         </section>
       </div>
       <Actions>
-        <Button size="lg" onClick={onContinue}>{t`Continue`}</Button>
+        <Button onClick={onContinue}>{t`Continue`}</Button>
       </Actions>
     </Page>
   );
@@ -309,7 +310,9 @@ export const RoleAgain = ({ persona }: { persona: PersonaBrief }) => {
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t`Your role`}</DialogTitle>
+            <DialogTitle>
+              <span {...stylex.props(windowTitle.serif)}>{t`Your role`}</span>
+            </DialogTitle>
             <DialogDescription>
               {t`Answer as ${name} would, in your own words. The interview goes on meanwhile.`}
             </DialogDescription>

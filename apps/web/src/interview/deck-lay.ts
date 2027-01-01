@@ -27,22 +27,56 @@ export interface Span {
   height: number;
 }
 
+/** How high a line of a name is, to its size. */
+export const TITLE_LINE = 1.1;
+
 /** Lower than this, as on a phone on its side, the card stands higher, so what there is to press has room under it. */
 const LOW = 576;
 
+/** As high as a card must be for a name, a sentence above it and the corner buttons above that, where there is that much. */
+const roomy = ({ width, height }: Span) =>
+  Math.min(height * 0.63, width < 400 ? 252 : 216);
+
 /** How large the card before them is. */
-export const cardSize = ({ width, height }: Span) =>
-  width < NARROW
-    ? { width: Math.min(330, width - 40), height: Math.min(320, height * 0.4) }
+export const cardSize = (span: Span) => {
+  const { width, height } = span;
+  return width < NARROW
+    ? {
+        width: Math.min(330, width - 40),
+        height: Math.min(320, Math.max(height * 0.4, roomy(span))),
+      }
     : {
-        width: Math.min(330, (width - 100) / 3),
-        height: Math.min(330, height * 0.44),
+        // Where it can't be high it is wide, so a name takes fewer lines.
+        width: height < LOW ? 330 : Math.min(330, (width - 100) / 3),
+        height: Math.min(330, Math.max(height * 0.44, roomy(span))),
       };
+};
+
+/** Longer than this a name is set smaller, so it stays within three lines. */
+export const longName = 44;
+
+/** Whether the card before them has room for a sentence under its corner buttons. Where it hasn't, it says how often it came up, and opens for the rest. */
+export const hasWords = (
+  { width, height }: Pick<Spot, "width" | "height">,
+  name: string
+): boolean => {
+  const size = name.length > longName ? 22 : 28;
+  // Nearly half as wide as high, a letter; the button to change the name stands beside it.
+  const lines = Math.ceil((name.length * size * 0.47) / (width - 86));
+  const named = Math.max(68, lines * size * TITLE_LINE + 18);
+  return 16 + named + 104 <= height;
+};
+
+/** The card before them is a little larger than it lies, where there is width. */
+const nowScale = ({ width }: Span) => (width < NARROW ? 1 : 1.1);
 
 /** The middle of the card before them, from the top. */
-export const nowY = ({ width, height }: Span) => {
+export const nowY = (span: Span) => {
+  const { width, height } = span;
   if (height < LOW) {
-    return height * 0.48;
+    // What there is to press stays in sight under it.
+    const half = (cardSize(span).height * nowScale(span)) / 2;
+    return Math.min(height * 0.48, height - 68 - half);
   }
   return height * (width < NARROW ? 0.555 : 0.575);
 };
@@ -54,8 +88,8 @@ const besides = (span: Span, many: number) =>
     (span.width - 72 - (many - 1) * 16) / Math.max(1, many)
   );
 
-/** On a phone on its side, and with many in a small window, their names have no room beside each other: they lie two by two. */
-const twoByTwo = (span: Span, many: number) =>
+/** On a phone on its side, and with many in a small window, their names have no room beside each other: they lie two by two, and what there is to press stands on one line. */
+export const pressesBeside = (span: Span, many: number) =>
   span.width >= 520 &&
   (span.width < NARROW
     ? span.height < LOW
@@ -63,14 +97,18 @@ const twoByTwo = (span: Span, many: number) =>
 
 /** Whether each of `many` lies flat once they choose between them: its light at the start, its name beside it. */
 export const liesFlat = (span: Span, many: number): boolean =>
-  span.width < NARROW || twoByTwo(span, many);
+  span.width < NARROW || pressesBeside(span, many);
 
 /** Room for what there is to press under all of them. */
 const pressed = (span: Span, many: number) => {
-  if (twoByTwo(span, many)) {
+  if (pressesBeside(span, many)) {
     return 60;
   }
-  return span.width < NARROW ? 104 : 100;
+  if (span.width < NARROW) {
+    // On the smallest phones the quiet links take two lines in some languages.
+    return span.width < 360 ? 134 : 104;
+  }
+  return 100;
 };
 
 /** How far from the top what there is to press stands: under the card before them, or under the `many` they choose between. */
@@ -78,7 +116,7 @@ export const pressY = (span: Span, many: number | null): number => {
   const narrow = span.width < NARROW;
   return many === null
     ? nowY(span) +
-        (cardSize(span).height * (narrow ? 1 : 1.1)) / 2 +
+        (cardSize(span).height * nowScale(span)) / 2 +
         (narrow ? 16 : 18)
     : span.height - pressed(span, many) + (liesFlat(span, many) ? 4 : 10);
 };
@@ -113,7 +151,7 @@ const inRow = (span: Span, nth: number, many: number): Omit<Spot, "front"> => {
   const { height } = cardSize(span);
   const narrow = span.width < NARROW;
   const low = pressed(span, many);
-  if (twoByTwo(span, many)) {
+  if (pressesBeside(span, many)) {
     const rows = Math.ceil(many / 2);
     const row = Math.floor(nth / 2);
     // Under what is asked there, on one line.
@@ -181,7 +219,6 @@ export const layOf = (
   { all, mine }: { all: boolean; mine: number | "none" | null }
 ): Spot[] => {
   const size = cardSize(span);
-  const narrow = span.width < NARROW;
   const kept = cards.flatMap(({ place }, at) => (place === "kept" ? [at] : []));
   return cards.map(({ place, taller }, at): Spot => {
     const middle = { x: 0, y: nowY(span), ...size, scale: 1, turn: 0 };
@@ -198,7 +235,7 @@ export const layOf = (
       };
     }
     if (place === "now") {
-      const scale = narrow ? 1 : 1.1;
+      const scale = nowScale(span);
       const more = Math.min(span.height * 0.2, taller);
       return {
         ...middle,
@@ -233,14 +270,11 @@ export const layOf = (
 export const lightWide = ({ height }: Pick<Spot, "height">): number =>
   height < 52 ? 38 : 72;
 
-/** How high a line of a name is, to its size. */
-export const TITLE_LINE = 1.1;
-
 /** The room round what stands on a card that lies there. */
-const EDGES = 18;
+const EDGES = 16;
 
 /** How high one line of what they said is, and how much its bubble and the light round it add. */
-const said = { line: 21, round: 21 + 28 };
+const said = { line: 21, round: 21 + 24 };
 
 /** How what stands on the cards is set once all of them lie there. */
 export interface Setting {
@@ -263,7 +297,7 @@ export const settingIn = (
 ): Setting => {
   const wide = flat
     ? width - lightWide({ height }) - 16 - 26
-    : width - EDGES - EDGES;
+    : width - EDGES - 24;
   // Beside its light a name has the whole height; under it, less than half.
   const high = flat ? height - 4 : (height - EDGES) * 0.45 - 22;
   const sizes = flat ? [20.8, 19, 17] : [24, 22, 20, 18];

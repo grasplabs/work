@@ -19,6 +19,7 @@ import { useState } from "react";
 
 import { downloadFile } from "../download.ts";
 import { formatDay } from "../format.ts";
+import { windowTitle } from "../onboarding/room-windows.ts";
 import { cardsKept } from "./deck.ts";
 import { keepNow, progressNow, update, useProgress } from "./kept.ts";
 import { toPaper } from "./paper.ts";
@@ -117,7 +118,9 @@ export const OurTalk = ({
         </DialogTrigger>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t`Our talk`}</DialogTitle>
+            <DialogTitle>
+              <span {...stylex.props(windowTitle.serif)}>{t`Our talk`}</span>
+            </DialogTitle>
           </DialogHeader>
           <DialogBody>
             <div {...stylex.props(styles.lines)}>

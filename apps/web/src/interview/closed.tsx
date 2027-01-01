@@ -28,6 +28,7 @@ import { ErrorText } from "../errors/error-text.tsx";
 import { failureText } from "../errors/error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
+import { windowTitle } from "../onboarding/room-windows.ts";
 import { Actions, Part, Words } from "./calm-screen.tsx";
 import { SaveTrouble } from "./composer.tsx";
 import { tool } from "./frame.tsx";
@@ -76,6 +77,7 @@ const AddToInterview = ({ onAdd }: { onAdd: () => void }) => {
     return (
       <Button
         onClick={onAdd}
+        size="sm"
         variant="link"
       >{t`Forgot something? Add it`}</Button>
     );
@@ -289,7 +291,11 @@ export const DeleteInterview = ({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t`Delete your interview?`}</AlertDialogTitle>
+            <AlertDialogTitle>
+              <span
+                {...stylex.props(windowTitle.serif)}
+              >{t`Delete your interview?`}</span>
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {employee
                 ? t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`

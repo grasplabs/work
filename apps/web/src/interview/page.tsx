@@ -1257,7 +1257,6 @@ const ResearchPause = ({
           <Button
             disabled={connecting || next === "waiting"}
             onClick={onContinue}
-            size="lg"
           >{t`Continue`}</Button>
         ) : null}
         {canFinish ? (
@@ -1266,7 +1265,6 @@ const ResearchPause = ({
             onClick={() => {
               void onFinish();
             }}
-            size="lg"
             variant="outline"
           >{t`I’m done`}</Button>
         ) : null}

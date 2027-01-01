@@ -40,10 +40,11 @@ const styles = stylex.create({
   flags: {
     display: "flex",
     justifyContent: "center",
-    gap: { default: space["3"], [narrow]: space["1"] },
+    gap: { default: space["2"], [narrow]: space["1"] },
     margin: 0,
     padding: 0,
-    paddingBlockStart: space["1"],
+    // Each has room of its own to press, under its name too.
+    marginBlockEnd: `calc(-1 * ${space["2"]})`,
     listStyle: "none",
   },
   each: {
@@ -67,17 +68,17 @@ const styles = stylex.create({
     justifyItems: "center",
     gap: space["2"],
     boxSizing: "border-box",
-    width: { default: "6.5rem", [narrow]: "100%" },
+    width: { default: "5.5rem", [narrow]: "100%" },
     margin: 0,
     paddingInline: 0,
     paddingBlock: space["2"],
     borderWidth: 0,
-    borderRadius: "28px",
+    borderRadius: "18px",
     backgroundColor: "transparent",
     cursor: "pointer",
     touchAction: "manipulation",
     fontFamily: font.sans,
-    fontSize: { default: "0.96875rem", [narrow]: "0.8125rem" },
+    fontSize: { default: font.textSm, [narrow]: font.textXs },
     lineHeight: "1.5rem",
     color: {
       default: face.soft,
@@ -87,8 +88,8 @@ const styles = stylex.create({
   chosen: { color: face.ink, fontWeight: font.weightMedium },
   flag: {
     display: "block",
-    width: { default: "4.125rem", [narrow]: "3.25rem" },
-    height: { default: "4.125rem", [narrow]: "3.25rem" },
+    width: { default: "3.5rem", [narrow]: "3rem" },
+    height: { default: "3.5rem", [narrow]: "3rem" },
     transform: {
       default: "none",
       [stylex.when.ancestor(":hover")]: {
@@ -120,7 +121,7 @@ export const PickLanguage = ({
   const { t } = useLingui();
   const chosen = useResearch()?.locale;
   return (
-    <Page mood="waits" wide>
+    <Page mood="waits">
       <Words title={t`Pick your language`} />
       <Part>
         <ul aria-label={t`Your language`} {...stylex.props(styles.flags)}>
@@ -188,12 +189,10 @@ export const Consent = ({
         title={t`Hi ${name}, got a few minutes to talk about your work?`}
       />
       <Actions>
-        <Button onClick={onAgree} size="lg">
-          {t`Let’s start`}
-        </Button>
+        <Button onClick={onAgree}>{t`Let’s start`}</Button>
         {refusal === null ? null : <TopError>{refusal}</TopError>}
         {onNotNow === undefined ? null : (
-          <Button onClick={onNotNow} variant="link">
+          <Button onClick={onNotNow} size="sm" variant="link">
             {t`Not right now`}
           </Button>
         )}
@@ -247,7 +246,7 @@ const useClock = () => {
     new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(at);
 };
 
-/** "Not now": when to be reminded, one press: the time first, the day under it. */
+/** "Not now": when to be reminded, one press: the day first, the time under it. */
 export const NotNow = ({
   closes,
   times,
@@ -287,15 +286,15 @@ export const NotNow = ({
               variant="outline"
             >
               <ItemContent>
-                <ItemTitle>{clock(each.at)}</ItemTitle>
-                <ItemDescription>{dayOf[each.id]}</ItemDescription>
+                <ItemTitle>{dayOf[each.id]}</ItemTitle>
+                <ItemDescription>{clock(each.at)}</ItemDescription>
               </ItemContent>
             </Item>
           ))}
         </ItemGroup>
       </Part>
       <Quiet>
-        <Button onClick={onBack} variant="link">
+        <Button onClick={onBack} size="sm" variant="link">
           {t`Back`}
         </Button>
       </Quiet>
@@ -323,7 +322,7 @@ export const Reminded = ({
     <Page>
       <Words line={lines[picked.id]} live title={t`Got it.`} />
       <Actions>
-        <Button onClick={onStart} size="lg" variant="outline">
+        <Button onClick={onStart} variant="outline">
           {t`Actually, let’s start now`}
         </Button>
       </Actions>
@@ -356,11 +355,9 @@ export const Paused = ({
         title={t`Paused`}
       />
       <Actions>
-        <Button onClick={onCarryOn} size="lg">
-          {t`Continue`}
-        </Button>
+        <Button onClick={onCarryOn}>{t`Continue`}</Button>
         {onDone === undefined ? null : (
-          <Button onClick={onDone} size="lg" variant="outline">
+          <Button onClick={onDone} size="sm" variant="link">
             {t`I’m done`}
           </Button>
         )}

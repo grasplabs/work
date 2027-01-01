@@ -1,6 +1,5 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
-import { Text } from "@grasp-os/ui/components/text";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
@@ -14,6 +13,7 @@ import {
   cardSize,
   layOf,
   liesFlat,
+  pressesBeside,
   pressY,
   settingIn,
   stackTop,
@@ -22,7 +22,7 @@ import type { Span } from "./deck-lay.ts";
 import { DeckWords, wordsMarked } from "./deck-words.tsx";
 import { keepCard, keepPick, makeDeck, pickCard, useDeck } from "./deck.ts";
 import type { Deck, DeckCard } from "./deck.ts";
-import { FootPress } from "./foot.tsx";
+import { FootBar } from "./foot.tsx";
 import { useProgress } from "./kept.ts";
 import { agreeToSummary, useLoop } from "./loop.ts";
 import { Noted } from "./noted.tsx";
@@ -56,31 +56,39 @@ const styles = stylex.create({
   },
   press: {
     position: "absolute",
-    insetInline: space["4"],
+    insetInline: space["2"],
     zIndex: 10,
     display: "flex",
     justifyContent: "center",
     pointerEvents: "none",
   },
   pressAt: (top: number) => ({ insetBlockStart: top }),
+  // One button, and the lesser ways in words alone under it; beside it where there is no height.
   presses: {
-    "--damsko-text-sm": { default: "1.0625rem", [fits.narrow]: "1rem" },
-    "--damsko-text-sm-line": "1.5rem",
     display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    columnGap: { default: space["2"], [fits.narrow]: 0 },
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["1"],
     pointerEvents: "auto",
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: "600ms",
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
   },
+  beside: { flexDirection: "row" },
+  // The one button, no smaller for a short word.
+  button: { minWidth: "7.5rem" },
+  under: { display: "flex", flexWrap: "wrap", justifyContent: "center" },
   // Said once it takes a while: he speaks meanwhile.
   waits: {
     position: "absolute",
-    insetBlockEnd: { default: "34px", [fits.narrow]: "24px" },
-    insetInline: space["4"],
-    textAlign: "center",
+    insetBlockEnd: {
+      default: "26px",
+      [fits.narrow]: "14px",
+      [fits.low]: "10px",
+    },
+    insetInline: { default: space["6"], [fits.narrow]: "14px" },
+    maxWidth: "480px",
+    marginInline: "auto",
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: "600ms",
     animationDelay: "3s",
@@ -113,12 +121,12 @@ const useSpan = () => {
 /** How much higher a card must be for all of `said`, about: a bubble each, beside its name and its edges. */
 const tallerFor = (said: string[], span: Span): number => {
   const { width, height } = cardSize(span);
-  const perLine = (width - 84) / 7.4;
+  const perLine = (width - 76) / 7.4;
   const high = said.reduce(
     (sum, sentence) => sum + 28 + 21 * Math.ceil(sentence.length / perLine),
     7
   );
-  return Math.max(0, high - (height - 142));
+  return Math.max(0, high - (height - 132));
 };
 
 /** How he takes each card as it comes, and what they do with it. */
@@ -215,14 +223,11 @@ const Question = ({
   all,
   kept,
   stack,
-  children,
 }: {
   all: boolean;
   kept: number;
   /** How far from the top the cards under it begin. */
   stack: number;
-  /** What else there is to look through before they answer. */
-  children: ReactNode;
 }) => {
   const { t } = useLingui();
   const title = useRef<HTMLDivElement>(null);
@@ -264,64 +269,71 @@ const Question = ({
       <Heading id="cards" level={1} size="xl">
         {all ? asks : t`What came out of our talk`}
       </Heading>
-      {children}
     </div>
   );
 };
+
+/** Another button comes where one was just pressed: a second press on its way isn't meant for it. */
+const meant = 450;
 
 /** What there is to do once they went through all of them. */
 const Choosing = ({
   mine,
   choice,
   busy,
-  slim,
   onChange,
+  children,
 }: {
   mine: Deck["mine"];
   /** There is more than one to choose between. */
   choice: boolean;
   /** They agreed: he says goodbye. */
   busy: boolean;
-  /** There is little room for it. */
-  slim: boolean;
   onChange: () => void;
+  /** What else there is to look through before they agree. */
+  children: ReactNode;
 }) => {
   const { t } = useLingui();
-  if (!choice || mine !== null) {
-    return (
-      <>
-        <FootPress
-          busy={busy}
-          // "None of these" went as they pressed it: the keyboard goes on here.
-          focused={mine === "none"}
-          onPress={() => {
-            keepPick((title) => t`Annoys me most: ${title}`);
-            agreeToSummary();
-          }}
-          slim={slim}
-        >{t`Finish`}</FootPress>
-        {busy ? null : (
-          <Button onClick={onChange} size="lg" variant="link">
-            {t`Something’s missing`}
-          </Button>
-        )}
-      </>
-    );
-  }
+  const noneAt = useRef(-meant);
   return (
     <>
-      <Button
-        onClick={() => {
-          pickCard("none");
-        }}
-        size="lg"
-        variant="link"
-      >
-        {t`None of these`}
-      </Button>
-      <Button onClick={onChange} size="lg" variant="link">
-        {t`Something’s missing`}
-      </Button>
+      {choice && mine === null ? (
+        <Button
+          key="none"
+          onClick={(event) => {
+            noneAt.current = event.timeStamp;
+            pickCard("none");
+          }}
+          style={styles.button}
+          variant="outline"
+        >
+          {t`None of these`}
+        </Button>
+      ) : (
+        <Button
+          // "None of these" went as they pressed it: the keyboard goes on here.
+          autoFocus={mine === "none"}
+          disabled={busy}
+          key="finish"
+          onClick={(event) => {
+            if (event.timeStamp - noneAt.current > meant) {
+              keepPick((title) => t`Annoys me most: ${title}`);
+              agreeToSummary();
+            }
+          }}
+          style={styles.button}
+        >
+          {t`Finish`}
+        </Button>
+      )}
+      {busy ? null : (
+        <span {...stylex.props(styles.under)}>
+          <Button onClick={onChange} size="sm" variant="link">
+            {t`Something’s missing`}
+          </Button>
+          {children}
+        </span>
+      )}
     </>
   );
 };
@@ -329,18 +341,19 @@ const Choosing = ({
 /** The one press under the card before them. */
 const Right = () => {
   const { t } = useLingui();
-  // A second press on its way to the next card isn't meant for that one.
-  const pressedAt = useRef(0);
+  const pressedAt = useRef(-meant);
   return (
-    <FootPress
-      onPress={() => {
-        const at = performance.now();
-        if (at - pressedAt.current > 450) {
-          pressedAt.current = at;
+    <Button
+      onClick={(event) => {
+        if (event.timeStamp - pressedAt.current > meant) {
+          pressedAt.current = event.timeStamp;
           keepCard();
         }
       }}
-    >{t`That’s right`}</FootPress>
+      style={styles.button}
+    >
+      {t`That’s right`}
+    </Button>
   );
 };
 
@@ -394,9 +407,7 @@ export const Cards = ({
   const words = wordsMarked(lines, narrow ? 6 : 10);
   return (
     <section aria-labelledby="cards" ref={room} {...stylex.props(styles.room)}>
-      <Question all={all} kept={kept} stack={stackTop(span, kept)}>
-        {all && summary?.agreed !== true ? <Noted cards={cards} /> : null}
-      </Question>
+      <Question all={all} kept={kept} stack={stackTop(span, kept)} />
       {span.width === 1 ? null : (
         <DeckWords
           cards={cards}
@@ -406,9 +417,9 @@ export const Cards = ({
         />
       )}
       {deck === null ? (
-        <p {...stylex.props(styles.waits)}>
-          <Text as="span">{t`One moment, I’m putting together what you said.`}</Text>
-        </p>
+        <div {...stylex.props(styles.waits)}>
+          <FootBar says={t`One moment, I’m putting together what you said.`} />
+        </div>
       ) : null}
       {cards.map((card, at) => {
         const spot = spots[at];
@@ -449,8 +460,11 @@ export const Cards = ({
           )}
         >
           <div
-            key={all ? `all ${mine === null}` : "one"}
-            {...stylex.props(styles.presses)}
+            key={all ? "all" : "one"}
+            {...stylex.props(
+              styles.presses,
+              all && pressesBeside(span, kept) && styles.beside
+            )}
           >
             {all ? (
               <Choosing
@@ -458,8 +472,9 @@ export const Cards = ({
                 choice={kept > 1}
                 mine={mine}
                 onChange={onChange}
-                slim={flat}
-              />
+              >
+                <Noted cards={cards} />
+              </Choosing>
             ) : (
               <Right />
             )}

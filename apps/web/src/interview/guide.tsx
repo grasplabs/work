@@ -9,7 +9,7 @@ import type { ReactNode, RefObject } from "react";
 import { wait } from "../onboarding/pixel-cursor.tsx";
 import { readingSeconds } from "../onboarding/setup.ts";
 import { inLab, interviewRecorder } from "./api.ts";
-import { Foot, FootPress } from "./foot.tsx";
+import { Foot } from "./foot.tsx";
 import { InHeader } from "./frame.tsx";
 import { pointAt } from "./guide-points.ts";
 import type { Point } from "./guide-points.ts";
@@ -473,7 +473,9 @@ export const Guide = ({ children }: { children: ReactNode }) => {
       )}
       {spots[at] === "ready" ? (
         <Foot name="ready">
-          <FootPress busy={pressed} onPress={press}>{t`I’m ready`}</FootPress>
+          <Button disabled={pressed} onClick={press}>
+            {t`I’m ready`}
+          </Button>
         </Foot>
       ) : (
         <Foot name="answer">{children}</Foot>

@@ -1,6 +1,5 @@
-import { Text } from "@grasp-os/ui/components/text";
+import { Button } from "@grasp-os/ui/components/button";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
@@ -9,7 +8,7 @@ import type { ReactNode } from "react";
 import { TopError } from "../frame/top-error.tsx";
 import { Cards } from "./cards.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
-import { Foot, FootPress } from "./foot.tsx";
+import { Foot, FootBar } from "./foot.tsx";
 import { Guide } from "./guide.tsx";
 import { useHisPart } from "./his-part.ts";
 import { keepNow, update, useProgress } from "./kept.ts";
@@ -57,13 +56,6 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     cursor: "pointer",
     touchAction: "manipulation",
-  },
-  rests: {
-    paddingBlock: space["2"],
-    paddingInline: space["4"],
-    borderRadius: "99px",
-    backgroundColor: { default: null, [fits.narrow]: "#fff" },
-    textAlign: "center",
   },
 });
 
@@ -138,12 +130,11 @@ const Resting = ({ onResume }: { onResume: (() => void) | undefined }) => {
   const { t } = useLingui();
   return (
     <Foot name="rests">
-      <span aria-live="polite" {...stylex.props(styles.rests)}>
-        <Text as="span">{t`Take your time. We’ll pick up right here.`}</Text>
-      </span>
-      {onResume === undefined ? null : (
-        <FootPress onPress={onResume}>{t`Continue`}</FootPress>
-      )}
+      <FootBar says={t`Take your time. We’ll pick up right here.`}>
+        {onResume === undefined ? null : (
+          <Button onClick={onResume}>{t`Continue`}</Button>
+        )}
+      </FootBar>
     </Foot>
   );
 };
@@ -380,7 +371,6 @@ export const Conversation = ({
             <Transcript
               away={carded}
               open={written.open && !carded}
-              resting={paused}
               work={work}
             />
           </>

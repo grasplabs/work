@@ -14,6 +14,8 @@ import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { windowTitle } from "../onboarding/room-windows.ts";
+
 // What becomes of their answers, in the header while they decide whether to
 // talk, and only then: a press opens the promises they agree to
 // (`participationNotice`).
@@ -62,7 +64,11 @@ export const Privacy = () => {
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t`What happens to your answers`}</DialogTitle>
+          <DialogTitle>
+            <span
+              {...stylex.props(windowTitle.serif)}
+            >{t`What happens to your answers`}</span>
+          </DialogTitle>
         </DialogHeader>
         <DialogBody>
           <dl {...stylex.props(styles.list)}>

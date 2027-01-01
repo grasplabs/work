@@ -45,14 +45,16 @@ const styles = stylex.create({
     flexDirection: "column",
     boxSizing: "border-box",
     width: "100%",
-    maxWidth: "35rem",
+    maxWidth: "34rem",
     maxHeight: "100%",
     overflow: "hidden",
-    borderRadius: { default: "38px", [narrow]: "32px" },
+    borderRadius: "28px",
     backgroundColor: { default: face.glass, [media.forcedColors]: "Canvas" },
     boxShadow: `${face.edge}, ${face.lift}`,
     backdropFilter: face.blur,
     fontFamily: font.sans,
+    "--damsko-heading-xl": "1.75rem",
+    "--damsko-heading-xl-line": "1.15",
   },
   wide: { maxWidth: "40rem" },
   // A list to read asks for a calmer ground than the start's few words.
@@ -65,8 +67,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     minHeight: 0,
     overflowY: "auto",
-    paddingInline: { default: "34px", [narrow]: space["5"] },
-    paddingBlock: { default: space["8"], [narrow]: space["6"] },
+    padding: { default: space["6"], [narrow]: space["5"] },
     textAlign: "center",
   },
   later: {
@@ -98,18 +99,15 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["3"],
+    gap: space["2"],
     textWrap: "balance",
   },
-  // What there is to do is as large as it is plain: Damsko's buttons, a size up.
+  // Damsko's own sizes; on a phone as wide as the pane. A lesser way stands close under the button.
   actions: {
-    "--damsko-control-lg": "3.5rem",
-    "--damsko-text-sm": "1.0625rem",
-    "--damsko-text-sm-line": "1.5rem",
     display: "flex",
     flexDirection: "column",
-    alignItems: "center",
-    gap: space["2"],
+    alignItems: { default: "center", [narrow]: "stretch" },
+    gap: space["1"],
   },
   quiet: {
     display: "flex",
@@ -210,7 +208,7 @@ export const Words = ({
       <Heading level={1} size="xl">
         {title}
       </Heading>
-      {line === undefined ? null : <Text size="lg">{line}</Text>}
+      {line === undefined ? null : <Text color="muted">{line}</Text>}
     </div>
   );
 };

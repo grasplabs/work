@@ -197,7 +197,6 @@ export const SoundCheck = ({
               }
             })();
           }}
-          size="lg"
         >
           {t`Start interview`}
         </Button>

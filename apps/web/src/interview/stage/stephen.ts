@@ -132,6 +132,8 @@ const facingIn = (width: number, height: number) =>
   Math.min(height * 1.08, (width - paneWide(width)) * 0.87);
 /** How much of him, from his top, is his head: that much is in sight over the cards. */
 const headShare = 0.36;
+/** Lower than this, as on a phone on its side, he stands higher behind a card. */
+const LOW = 440;
 /** Lower than this the room is too small for a head. */
 export const leastGap = 40;
 /** Where he stands behind all the cards: as `spot` says, as far as his head has room for that in `between`; gone where it has none. */
@@ -171,11 +173,15 @@ const besidePane: Record<
       top: Math.max(height * 0.15, top),
     };
   },
-  card: (width, height) => ({
-    x: width / 2,
-    size: Math.min(height * 0.84, width * 0.57),
-    top: height * 0.085,
-  }),
+  card: (width, height) =>
+    // Where it is that low the middle of the header is free for his head.
+    height < LOW
+      ? { x: width / 2, size: height * 0.58, top: 10 }
+      : {
+          x: width / 2,
+          size: Math.min(height * 0.84, width * 0.57),
+          top: height * 0.085,
+        },
   cards: (width, height) => ({
     x: width / 2,
     size: height * 0.7,
@@ -207,7 +213,9 @@ export const alone = (
     return { x, size, top: 62 + Math.max(0, (room - size * 0.7) / 2) };
   }
   if (where === "card") {
-    return { x, size: Math.min(width * 1.1, height * 0.52), top: 66 };
+    // On a phone on its side the middle of the header is free for his head.
+    const top = height < LOW ? 10 : 66;
+    return { x, size: Math.min(width * 1.1, height * 0.52), top };
   }
   if (where === "cards") {
     return { x, size: Math.min(width * 0.8, height * 0.36), top: 176 };

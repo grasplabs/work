@@ -217,7 +217,7 @@ const styles = stylex.create({
     flexShrink: 0,
     height: { default: "64px", [fits.narrow]: "56px" },
     marginBlockStart: "-6px",
-    paddingInlineStart: "11px",
+    paddingInlineStart: { default: "15px", [fits.narrow]: "11px" },
     pointerEvents: "none",
   },
   // Scrolled back, it stands over what was said.

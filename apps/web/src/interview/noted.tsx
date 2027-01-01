@@ -16,12 +16,13 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { windowTitle } from "../onboarding/room-windows.ts";
 import { leaveNoteOut, notesBeside } from "./deck.ts";
 import type { DeckCard } from "./deck.ts";
 import { useProgress } from "./kept.ts";
 
 // What Stephen wrote down that is on none of the cards: a quiet way to it
-// beside the last question, since they agree to all of it with their last
+// under the last question's button, since they agree to all of it with their last
 // press. Each can still be left out.
 
 const styles = stylex.create({
@@ -53,16 +54,20 @@ export const Noted = ({ cards }: { cards: DeckCard[] }) => {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="link">
+        <Button size="sm" variant="link">
           {plural(count, {
-            one: "I noted # other thing",
-            other: "I noted # other things",
+            one: "See # more note",
+            other: "See # more notes",
           })}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t`What else I noted`}</DialogTitle>
+          <DialogTitle>
+            <span
+              {...stylex.props(windowTitle.serif)}
+            >{t`What else I noted`}</span>
+          </DialogTitle>
         </DialogHeader>
         <DialogBody>
           <ul {...stylex.props(styles.notes)}>
