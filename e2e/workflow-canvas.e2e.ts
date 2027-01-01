@@ -118,7 +118,8 @@ test("a builder sees the draft and someone who uses it the live version, recover
   ).toBeAttached();
   await expect(built.step("Tell finance")).toBeVisible();
   // Nor does a letter typed in a step's panel style every step anew.
-  expect(await askedRound(page, '[aria-label="Diagram"] li')).toMatchObject({
+  expect(await askedRound(page, '[aria-label="Diagram"] li')).toStrictEqual({
+    found: true,
     round: [],
   });
 

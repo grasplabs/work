@@ -87,18 +87,15 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   bannerStack: { position: "relative" },
-  // Round the whole shell, a box of no layout: where a studio's stage starts,
+  // Round the whole shell, a box of no layout.
+  shell: { display: "contents" },
+  // Beside a studio what reaches along the page's end starts at its stage:
   // under the card's margin, the notices and the studio's bar.
-  shell: (notices: string, studioBar: string) => ({
-    [frameVars.stageTop]: `calc(${size.sidebarCardGap} + ${notices} + ${studioBar})`,
-    display: "contents",
-  }),
-  // Beside a studio what reaches along the page's end starts at its stage.
-  besideStudio: {
-    [frameVars.edgeTop]: frameVars.stageTop,
-    [frameVars.touchEdgeTop]: `calc(${frameVars.stageTop} + ${space["4"]})`,
+  besideStudio: (notices: string, studioBar: string) => ({
+    [frameVars.edgeTop]: `calc(${size.sidebarCardGap} + ${notices} + ${studioBar})`,
+    [frameVars.touchEdgeTop]: `calc(${frameVars.edgeTop} + ${space["4"]})`,
     [frameVars.mistTop]: size.hairline,
-  },
+  }),
   // Clip the banners independently of pages that clip themselves. The
   // sidebar trigger stands outside this box so it can sit below them.
   bannerEdges: {
@@ -320,8 +317,6 @@ export const AppFrame = ({
   const [noticesHeight, setNoticesHeight] = useState(0);
   // The studio's bar as it stands, while the page is one (studio-frame.tsx).
   const [studioBarHeight, setStudioBarHeight] = useState<number | null>(null);
-  const studioBar =
-    studioBarHeight === null ? size.appShellBar : `${studioBarHeight}px`;
   const card = (
     <AppShellCard
       banner={
@@ -386,8 +381,9 @@ export const AppFrame = ({
     <HeaderPresenceProvider>
       <div
         {...stylex.props(
-          styles.shell(`${noticesHeight}px`, studioBar),
-          studioBarHeight !== null && styles.besideStudio
+          styles.shell,
+          studioBarHeight !== null &&
+            styles.besideStudio(`${noticesHeight}px`, `${studioBarHeight}px`)
         )}
       >
         <SidebarProvider {...frameSidebar}>

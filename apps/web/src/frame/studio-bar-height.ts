@@ -21,7 +21,7 @@ export const followHeight = (
 
 /**
  * Tells the frame (app-frame.tsx) how tall a studio's bar stands now, for
- * what reaches along the stage under it (`frameVars.stageTop`); `null` as
+ * what reaches along the stage under it (`frameVars.edgeTop`); `null` as
  * the studio goes. Outside the frame nobody listens.
  */
 export const TellStudioBarHeight = createContext<
