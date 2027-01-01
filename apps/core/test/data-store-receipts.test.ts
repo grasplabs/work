@@ -696,18 +696,51 @@ describe("outbox", () => {
     ]);
   });
 
+  it("hands over what a commit starts at once, not after the gap between the alarm's own rounds", async () => {
+    const store = await newStore();
+    const held = heldBy(await store.claim(await claimOf("k1", {})));
+    const alarm = await runInDurableObject(
+      objectOf(store),
+      async (_instance, state) => {
+        await new StoreHost(state, env).commit(
+          {
+            ...insertOf(held, "Launch", {
+              intents: [{ kind: "workflow.start", data: { n: 1 } }],
+            }),
+            storeId: store.id,
+          },
+          { "workflow.start": taker([]) }
+        );
+        return await state.storage.getAlarm();
+      }
+    );
+
+    // None is set once it runs already.
+    expect(alarm ?? 0).toBeLessThanOrEqual(Date.now());
+  });
+
   it("leases each entry when its turn comes, so a drain started meanwhile hands none over again", async () => {
     const store = await newStore();
     const held = heldBy(await store.claim(await claimOf("k1", {})));
-    const staged = await commitWith(
-      store,
-      insertOf(held, "Launch", {
-        intents: Array.from({ length: 6 }, (_, n) => ({
-          kind: "workflow.start" as const,
-          data: { n },
-        })),
-      }),
-      { "workflow.start": taker([]) }
+    // The drains here are the test's own: the store's alarm stays away.
+    const staged = await runInDurableObject(
+      objectOf(store),
+      async (_instance, state) => {
+        const committed = await new StoreHost(state, env).commit(
+          {
+            ...insertOf(held, "Launch", {
+              intents: Array.from({ length: 6 }, (_, n) => ({
+                kind: "workflow.start" as const,
+                data: { n },
+              })),
+            }),
+            storeId: store.id,
+          },
+          { "workflow.start": taker([]) }
+        );
+        await state.storage.deleteAlarm();
+        return committed;
+      }
     );
     const receiptId = await onlyReceiptOf(store);
     const ids = Array.from(

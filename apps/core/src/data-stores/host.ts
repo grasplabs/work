@@ -3268,7 +3268,9 @@ export class StoreHost {
       this.outbox.add(receiptId, counted.commits, intents, now);
       return outcome;
     });
-    await this.schedule();
+    // What it starts or sends goes at once, as its person waits for it: the
+    // gap is for the alarm's own rounds, which alone could spin.
+    await this.schedule(intents.length === 0 ? alarmGapMs : 0);
     return committed;
   }
 
