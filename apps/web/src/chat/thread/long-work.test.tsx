@@ -132,6 +132,19 @@ const press = async (target: HTMLElement | undefined) => {
 const reading = () =>
   document.querySelector('[role="dialog"]')?.textContent ?? "";
 
+/** Waits until the open document's pages say `words`: they are drawn from its file. */
+const drawn = async (words: string) => {
+  await vi.waitFor(
+    async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(reading()).toContain(words);
+    },
+    { timeout: 10_000 }
+  );
+};
+
 const openers = () => [
   ...document.querySelectorAll<HTMLElement>(
     'button[aria-label^="Open the document"]'
@@ -200,6 +213,7 @@ describe("work that takes a while, in its chat", () => {
       }
     );
     await press(openers()[0]);
+    await drawn("The end.");
     const dialog = document.querySelector('[role="dialog"]');
     await press(
       dialog?.querySelector<HTMLElement>('button[aria-label="Other files"]') ??
@@ -219,8 +233,7 @@ describe("work that takes a while, in its chat", () => {
     expect({
       cards: cards.length,
       named: cards[0]?.includes("Suppliers compared"),
-      whole: dialog?.textContent.includes("The end."),
-      // Its title names it and heads its page, and isn't said again under that.
+      // Its title names it, its tab and its page, and isn't said again there.
       titles: dialog?.textContent.split("Suppliers compared").length,
       saved: await Promise.all(
         saved.map(async ({ name, text }) => [name, await text])
@@ -228,8 +241,7 @@ describe("work that takes a while, in its chat", () => {
     }).toStrictEqual({
       cards: 1,
       named: true,
-      whole: true,
-      titles: 3,
+      titles: 4,
       // A picture is a link there too: the file loads nothing by itself.
       saved: [["Suppliers-compared.md", `${latest}\n\n${picture}`]],
     });
@@ -258,7 +270,7 @@ describe("work that takes a while, in its chat", () => {
     const [first, second] = openers();
     await press(second);
     expect(reading()).toContain("The price of C");
-    expect(reading()).toContain("It costs 12.");
+    await drawn("It costs 12.");
     await press(
       [
         ...document.querySelectorAll<HTMLElement>('[role="dialog"] button'),
@@ -266,6 +278,7 @@ describe("work that takes a while, in its chat", () => {
     );
     expect(reading()).toContain("Removed: 10Added: 12");
     await press(first);
+    await drawn("It costs 10.");
     expect(reading()).not.toContain("It costs 12.");
     expect(
       document.querySelector<HTMLSelectElement>('select[aria-label="Version"]')

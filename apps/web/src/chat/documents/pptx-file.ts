@@ -385,6 +385,17 @@ const mended = (file: Uint8Array): Blob => {
       files[name] = strToU8(strFromU8(bytes).replaceAll(settingsLater, ""));
     }
   }
+  // It lists a master for each slide, of which the file has one: a program
+  // that looks for the others shows nothing at all.
+  const parts = files["[Content_Types].xml"];
+  if (parts !== undefined) {
+    files["[Content_Types].xml"] = strToU8(
+      strFromU8(parts).replaceAll(
+        /<Override PartName="\/(?<part>[^"]+)"[^>]*\/>/gu,
+        (listed, part: string) => (Object.hasOwn(files, part) ? listed : "")
+      )
+    );
+  }
   return new Blob([zipSync(files)], {
     type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   });

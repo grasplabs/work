@@ -173,14 +173,13 @@ const valueXml = (
 /** The widest a column stands, in characters; past it its text wraps. */
 const widest = 60;
 
-const tabXml = (
-  { columns, total = false }: SheetTab,
+/** How the cells of each of `columns` stand, by what they hold. */
+export const columnLooks = (
+  columns: readonly SheetColumn[],
   values: readonly (readonly SheetValue[])[],
-  formulas: ReadonlyMap<string, string>,
-  styles: Styles,
   locale: string
-): string => {
-  const shown = columns.map((column, at) => {
+): { format: string; wraps: boolean; width: number; end: boolean }[] =>
+  columns.map((column, at) => {
     const held = values.map((row) => row[at] ?? null);
     const lengths = held.map((value) => cellText(value, column, locale).length);
     const longest = Math.max(0, ...lengths);
@@ -191,6 +190,15 @@ const tabXml = (
       end: column.type !== undefined && column.type !== "text",
     };
   });
+
+const tabXml = (
+  { columns, total = false }: SheetTab,
+  values: readonly (readonly SheetValue[])[],
+  formulas: ReadonlyMap<string, string>,
+  styles: Styles,
+  locale: string
+): string => {
+  const shown = columnLooks(columns, values, locale);
   const names = columns
     .map((column, at) =>
       valueXml(

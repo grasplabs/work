@@ -1959,6 +1959,10 @@ msgstr "{ownerName} añade los horarios"
 msgid "{ownerName} will check it."
 msgstr "{ownerName} lo revisará."
 
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "{pageCount, plural, one {# page} other {# pages}}"
+msgstr "{pageCount, plural, one {# página} other {# páginas}}"
+
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} superadas"
@@ -2170,6 +2174,10 @@ msgstr "{shown} (Mi IA)"
 #: src/chat/composer/model-picker.tsx
 msgid "{shown} (your company’s AI)"
 msgstr "{shown} (IA de tu empresa)"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "{shown} / {count}"
+msgstr "{shown} / {count}"
 
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
@@ -3340,6 +3348,10 @@ msgstr "Actúa en nombre de {who}"
 msgctxt "whose access a run has"
 msgid "Acts for you"
 msgstr "Actúa en tu nombre"
+
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
+msgid "Actual size"
+msgstr "Tamaño real"
 
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
@@ -5810,6 +5822,10 @@ msgstr "Volver a Souls"
 msgid "Back to sources"
 msgstr "Volver a las fuentes"
 
+#: src/chat/documents/reader.tsx
+msgid "Back to the chat"
+msgstr "Volver al chat"
+
 #: ../research/client/screens.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
@@ -7522,7 +7538,6 @@ msgstr "Ficha, pide vacaciones y busca a compañeros"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mention-panel.tsx
-#: src/chat/documents/reader.tsx
 #: src/chat/picture-view.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/connector-page/skills.tsx
@@ -7555,6 +7570,10 @@ msgstr "Cerrar"
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "Cerrar {name}"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Close find"
+msgstr "Cerrar la búsqueda"
 
 #: src/brain/gap-actions.tsx
 msgid "Close it"
@@ -9043,6 +9062,10 @@ msgstr "Decisión"
 msgid "Decision not found"
 msgstr "Decisión no encontrada"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Deck controls"
+msgstr "Controles de la presentación"
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/approvals/routine-request.tsx
 #: src/chat/approvals/secret-request-card.tsx
@@ -9902,6 +9925,10 @@ msgstr "Documento: {title}"
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documentos"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Documents in this chat"
+msgstr "Documentos de este chat"
 
 #: src/settings/erasures.tsx
 msgid "Documents they or others shared with a team or the company stay, and their text can still name them."
@@ -11907,6 +11934,10 @@ msgstr "Encuentra ejecuciones fallidas y relanza flujos de trabajo"
 #: src/connections/descriptions.ts
 msgid "Find free time and schedule across time zones"
 msgstr "Encuentra huecos y agenda entre zonas horarias"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Find in the file"
+msgstr "Buscar en el archivo"
 
 #: src/connections/descriptions.ts
 msgid "Find meetings, transcripts, and exact quotes"
@@ -17665,6 +17696,10 @@ msgstr "próxima vez: {day}"
 msgid "Next item"
 msgstr "Siguiente elemento"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Next match"
+msgstr "Coincidencia siguiente"
+
 #: src/frame/ui-words.tsx
 msgid "Next month"
 msgstr "Mes siguiente"
@@ -17696,6 +17731,10 @@ msgstr "Próxima ejecución: {next}"
 #: src/workflows/schedule-fields.tsx
 msgid "Next run: {when}"
 msgstr "Próxima ejecución: {when}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Next slide"
+msgstr "Diapositiva siguiente"
 
 #: src/teammates/soul-cards.tsx
 msgid "Next Souls"
@@ -18017,6 +18056,7 @@ msgstr "Ya no se ofrece"
 msgid "No longer: {replaced}"
 msgstr "Ya no: {replaced}"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/ui-words.tsx
 msgid "No matches"
 msgstr "Sin coincidencias"
@@ -20087,6 +20127,13 @@ msgstr "Abriendo {provider}"
 msgid "Opening the answer…"
 msgstr "Abriendo la respuesta…"
 
+#: src/chat/documents/office-view.tsx
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/spreadsheet-viewer.tsx
+msgid "Opening the document"
+msgstr "Abriendo el documento"
+
 #: src/home/mail/mail-parts.tsx
 msgid "Opening the email…"
 msgstr "Abriendo el correo…"
@@ -20389,6 +20436,10 @@ msgstr "Las páginas aparecen aquí a medida que Grasp aprende sobre la empresa:
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
 msgstr "Páginas de {label}"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "Pages of {title}"
+msgstr "Páginas de {title}"
 
 #: src/activity/audit-log.tsx
 msgid "Pages of events"
@@ -21120,6 +21171,10 @@ msgstr "Preparando tu respuesta…"
 msgid "Preparing…"
 msgstr "Preparando…"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Present"
+msgstr "Presentar"
+
 #: src/frame/ui-words.tsx
 msgctxt "ranges of dates to pick"
 msgid "Presets"
@@ -21192,6 +21247,10 @@ msgstr "Documentos de agentes anteriores"
 msgid "Previous hash"
 msgstr "Hash anterior"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Previous match"
+msgstr "Coincidencia anterior"
+
 #: src/frame/ui-words.tsx
 msgid "Previous month"
 msgstr "Mes anterior"
@@ -21207,6 +21266,10 @@ msgstr "Páginas anteriores"
 #: src/workflows/run-panel.tsx
 msgid "Previous run"
 msgstr "Ejecución anterior"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Previous slide"
+msgstr "Diapositiva anterior"
 
 #: src/teammates/soul-cards.tsx
 msgid "Previous Souls"
@@ -25618,6 +25681,22 @@ msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "diapositiva"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number}"
+msgstr "Diapositiva {number}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number} / {count}"
+msgstr "Diapositiva {number} / {count}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number} of {count}"
+msgstr "Diapositiva {number} de {count}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slides"
+msgstr "Diapositivas"
+
 #: src/settings/ai-providers.tsx
 msgid "Small-task model"
 msgstr "Modelo para tareas pequeñas"
@@ -29431,6 +29510,10 @@ msgstr "No se pudo consultar en tus aplicaciones. ¿Son correctos los datos?"
 msgid "This couldn’t be read just now."
 msgstr "Ahora no se ha podido leer esto."
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
+msgid "This couldn't be shown here. Download the file to read it."
+msgstr "No se ha podido mostrar aquí. Descarga el archivo para leerlo."
+
 #: src/errors/error-words.ts
 msgid "This customer’s data was removed here. Ask another Soul."
 msgstr "Los datos de este cliente se eliminaron aquí. Pídeselo a otro Soul."
@@ -30604,6 +30687,10 @@ msgstr "Por lo que preguntaste"
 #: src/teammates/unfinished.tsx
 msgid "Throw away {name}"
 msgstr "Descartar a {name}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Thumbnails"
+msgstr "Miniaturas"
 
 #: src/onboarding/leads-step.tsx
 msgid "Tick at least one person to take part, or skip this for now."
@@ -33914,6 +34001,10 @@ msgstr "Despertó una ejecución en espera cuyo aviso no había llegado"
 msgid "Word"
 msgstr "Palabra"
 
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "Word file controls"
+msgstr "Controles del archivo de Word"
+
 #: src/apps/field-kinds.tsx
 msgid "Words and sentences"
 msgstr "Palabras y frases"
@@ -35487,15 +35578,22 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent} %"
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom in"
 msgstr "Acercar"
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom out"
 msgstr "Alejar"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Zoom to fit"
+msgstr "Ajustar a la ventana"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx

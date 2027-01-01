@@ -175,6 +175,15 @@ catalog:
   # chat, loaded as one is saved (web's src/chat/documents).
   docx: 9.20.0
   pptxgenjs: 4.0.1
+  # How the page shows them, each loaded only when a file of its kind opens
+  # (web's src/frame/artifact-viewer): a Word file as its pages, a deck as its
+  # slides, and a spreadsheet on the sheets of Univer, its open-source preset
+  # only (Apache-2.0), with RxJS, the peer its packages share.
+  docx-preview: 0.4.1
+  pptx-preview: 1.0.7
+  "@univerjs/presets": 1.6.3
+  "@univerjs/preset-sheets-core": 1.6.3
+  rxjs: 7.8.2
   # WebVTT captions, parsed in the extractor's sandbox: W3C's own parser
   # and validator (webvtt.js, CC0).
   webvtt-parser: 2.2.0

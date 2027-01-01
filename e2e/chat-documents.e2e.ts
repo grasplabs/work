@@ -81,8 +81,23 @@ test("a person gets a document, a spreadsheet and slides, saves each as its file
   await card(documentsWritten.plan)
     .getByRole("button", { name: "Open the document" })
     .click();
-  await expect(reader.getByText("We open on 5 March 2027")).toBeVisible();
-  await reader.getByRole("button", { name: "Close" }).click();
+  await expect(
+    reader.locator("section.docx").getByText("We open on 5 March 2027")
+  ).toBeVisible();
+
+  // The chat's other documents are beside it: the sheet in a grid to choose cells in, the slides drawn.
+  await reader.getByRole("button", { name: documentsWritten.budget }).click();
+  const budget = page.getByRole("dialog", { name: documentsWritten.budget });
+  await expect(budget.locator("canvas").first()).toBeVisible();
+  await budget.getByRole("button", { name: documentsWritten.slides }).click();
+  const deck = page.getByRole("dialog", { name: documentsWritten.slides });
+  await expect(
+    deck
+      .getByRole("region", { name: "Slide 1 of" })
+      .getByText("We open in Utrecht on 5 March")
+  ).toBeVisible();
+  await deck.getByRole("button", { name: documentsWritten.plan }).click();
+  await reader.getByRole("button", { name: "Back to the chat" }).click();
   await expect(reader).toBeHidden();
   await page
     .getByRole("textbox", { name: "Ask Grasp" })

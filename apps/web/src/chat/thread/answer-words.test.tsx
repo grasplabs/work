@@ -18,7 +18,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { AnswerLinks } from "./answer-words.tsx";
+import { AnswerLinks, leavingAddress } from "./answer-words.tsx";
 
 // An answer as the thread draws it (a Message's response, under the
 // thread's link rule): a link out of Grasp opens only once the person says
@@ -296,5 +296,25 @@ describe(AnswerLinks, () => {
       drawn: document.querySelector("script, img, iframe, a"),
       words: document.body.textContent.includes("Before"),
     }).toStrictEqual({ drawn: null, words: true });
+  });
+
+  it("opens from a document only what a link of an answer may", () => {
+    expect(
+      [
+        "https://example.com/terms",
+        "mailto:anna@example.com",
+        ["javascript", "alert(1)"].join(":"),
+        "data:text/html,hi",
+        "file:///etc/passwd",
+        "#part",
+      ].map((href) => leavingAddress(href)?.href)
+    ).toStrictEqual([
+      "https://example.com/terms",
+      "mailto:anna@example.com",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });

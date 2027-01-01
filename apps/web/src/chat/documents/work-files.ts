@@ -1,4 +1,5 @@
 import type {
+  ChatDocument,
   ChatSheetFormat,
   ChatTextFormat,
   ChatWork,
@@ -79,6 +80,27 @@ const handout = (markdown: string): string =>
     )
     .join("\n\n---\n\n");
 
+/** The Word or PowerPoint file of `version`, a text document: slides as PowerPoint, the rest as Word. */
+export const officeFileOf = async (
+  { title, markdown: written, format, language }: ChatDocument,
+  found: Version["found"],
+  locale: string
+): Promise<Blob> => {
+  const markdown = withAddresses(written, found.ids);
+  if (format === "powerpoint") {
+    const { pptxOf } = await import("./pptx-file.ts");
+    return await pptxOf({ title, markdown, language: language ?? locale });
+  }
+  const { body, heading } = openingOf(title, markdown);
+  const { docxOf } = await import("./docx-file.ts");
+  return await docxOf({
+    title,
+    heading,
+    markdown: body,
+    language: language ?? locale,
+  });
+};
+
 /** Saves `version` as `format`; `tab` is the one of a spreadsheet a CSV file is of. */
 export const saveWork = async (
   version: Version,
@@ -130,27 +152,22 @@ export const saveWork = async (
     );
     return;
   }
-  const markdown = withAddresses(document.markdown, found.ids);
-  if (format === "powerpoint") {
-    const { pptxOf } = await import("./pptx-file.ts");
-    downloadFile(`${name}.pptx`, await pptxOf({ title, markdown, language }));
-    return;
-  }
-  const { body, heading } = openingOf(title, markdown);
-  if (format === "word") {
-    const { docxOf } = await import("./docx-file.ts");
+  if (format === "word" || format === "powerpoint") {
     downloadFile(
-      `${name}.docx`,
-      await docxOf({ title, heading, markdown: body, language })
+      `${name}.${format === "word" ? "docx" : "pptx"}`,
+      await officeFileOf(document, found, locale)
     );
     return;
   }
+  const markdown = withAddresses(document.markdown, found.ids);
   const file: ExportFile = {
     name,
     title,
     markdown: () =>
       format === "pdf" && isSlides(document) ? handout(markdown) : markdown,
-    own: { heading: heading || isSlides(document) },
+    own: {
+      heading: openingOf(title, markdown).heading || isSlides(document),
+    },
   };
   await exportAs(file, format === "pdf" ? "pdf" : "md", language);
 };

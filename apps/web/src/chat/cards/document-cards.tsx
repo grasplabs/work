@@ -1,7 +1,4 @@
-import { isChatSheet } from "@grasp-os/shared/chat-task";
 import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
-import { FileIcon, Icon, MonitorIcon, TableIcon } from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
 import { focusRingInset } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -13,9 +10,10 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { DocumentMark } from "../documents/document-mark.tsx";
 import { useDocuments } from "../documents/reader.tsx";
 import { SaveButton } from "../documents/save-buttons.tsx";
-import { formatsOf, isSlides } from "../documents/work-files.ts";
+import { formatsOf } from "../documents/work-files.ts";
 import type { WorkFormat } from "../documents/work-files.ts";
 import { citable } from "../documents/written.ts";
 import type { FoundPages } from "../thread/web-citations.ts";
@@ -56,17 +54,6 @@ const styles = stylex.create({
       ":has(> button:hover)": colors.muted,
     },
   },
-  mark: {
-    display: "grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: space["8"],
-    height: space["8"],
-    borderRadius: space["2"],
-  },
-  text: { backgroundColor: colors.infoSubtle, color: colors.info },
-  sheet: { backgroundColor: colors.successSubtle, color: colors.success },
-  slides: { backgroundColor: colors.warningSubtle, color: colors.warning },
   title: {
     flexGrow: 1,
     minWidth: 0,
@@ -106,18 +93,6 @@ const kinds: Readonly<Record<WorkFormat, string>> = {
   csv: "CSV",
 };
 
-/** The mark of `document`, by what it is to read, whatever file it is saved as. */
-const markOf = (
-  document: ChatDocumentWritten
-): { icon: IconData; look: stylex.StyleXStyles } => {
-  if (isChatSheet(document)) {
-    return { icon: TableIcon, look: styles.sheet };
-  }
-  return isSlides(document)
-    ? { icon: MonitorIcon, look: styles.slides }
-    : { icon: FileIcon, look: styles.text };
-};
-
 /** One document, on its line. */
 const DocumentRow = ({
   document,
@@ -133,12 +108,9 @@ const DocumentRow = ({
     found: citable(document, found),
   };
   const { title } = document;
-  const { icon, look } = markOf(document);
   return (
     <section aria-label={t`Document: ${title}`} {...stylex.props(styles.row)}>
-      <span aria-hidden="true" {...stylex.props(styles.mark, look)}>
-        <Icon icon={icon} />
-      </span>
+      <DocumentMark document={document} />
       <span {...stylex.props(styles.title)}>{title}</span>
       <span {...stylex.props(styles.about)}>
         {kinds[formatsOf(document)[0]]}

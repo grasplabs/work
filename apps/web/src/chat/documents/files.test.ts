@@ -310,6 +310,21 @@ Notes: Say <why>.
     });
   });
 
+  it("lists no part it doesn't have", async () => {
+    const file = await blobInside(
+      await pptxOf({ title: "Deck", markdown: slides, language: "en" })
+    );
+    const listed = [
+      ...file
+        .text("[Content_Types].xml")
+        .matchAll(/PartName="\/(?<name>[^"]+)"/gu),
+    ].map((each) => each.groups?.name ?? "");
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.filter((name) => !file.names.includes(name))).toStrictEqual(
+      []
+    );
+  });
+
   it("keeps every table of a short slide, however it is written", async () => {
     const file = await blobInside(
       await pptxOf({
