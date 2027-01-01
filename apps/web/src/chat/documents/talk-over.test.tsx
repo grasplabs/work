@@ -27,7 +27,11 @@ const Talk = ({
       onExpanded={setExpanded}
       said={said}
       soul={undefined}
-      thread={<p data-thread />}
+      thread={
+        <a data-thread href="/">
+          The plan
+        </a>
+      }
       withSoul={withSoul}
       works={undefined}
     />
@@ -89,5 +93,18 @@ describe("the chat over a document", () => {
     expect(thread?.closest("[inert]")).toBeNull();
     press();
     expect(thread?.closest("[inert]")).not.toBeNull();
+  });
+
+  it("keeps the focus as it folds over it, and leaves it alone elsewhere", () => {
+    shows({ ids: [1], words: "Here is the plan." });
+    press();
+    document.querySelector<HTMLElement>("[data-thread]")?.focus();
+    press();
+    expect(document.activeElement).toBe(head());
+    press();
+    const box = document.querySelector("textarea");
+    box?.focus();
+    press();
+    expect(document.activeElement).toBe(box);
   });
 });

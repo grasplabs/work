@@ -159,11 +159,21 @@ test("a person gets a document, a spreadsheet and slides, saves each as its file
   await expect(reader).toBeHidden();
   await expect(messages.getByText("Nothing else changed")).toBeVisible();
 
-  // Elsewhere in the app, the document is gone.
-  await card(documentsWritten.plan)
+  // The same two steps back from a button in the chat over it.
+  const opens = card(documentsWritten.plan)
     .last()
-    .getByRole("button", { name: "Open the document" })
-    .click();
+    .getByRole("button", { name: "Open the document" });
+  await opens.click();
+  const shows = chatOver.getByRole("button", { name: "Show the chat" });
+  await shows.click();
+  await thread.getByRole("button", { name: files.plan }).focus();
+  await page.keyboard.press("Escape");
+  await expect(shows).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(reader).toBeHidden();
+
+  // Elsewhere in the app, the document is gone.
+  await opens.click();
   await expect(reader).toBeVisible();
   await souls.click();
   await expect(reader).toBeHidden();

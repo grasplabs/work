@@ -14,8 +14,8 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { GraspMark } from "../../frame/grasp-mark.ts";
 import { panelFoot } from "../../frame/panels/open-margin.stylex.ts";
@@ -265,6 +265,7 @@ const Who = ({ soul, withSoul, works }: Omit<TalkNow, "said">) => (
 
 /** The line over the box: who the chat is with and what they do now, and the way to its thread. */
 const Head = ({
+  ref,
   id,
   soul,
   withSoul,
@@ -275,6 +276,7 @@ const Head = ({
   drawn,
   onExpanded,
 }: Pick<TalkNow, "soul" | "withSoul" | "works"> & {
+  ref: RefObject<HTMLButtonElement | null>;
   /** What it opens. */
   id: string;
   /** How the answer that came while the thread was folded starts. */
@@ -298,6 +300,7 @@ const Head = ({
         })}`;
   return (
     <button
+      ref={ref}
       aria-controls={id}
       aria-expanded={expanded}
       aria-label={expanded ? t`Hide the chat` : shows}
@@ -365,6 +368,15 @@ export const TalkOver = ({
   const { t } = useLingui();
   const id = useId();
   const foot = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLButtonElement>(null);
+  const under = useRef<HTMLDivElement>(null);
+  // Folded with the focus in the thread, by Escape: it would fall back to the
+  // page, where the next Escape closes nothing.
+  useLayoutEffect(() => {
+    if (!expanded && under.current?.contains(document.activeElement) === true) {
+      head.current?.focus();
+    }
+  }, [expanded]);
   const { height, look } = useLogUnder(foot);
   // Its thread is drawn the first time it opens, and stays.
   const [drawn, setDrawn] = useState(expanded);
@@ -386,6 +398,7 @@ export const TalkOver = ({
         expanded={expanded}
         id={id}
         onExpanded={onExpanded}
+        ref={head}
         soul={soul}
         unseen={unseen}
         withSoul={withSoul}
@@ -396,6 +409,7 @@ export const TalkOver = ({
         <div
           id={id}
           inert={!expanded}
+          ref={under}
           {...stylex.props(
             styles.thread,
             styles.high(height),
