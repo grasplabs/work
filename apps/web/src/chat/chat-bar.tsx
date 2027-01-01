@@ -34,6 +34,8 @@ import { chatPage, reading } from "./reading.stylex.ts";
 const narrow = "@container chat-page (width < 58rem)";
 
 const PILL = "2.5rem";
+const LED_BAR = "3.5rem";
+const SIDE = `calc((${LED_BAR} - ${PILL}) / 2)`;
 // How far a small button reaches to fill its pill.
 const TO_PILL = `calc((${size.controlXs} - ${PILL}) / 2)`;
 // The sidebar's button as Damsko has it, and as large as its pill on one;
@@ -148,12 +150,15 @@ const styles = stylex.create({
   led: {
     "--chat-bar-side": PILL,
     display: "grid",
-    height: "3.5rem",
+    height: LED_BAR,
     gridTemplateColumns:
       "minmax(var(--chat-bar-side), 1fr) minmax(0, auto) minmax(var(--chat-bar-side), 1fr)",
     justifyContent: null,
     gap: space["2"],
-    paddingInline: space["3"],
+    // As far from the side as from the top, so a button is in the middle of
+    // its corner. Each side by its own name, as the bar's own sides are.
+    paddingInlineStart: SIDE,
+    paddingInlineEnd: SIDE,
   },
   ledByTwo: { "--chat-bar-side": `calc(2 * ${PILL})` },
   // One pill under both, each in the middle of its own round.
@@ -253,7 +258,9 @@ export const ChatBar = ({
         {menu === undefined ? (
           <CornerGround />
         ) : (
-          <div {...stylex.props(styles.end, styles.menu)}>{menu}</div>
+          <div {...stylex.props(styles.end, styles.menu, styles.round)}>
+            {menu}
+          </div>
         )}
       </header>
     );

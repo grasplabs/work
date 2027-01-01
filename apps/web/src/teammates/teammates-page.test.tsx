@@ -934,7 +934,6 @@ const asksWhat = "Mila it is. What should Mila do for you?";
 const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
 
-/** The heads of whoever speaks as a Soul is made. */
 /** Who says something in the talk, for who hears the page. */
 const names = () =>
   [

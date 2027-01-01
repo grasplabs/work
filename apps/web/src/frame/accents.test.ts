@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { soulDefinitionSchema } from "@grasp-os/shared/teammates";
+import { designOf, stephen } from "@grasp-os/souls/design";
 import { describe, expect, it } from "vite-plus/test";
 
 import { accentIds } from "./theme.ts";
@@ -131,3 +133,17 @@ describe.each(accentIds.filter((id) => id !== "default"))(
     });
   }
 );
+
+// What the person says to a Soul, and Send there, in that Soul's deep colour:
+// all words on it are white, the quiet ones too (chat/chat-soul.ts).
+describe("a Soul's deep colour", () => {
+  it.each([
+    stephen,
+    ...soulDefinitionSchema.shape.hue.options.map((hue) =>
+      designOf({ shape: "cloud", hue })
+    ),
+  ])("keeps white words on it at 4.5:1: $name", ({ deep }) => {
+    const fill = luminance(new Map([["deep", deep]]), "deep", "light");
+    expect(contrast(1, fill)).toBeGreaterThanOrEqual(4.5);
+  });
+});

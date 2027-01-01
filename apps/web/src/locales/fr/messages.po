@@ -3132,7 +3132,7 @@ msgstr "Environ {ending} à la fin du mois"
 msgid "About {label}"
 msgstr "À propos de {label}"
 
-#: src/chat/soul-bar.tsx
+#: src/chat/pill-panel.tsx
 #: src/teammates/soul-night.tsx
 msgid "About {name}"
 msgstr "À propos de {name}"
@@ -5362,6 +5362,14 @@ msgstr "Interroger plus de personnes"
 msgid "Ask people to decide"
 msgstr "Demander à des personnes de décider"
 
+#: src/chat/stephen-bar.tsx
+msgid "Ask Stephen anything. He looks it up and helps you write."
+msgstr "Demandez ce que vous voulez à Stephen. Il fait les recherches et vous aide à écrire."
+
+#: src/chat/stephen-bar.tsx
+msgid "Ask Stephen anything. He looks it up, helps you write, and builds Apps and workflows with you."
+msgstr "Demandez ce que vous voulez à Stephen. Il fait les recherches, vous aide à écrire et crée des Apps et des workflows avec vous."
+
 #: src/brain/brain.ts
 #: src/settings/stephen-card.tsx
 msgid "Ask the {role}"
@@ -5994,6 +6002,7 @@ msgstr "Lié à"
 #: src/brain/brain-crumb.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/space-page.tsx
+#: src/chat/stephen-bar.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
 #: src/workflows/step-inspector.tsx
@@ -8178,6 +8187,7 @@ msgid "Connector"
 msgstr "Connecteur"
 
 #: src/chat/composer/mentions.tsx
+#: src/chat/stephen-bar.tsx
 #: src/connections/connectors-sidebar.tsx
 #: src/connections/connectors-skeleton.tsx
 #: src/frame/app-sidebar.tsx
@@ -17588,6 +17598,7 @@ msgstr "Nouvelle routine"
 msgid "New skill"
 msgstr "Nouveau skill"
 
+#: src/chat/stephen-bar.tsx
 #: src/routes/_shell.souls.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/round-souls.tsx
@@ -25962,7 +25973,7 @@ msgstr "Trouver, évaluer et suivre des candidats"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
-#: src/chat/soul-bar.tsx
+#: src/chat/pill-panel.tsx
 #: src/chat/thread/sources.tsx
 #: src/chat/thread/web-sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -33244,6 +33255,10 @@ msgstr "Ce que vous changeriez"
 msgid "What you’re responsible for"
 msgstr "Ce dont vous êtes responsable"
 
+#: src/chat/stephen-bar.tsx
+msgid "What your company knows"
+msgstr "Ce que sait votre entreprise"
+
 #: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "What your team said"
@@ -33382,6 +33397,10 @@ msgstr "Où c’est allé ce mois-ci"
 #: src/settings/chat-apps-settings.tsx
 msgid "Where people can reach Stephen"
 msgstr "Où joindre Stephen"
+
+#: src/chat/stephen-bar.tsx
+msgid "Where Stephen looks"
+msgstr "Où Stephen cherche"
 
 #: src/apps/app-connectors.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
@@ -34921,6 +34940,10 @@ msgstr "Vos modifications n’ont été publiées qu’en partie. Publiez à nou
 msgid "Your chats use your company’s AI. The Brain, apps, workflows, and background tasks always use it."
 msgstr "Vos discussions utilisent l’IA de votre entreprise. Le Cerveau, les apps, les workflows et les tâches en arrière-plan l’utilisent toujours."
 
+#: src/chat/stephen-bar.tsx
+msgid "Your Chief of Staff"
+msgstr "Votre chef de cabinet"
+
 #: src/home/home-card.tsx
 msgctxt "a mail that needs a decision"
 msgid "Your choice"
@@ -35188,6 +35211,10 @@ msgstr "Votre dernière conversation est encore en cours de fermeture. Réessaye
 #: src/interview/closed.tsx
 msgid "Your link expires and the lab deletes your interview on {date}."
 msgstr "Votre lien expire et le laboratoire supprime votre entretien le {date}."
+
+#: src/chat/stephen-bar.tsx
+msgid "Your mail and other apps"
+msgstr "Vos e-mails et vos autres applications"
 
 #: src/teammates/send-reply.tsx
 msgid "Your mailbox couldn’t be read just now."

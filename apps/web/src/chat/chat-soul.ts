@@ -2,8 +2,9 @@ import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { HeadDesign, Look } from "@grasp-os/souls/design";
+import { bubbleRoom } from "@grasp-os/ui/components/bubble.stylex";
 import { toast } from "@grasp-os/ui/components/toast";
-import { colors } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, shadow } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -15,6 +16,7 @@ import { useCoreAction } from "../core/use-core-action.ts";
 import { useCore } from "../core/use-core.ts";
 import { useReadAgain } from "../teammates/sync.ts";
 import { chatLink } from "./chat-link.ts";
+import { ownSide } from "./chat-soul.stylex.ts";
 import { startedWith, starting, useStart } from "./chat-starts.ts";
 import { usePending } from "./composer/pending-question.ts";
 import type { ChatView } from "./follow-chat.ts";
@@ -30,15 +32,64 @@ declare module "@tanstack/react-router" {
   }
 }
 
+/** A fine light along Send's top, and its lift off the page. */
+const edge = "inset 0 1px 0.5px oklch(1 0 none / 0.25)";
+
 const styles = stylex.create({
-  tint: (colour: string) => ({
-    "--damsko-bubble-tinted": `color-mix(in srgb, ${colour} 16%, ${colors.background})`,
+  tint: (deep: string) => ({
+    [bubbleRoom.block]: "0.375rem",
+    [bubbleRoom.inline]: "0.75rem",
+    "--damsko-bubble-tinted": "var(--soul-wash)",
+    "--soul-wash": `light-dark(color-mix(in srgb, ${deep} 14%, ${colors.background}), color-mix(in srgb, ${deep} 36%, ${colors.background}))`,
+    [ownSide.fill]: deep,
+    [ownSide.hover]: `oklch(from ${deep} calc(l + 0.05) c h)`,
+    [ownSide.press]: `oklch(from ${deep} calc(l - 0.05) c h)`,
+    [ownSide.ink]: "white",
+    [ownSide.off]: `oklch(from ${deep} l c h / 0.5)`,
+    [ownSide.offInk]: "oklch(1 0 none / 0.72)",
+    [ownSide.light]: "none",
+    [ownSide.lightHover]: "none",
+    [ownSide.lightPress]: "none",
+    [ownSide.edge]: `${edge}, ${shadow.buttonShadowActive}`,
+    [ownSide.edgeHover]: `${edge}, ${shadow.buttonShadowHover}`,
+    [ownSide.edgePress]: edge,
+    [ownSide.quietInk]: `light-dark(${deep}, oklch(from ${deep} 0.82 calc(c * 0.7) h))`,
   }),
+  // What the person says: their bubble's fill, and its words.
+  own: {
+    "--damsko-primary": ownSide.fill,
+    "--damsko-primary-foreground": ownSide.ink,
+  },
+  // On a fill the page's quiet ink, the green a skill is named in and the
+  // focus ring can vanish: all are the bubble's own there, and whole, as some
+  // fills leave no room for a quieter one.
+  inOwn: {
+    "--damsko-muted-foreground": "currentColor",
+    "--damsko-pine": "currentColor",
+    "--damsko-ring": "currentColor",
+    display: "contents",
+  },
+  grey: {
+    "--damsko-bubble-tinted": `color-mix(in srgb, ${colors.foreground} 6%, ${colors.background})`,
+  },
+  inGrey: {
+    // Until the colour is known, a stronger grey than the bubble's.
+    "--damsko-bubble-tinted": `var(--soul-wash, color-mix(in srgb, ${colors.foreground} 16%, ${colors.background}))`,
+    display: "contents",
+  },
 });
 
-/** What a Soul says stands on a wash of its own colour. */
-export const tintOf = ({ colours }: Pick<HeadDesign, "colours">) =>
-  styles.tint(colours[2]);
+/** Around what a Soul says, whose bubble is grey: its colour is for what the person says to it. */
+export const soulSays = styles.grey;
+/** Around the words in that bubble: what is picked there has the Soul's colour. */
+export const inSoulSays = styles.inGrey;
+
+/** Around what the person says, in the Soul's deep colour; and around the words in that bubble. */
+export const youSay = styles.own;
+export const inYouSay = styles.inOwn;
+
+/** In a chat with a Soul, what the person says and Send have its deep colour, and every bubble is a tight one. */
+export const tintOf = ({ deep }: Pick<HeadDesign, "deep">) => styles.tint(deep);
 export const soulTint = (soul: Look | undefined) =>
   soul === undefined ? undefined : tintOf(designOf(soul));
 

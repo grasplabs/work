@@ -55,6 +55,7 @@ import { openPlan, usePlanOpen } from "./cards/app-plan.ts";
 import { pendingCard } from "./cards/make-card.tsx";
 import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
+import { soulSays } from "./chat-soul.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
@@ -151,9 +152,12 @@ const styles = stylex.create({
     minHeight: size.controlSm,
     paddingInline: space["3"],
     paddingBlock: `calc((${size.controlSm} - ${font.textSmLine}) / 2)`,
-    borderWidth: 0,
+    // Only a line round it: a grey one read as something the Soul said.
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.input,
     borderRadius: radius.full,
-    backgroundColor: colors.secondary,
+    backgroundColor: colors.background,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -661,7 +665,7 @@ export const Hello = ({
   const { name } = soul;
   const greeting = useGreeting();
   return (
-    <div {...stylex.props(styles.hello)}>
+    <div {...stylex.props(styles.hello, soulSays)}>
       <span {...stylex.props(visuallyHidden)}>{name}</span>
       {greeting(name, job).map((words, nth) => (
         <Bubble key={nth} variant="tinted">
