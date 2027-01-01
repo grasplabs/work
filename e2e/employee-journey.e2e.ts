@@ -81,6 +81,12 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
     ready: page.getByRole("button", { name: "I’m ready" }),
     first: transcriptOf(page).getByText("What do you do most?"),
   });
+  // Typed, he isn't heard: what he asks stands over the whole screen. Closed,
+  // the screen is his, until they ask for it again.
+  await page.getByRole("button", { name: "Close transcript" }).click();
+  await expect(transcriptOf(page)).toBeHidden();
+  await page.getByRole("button", { name: "Transcript", exact: true }).click();
+  await expect(transcriptOf(page)).toBeInViewport({ ratio: 0.9 });
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
   await answer.press("Enter");

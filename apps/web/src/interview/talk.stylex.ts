@@ -3,8 +3,9 @@ import * as stylex from "@stylexjs/stylex";
 import { face } from "./face.stylex.ts";
 
 // Where the talk puts things: Stephen across from them, the transcript on the
-// window's own edge beside him, under him where there is no room beside. His
-// side of it is worked out in stage/stephen.ts (`paneWide`, `paneHigh`).
+// window's own edge beside him. Where there is no room beside, as on a phone,
+// the room is all his, and the transcript comes over it when they ask for it.
+// His side of it is worked out in stage/stephen.ts (`paneWide`).
 
 export const fits = stylex.defineConsts({
   /** No room for the transcript beside him. */
@@ -15,7 +16,6 @@ export const fits = stylex.defineConsts({
 
 export const room = stylex.defineConsts({
   paneWide: "min(470px, 38cqw)",
-  paneHigh: "calc(40cqh + 76px)",
   /** How far the transcript goes on behind the box, on a phone. */
   behindBox: "38px",
 });

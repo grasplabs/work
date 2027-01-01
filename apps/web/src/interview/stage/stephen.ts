@@ -33,13 +33,11 @@ export interface Gap {
   bottom: number;
 }
 
-/** Narrower than this the transcript is under him, not beside him. */
+/** Narrower than this there is no room for the transcript beside him. */
 export const NARROW = 760;
 /** How wide the transcript is beside him, as its own styles say (talk.stylex.ts). */
 export const paneWide = (width: number) =>
   Math.round(Math.min(470, width * 0.38));
-/** How high it is under him. */
-export const paneHigh = (height: number) => Math.round(height * 0.4) + 76;
 
 interface Box {
   x: number;
@@ -194,18 +192,19 @@ const besidePane: Record<
     return { x: width / 2, size, top: Math.max(80, over - size * 0.6) };
   },
 };
-/** Over the transcript, on a phone. */
-const overPane = (
+/** In a window without room for anything beside him, as on a phone. */
+const alone = (
   where: Seat,
   width: number,
   height: number,
   over: number
 ): Spot => {
-  const zone = height - paneHigh(height);
-  const facing = Math.max(250, Math.min((zone - 62) * 1.34, width * 1.12));
   const x = width / 2;
   if (where === "across") {
-    return { x, size: facing, top: Math.max(58, zone - facing * 0.7) };
+    // All the room between the header and the pill is his.
+    const room = height - 62 - 84;
+    const size = Math.min(width * 1.4, room * 1.1);
+    return { x, size, top: 62 + Math.max(0, (room - size * 0.7) / 2) };
   }
   if (where === "card") {
     return { x, size: Math.min(width * 1.1, height * 0.52), top: 66 };
@@ -213,7 +212,8 @@ const overPane = (
   if (where === "cards") {
     return { x, size: Math.min(width * 0.8, height * 0.36), top: 176 };
   }
-  const size = facing * 0.95;
+  const size =
+    0.95 * Math.max(250, Math.min((height * 0.6 - 138) * 1.34, width * 1.12));
   return { x, size, top: Math.max(62, over - size * 0.72) };
 };
 
@@ -230,7 +230,7 @@ const seated = () => {
       : panel.getBoundingClientRect().top - host.getBoundingClientRect().top;
   const spot =
     width < NARROW
-      ? overPane(seat, width, height, over)
+      ? alone(seat, width, height, over)
       : besidePane[seat](width, height, over);
   const { x, top, size } = seat === "cards" ? headIn(spot, gap) : spot;
   to = { x, y: top + size * 0.3, size };

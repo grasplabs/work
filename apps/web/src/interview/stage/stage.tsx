@@ -52,7 +52,7 @@ const styles = stylex.create({
       default: `calc((100% - ${room.paneWide}) / 2)`,
       [fits.narrow]: "50%",
     },
-    insetBlockStart: { default: "20%", [fits.narrow]: "8%" },
+    insetBlockStart: { default: "20%", [fits.narrow]: "24%" },
   },
   // Over all the cards, as large as there is room for.
   over: (top: number, size: number) => ({

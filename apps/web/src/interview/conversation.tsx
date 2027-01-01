@@ -19,13 +19,14 @@ import { useResearch } from "./research.tsx";
 import { soundIsOn } from "./speech.ts";
 import { useSeat, useThrough } from "./stage/stage.tsx";
 import { fits, room } from "./talk.stylex.ts";
-import { Transcript } from "./transcript.tsx";
+import { Transcript, TranscriptButton } from "./transcript.tsx";
 import type { Work } from "./working-line.tsx";
 
 // The talk itself, after the yes: Stephen across from them, what is said on
 // the window's edge beside him (transcript.tsx), and before him one thing
 // only, the pill to answer in (composer.tsx). Nothing of what is said stands
-// in front of him. He comes through the glass first; then the rest is there.
+// in front of him; on a phone the whole screen is his, and a button in the
+// header opens the transcript over it. He comes through the glass first; then the rest is there.
 // The engine (loop.ts, speech.ts, mic.ts) says, hears and decides whose turn
 // it is; this only draws it. A press on Stephen pauses: he falls asleep where
 // he sits, the clock waits, and another press goes on.
@@ -42,11 +43,11 @@ const styles = stylex.create({
     },
     width: {
       default: "min(66cqh, 50cqw)",
-      [fits.narrow]: `min(80cqw, 100% - ${room.paneHigh})`,
+      [fits.narrow]: "88cqw",
     },
     height: {
       default: "calc(100% - 9rem)",
-      [fits.narrow]: `calc(100% - ${room.paneHigh})`,
+      [fits.narrow]: "calc(100% - 6rem)",
     },
     transform: "translateX(-50%)",
     margin: 0,
@@ -234,6 +235,36 @@ const Aloud = ({ quiet }: { quiet: boolean }) => {
   );
 };
 
+/**
+ * Whether the transcript is open where it has no room beside him: once they
+ * press its button, and by itself for whoever types, since he isn't heard
+ * then and what he asks stands only there.
+ */
+const useTranscriptOpen = (guiding: boolean) => {
+  const unheard = useProgress().mode === "type" && !guiding;
+  const [chose, setChose] = useState({ unheard, open: unheard });
+  const open = chose.unheard === unheard ? chose.open : unheard;
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setChose({ unheard, open: false });
+      }
+    };
+    if (open) {
+      document.addEventListener("keydown", escape);
+    }
+    return () => {
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open, unheard]);
+  return {
+    open,
+    toggle: () => {
+      setChose({ unheard, open: !open });
+    },
+  };
+};
+
 /** The conversation, from the first word of the guide to the last of the summary. */
 export const Conversation = ({
   guiding = false,
@@ -267,6 +298,7 @@ export const Conversation = ({
     },
     [onCards]
   );
+  const written = useTranscriptOpen(guiding);
   const press = paused ? onResume : onPause;
   const work = doing === "sleeping" ? null : works[doing];
   return (
@@ -286,8 +318,23 @@ export const Conversation = ({
           />
         )}
         {carded ? <Cards onChange={change} /> : <Across />}
-        {through && !carded ? (
-          <Transcript resting={paused} work={work} />
+        {through ? (
+          <>
+            {carded ? null : (
+              <TranscriptButton
+                onPress={() => {
+                  written.toggle();
+                }}
+                open={written.open}
+              />
+            )}
+            <Transcript
+              away={carded}
+              open={written.open && !carded}
+              resting={paused}
+              work={work}
+            />
+          </>
         ) : null}
         {paused ? <Resting onResume={onResume} /> : null}
         {paused || !through || carded || answered ? null : (

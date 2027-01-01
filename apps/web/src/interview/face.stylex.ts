@@ -16,6 +16,8 @@ export const face = stylex.defineConsts({
   mark: "#4636d6",
   glass: "rgb(255 255 255 / 0.66)",
   glassFirm: "rgb(255 255 255 / 0.84)",
+  /** What covers the whole screen, on a phone. */
+  sheet: "#fbfbff",
   /** The light on the glass's edge. */
   edge: "inset 0 0 0 1px rgb(255 255 255 / 0.9)",
   lift: "0 40px 90px -50px rgb(30 30 120 / 0.7)",

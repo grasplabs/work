@@ -16,13 +16,18 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScrollerScrollable,
 } from "@grasp-os/ui/components/message-scroller";
-import { media } from "@grasp-os/ui/lib/tokens.stylex";
+import { Icon, MessageSquareIcon, XIcon } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { face } from "./face.stylex.ts";
+import { InHeader } from "./frame.tsx";
 import { usePointedAt } from "./guide-points.ts";
 import { useGuideSaid } from "./guide-said.ts";
 import { keepNow, update, useProgress } from "./kept.ts";
@@ -36,12 +41,30 @@ import { WorkingLine } from "./working-line.tsx";
 import type { Work } from "./working-line.tsx";
 
 // The talk as it stands written: a pane that belongs to the window, on its
-// side and its foot, beside Stephen or, on a phone, under him. It is a chat
+// side, beside Stephen. Where there is no room beside him, as on a phone, it
+// waits under the screen, and its button in the header brings it up over all
+// of it, the header and the pill to answer in still there. It is a chat
 // as with any Soul (Damsko's MessageScroller): it starts at the top, the
 // words come in as they are said, and once it is longer than its room its end
 // stays in view until they scroll back. What they say comes in it as it is
 // heard. Each line can be removed, by them alone, once confirmed (GRA-1897).
 // Whose a line is stays as core keeps it (`from: "stephen" | "person"`).
+
+/** The pane, which its button opens and closes. */
+const paneId = "interview-transcript";
+
+/** How far over the header the pane reaches once it is up: its round corners are out of sight then. */
+const overHeader = "7.5rem";
+
+const comes = stylex.keyframes({
+  from: { opacity: 0, transform: "translateY(26px) scale(0.97)" },
+});
+const below = `translateY(calc(100% + ${overHeader}))`;
+const rises = stylex.keyframes({ from: { transform: below } });
+const sinks = stylex.keyframes({
+  from: { visibility: "visible" },
+  to: { visibility: "visible", transform: below },
+});
 
 const styles = stylex.create({
   pane: {
@@ -50,29 +73,112 @@ const styles = stylex.create({
     insetInlineEnd: 0,
     boxSizing: "border-box",
     width: { default: room.paneWide, [fits.narrow]: "100%" },
-    height: { default: "100%", [fits.narrow]: `min(${room.paneHigh}, 100%)` },
-    overflow: "clip",
-    borderStartStartRadius: { default: "38px", [fits.narrow]: "32px" },
-    borderStartEndRadius: { default: 0, [fits.narrow]: "32px" },
+    height: "100%",
+    overflow: { default: "clip", [fits.narrow]: "visible" },
+    borderStartStartRadius: { default: "38px", [fits.narrow]: 0 },
     backgroundColor: {
       default: face.glassFirm,
+      [fits.narrow]: face.sheet,
       [media.forcedColors]: "Canvas",
     },
-    backdropFilter: face.blur,
-    boxShadow:
-      "inset 1px 1px 0 rgb(255 255 255 / 0.9), 0 0 90px -40px rgb(30 30 120 / 0.6)",
+    backdropFilter: { default: face.blur, [fits.narrow]: "none" },
+    boxShadow: {
+      default:
+        "inset 1px 1px 0 rgb(255 255 255 / 0.9), 0 0 90px -40px rgb(30 30 120 / 0.6)",
+      [fits.narrow]: "none",
+    },
     transitionProperty: "opacity, box-shadow",
     transitionDuration: "600ms",
     animationName: {
-      default: stylex.keyframes({
-        from: { opacity: 0, transform: "translateY(26px) scale(0.97)" },
-      }),
+      default: comes,
+      [fits.narrow]: "none",
       [media.reducedMotion]: "none",
     },
     animationDuration: "700ms",
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
   },
-  resting: { opacity: 0.72 },
+  // Over the whole screen it goes on behind the header.
+  sheet: {
+    "::before": {
+      content: "",
+      display: { default: "none", [fits.narrow]: "block" },
+      position: "absolute",
+      insetBlockStart: `calc(-1 * ${overHeader})`,
+      insetInline: 0,
+      height: overHeader,
+      borderStartStartRadius: "32px",
+      borderStartEndRadius: "32px",
+      backgroundColor: {
+        default: face.sheet,
+        [media.forcedColors]: "Canvas",
+      },
+    },
+  },
+  // Up over the screen, and down again.
+  up: {
+    animationName: {
+      default: comes,
+      [media.reducedMotion]: "none",
+      [fits.narrow]: { default: rises, [media.reducedMotion]: "none" },
+    },
+    animationDuration: { default: "700ms", [fits.narrow]: "480ms" },
+    animationTimingFunction: {
+      default: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      [fits.narrow]: "cubic-bezier(0.32, 0.72, 0, 1)",
+    },
+  },
+  down: {
+    animationName: {
+      default: comes,
+      [media.reducedMotion]: "none",
+      [fits.narrow]: { default: sinks, [media.reducedMotion]: "none" },
+    },
+    animationDuration: { default: "700ms", [fits.narrow]: "480ms" },
+    animationTimingFunction: {
+      default: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      [fits.narrow]: "cubic-bezier(0.32, 0.72, 0, 1)",
+    },
+  },
+  // Out of sight, and out of reach of the keyboard and a screen reader. It stays in its place, not
+  // under the screen: there the browser skips its rows, and words that came meanwhile would only
+  // come in once it is up.
+  closed: { visibility: { default: null, [fits.narrow]: "hidden" } },
+  away: { display: { default: "none", [fits.narrow]: "block" } },
+  resting: { opacity: { default: 0.72, [fits.narrow]: 1 } },
+  // Scrolled back, what was said goes on behind the header.
+  edge: {
+    display: { default: "none", [fits.narrow]: "block" },
+    position: "absolute",
+    zIndex: 1,
+    insetBlockStart: 0,
+    insetInline: 0,
+    height: "1px",
+    backgroundColor: "rgb(30 30 120 / 0.1)",
+  },
+  button: {
+    display: { default: "none", [fits.narrow]: "grid" },
+    placeItems: "center",
+    position: "absolute",
+    insetBlockStart: "50%",
+    insetInlineStart: space["3"],
+    width: "3rem",
+    height: "3rem",
+    marginBlockStart: "-1.5rem",
+    marginBlockEnd: 0,
+    marginInline: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: "50%",
+    color: face.ink,
+    [iconVars.size]: "1.375rem",
+    backgroundColor: { default: face.glass, ":active": "#fff" },
+    cursor: "pointer",
+    touchAction: "manipulation",
+    transform: { default: null, ":active": "scale(0.94)" },
+    transitionProperty: "background-color, box-shadow, transform",
+    transitionDuration: "200ms",
+  },
+  open: { backgroundColor: face.touch },
   log: {
     height: {
       default: "100%",
@@ -248,30 +354,87 @@ const goesOn = (placed: Placed[], at: number): boolean =>
   placed[at]?.line.from === "stephen" &&
   placed[at - 1]?.line.from === "stephen";
 
+/** Opens the transcript over the screen where it has no room beside him, and closes it again from the same place. */
+export const TranscriptButton = ({
+  open,
+  onPress,
+}: {
+  open: boolean;
+  onPress: () => void;
+}) => {
+  const { t } = useLingui();
+  const shown = usePointedAt("transcript");
+  const says = open ? t`Close transcript` : t`Transcript`;
+  return (
+    <InHeader>
+      <button
+        aria-controls={paneId}
+        aria-expanded={open}
+        aria-label={says}
+        onClick={onPress}
+        title={says}
+        type="button"
+        {...stylex.props(
+          styles.button,
+          open && styles.open,
+          shown && pointed.at,
+          focusRing
+        )}
+      >
+        <Icon icon={open ? XIcon : MessageSquareIcon} />
+      </button>
+    </InHeader>
+  );
+};
+
+/** A thin line under the header while there is more above. */
+const Edge = () => {
+  const { start } = useMessageScrollerScrollable();
+  return start ? <span {...stylex.props(styles.edge)} /> : null;
+};
+
 /** The talk, written, with the line Stephen works on under the last of it. */
 export const Transcript = ({
   work,
+  open = false,
+  away = false,
   resting = false,
 }: {
   work: Work | null;
+  /** Where it has no room beside him: it stands over the whole screen. */
+  open?: boolean;
+  /** Something else has the room: the cards at the end. */
+  away?: boolean;
   /** They paused: it stands back a little. */
   resting?: boolean;
 }) => {
   const { t } = useLingui();
   const [removing, setRemoving] = useState<number | null>(null);
+  // Never up, it doesn't go down either.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open && !wasOpen) {
+    setWasOpen(true);
+  }
   const placed = usePlaced();
   const { lines } = useProgress();
   const shown = usePointedAt("transcript");
   return (
     <aside
       aria-label={t`Transcript`}
+      id={paneId}
       {...stylex.props(
         styles.pane,
+        styles.sheet,
+        open && styles.up,
+        !open && styles.closed,
+        !open && wasOpen && styles.down,
+        away && styles.away,
         resting && styles.resting,
         shown && pointed.at
       )}
     >
       <MessageScrollerProvider autoScroll>
+        <Edge />
         <MessageScroller style={styles.log}>
           <MessageScrollerViewport aria-label={t`Transcript`}>
             <MessageScrollerContent flows foot={<WorkingLine work={work} />}>

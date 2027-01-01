@@ -85,7 +85,7 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     color: face.ink,
     fontFamily: font.sans,
-    fontSize: "1.0625rem",
+    fontSize: { default: "1.0625rem", [fits.narrow]: "1rem" },
     lineHeight: "1.625rem",
     resize: "none",
     outline: "none",

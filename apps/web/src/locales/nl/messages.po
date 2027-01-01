@@ -7555,6 +7555,10 @@ msgstr "Herschrijven sluiten"
 msgid "Close this question without an answer?"
 msgstr "Deze vraag zonder antwoord sluiten?"
 
+#: src/interview/transcript.tsx
+msgid "Close transcript"
+msgstr "Transcript sluiten"
+
 #: src/brain/gap-actions.tsx
 #: src/chat/approvals/brain-questions.tsx
 msgid "Close without an answer"

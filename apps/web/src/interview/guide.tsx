@@ -75,8 +75,8 @@ const tells: Record<
   transcript: {
     point: "transcript",
     looks: { x: 0.85, y: 0, on: 0.8 },
-    // On a phone it is under him.
-    under: { x: 0.1, y: 0.9, on: 0.6 },
+    // On a phone its button is at the top, before him.
+    under: { x: -0.8, y: -0.8, on: 0.8 },
     feels: "shy",
   },
   time: {

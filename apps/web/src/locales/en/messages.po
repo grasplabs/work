@@ -7555,6 +7555,10 @@ msgstr "Close rewrite"
 msgid "Close this question without an answer?"
 msgstr "Close this question without an answer?"
 
+#: src/interview/transcript.tsx
+msgid "Close transcript"
+msgstr "Close transcript"
+
 #: src/brain/gap-actions.tsx
 #: src/chat/approvals/brain-questions.tsx
 msgid "Close without an answer"

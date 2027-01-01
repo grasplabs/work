@@ -7555,6 +7555,10 @@ msgstr "Umformulieren schließen"
 msgid "Close this question without an answer?"
 msgstr "Diese Frage ohne Antwort schließen?"
 
+#: src/interview/transcript.tsx
+msgid "Close transcript"
+msgstr "Transkript schließen"
+
 #: src/brain/gap-actions.tsx
 #: src/chat/approvals/brain-questions.tsx
 msgid "Close without an answer"

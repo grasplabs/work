@@ -108,13 +108,17 @@ const glides = (line: HTMLElement | null): (() => void) | undefined => {
   if (room === null || content === null) {
     return undefined;
   }
+  // Where it stands in the log: on a phone the log itself moves as it opens.
+  const log = content.parentElement ?? content;
+  const placed = () =>
+    room.getBoundingClientRect().top - log.getBoundingClientRect().top;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   if (still.matches) {
     return undefined;
   }
   let frame = 0;
   let last = 0;
-  let stood = room.getBoundingClientRect().top;
+  let stood = placed();
   let behind = 0;
   const stop = (): void => {
     cancelAnimationFrame(frame);
@@ -127,7 +131,7 @@ const glides = (line: HTMLElement | null): (() => void) | undefined => {
       line.style.transform = "";
       return;
     }
-    const { top } = room.getBoundingClientRect();
+    const top = placed();
     behind += stood - top;
     stood = top;
     behind *= Math.exp(-(now - last) / 70);
@@ -147,7 +151,7 @@ const glides = (line: HTMLElement | null): (() => void) | undefined => {
       line.style.transform = "";
       return;
     }
-    const { top } = room.getBoundingClientRect();
+    const top = placed();
     if (top === stood) {
       return;
     }
