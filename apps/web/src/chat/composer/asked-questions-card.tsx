@@ -36,6 +36,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { FailureLine } from "../failure-line.tsx";
+import { takesPointer } from "../over-log.tsx";
 import { answersText, unanswered } from "./asked-questions-data.ts";
 import type { AskAnswer } from "./asked-questions-data.ts";
 import { lacksModel, NoModelNotice } from "./composer.tsx";
@@ -376,24 +377,26 @@ export const AskedQuestionsCard = ({
       ref={place}
       {...stylex.props(styles.asked, hidden && styles.away)}
     >
-      <AskedQuestions
-        asked={asked}
-        canSend={canSend}
-        name={t`Grasp asks`}
-        onSend={onSend}
-      >
-        {onType === undefined ? null : (
-          <Button
-            onClick={onType}
-            size="sm"
-            style={styles.typeInstead}
-            variant="ghost"
-          >
-            <Trans>Type instead</Trans>
-          </Button>
-        )}
-        {children}
-      </AskedQuestions>
+      <div {...stylex.props(takesPointer)}>
+        <AskedQuestions
+          asked={asked}
+          canSend={canSend}
+          name={t`Grasp asks`}
+          onSend={onSend}
+        >
+          {onType === undefined ? null : (
+            <Button
+              onClick={onType}
+              size="sm"
+              style={styles.typeInstead}
+              variant="ghost"
+            >
+              <Trans>Type instead</Trans>
+            </Button>
+          )}
+          {children}
+        </AskedQuestions>
+      </div>
       <NoModelNotice model={model} models={models} />
       <FailureLine>{failure}</FailureLine>
     </div>

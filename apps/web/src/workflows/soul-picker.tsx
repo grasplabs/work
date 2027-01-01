@@ -12,13 +12,20 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { SoulHead } from "../souls/soul-head.tsx";
+import { FieldHead } from "./field-parts.tsx";
 import type { Soul } from "./souls.ts";
 import { settled, useActions } from "./workflow-actions.ts";
 
 // Which Soul a step asks, chosen from those that take work now.
 
 const styles = stylex.create({
-  named: { display: "inline-flex", alignItems: "center", gap: space["2"] },
+  // Its head and its name on one line, as the closed trigger shows them too.
+  named: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+  },
 });
 
 export const SoulPicker = ({
@@ -61,7 +68,7 @@ export const SoulPicker = ({
     souls === undefined || souls === "failed"
       ? (actions?.soulsSeen() ?? [])
       : souls;
-  const isThere = choices.some(({ teammateId }) => teammateId === asked);
+  const chosen = choices.find(({ teammateId }) => teammateId === asked);
   let problem: string | undefined;
   if (souls === "failed") {
     problem = t`Your Souls couldn't be loaded. Open this step again.`;
@@ -73,7 +80,12 @@ export const SoulPicker = ({
   }
   return (
     <Field data-invalid={problem !== undefined}>
-      <FieldLabel>{t({ message: "Soul", context: "who writes" })}</FieldLabel>
+      <FieldHead
+        info={t`The Soul does this step in its own voice, with what it knows.`}
+        label={t({ message: "Soul", context: "who writes" })}
+      >
+        <FieldLabel>{t({ message: "Soul", context: "who writes" })}</FieldLabel>
+      </FieldHead>
       <Select
         disabled={locked}
         items={[
@@ -81,7 +93,7 @@ export const SoulPicker = ({
             value: teammateId,
             label: name,
           })),
-          ...(isThere || asked === undefined || known === undefined
+          ...(chosen !== undefined || asked === undefined || known === undefined
             ? []
             : [{ value: asked, label: known }]),
         ]}
@@ -94,6 +106,14 @@ export const SoulPicker = ({
         value={asked ?? null}
       >
         <SelectTrigger truncate>
+          {/* Closed, it shows who is asked as the list does: their face, then their name. */}
+          {chosen === undefined ? null : (
+            <SoulHead
+              look={{ hue: chosen.hue, shape: chosen.shape }}
+              pointable={false}
+              size="sm"
+            />
+          )}
           <SelectValue placeholder={t`Choose a Soul`} />
         </SelectTrigger>
         <SelectContent>

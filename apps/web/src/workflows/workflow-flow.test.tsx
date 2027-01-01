@@ -19,7 +19,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -27,6 +27,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { CoreDroppedError } from "../core/core-dropped-error.ts";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { PagePanel, PageWithPanel } from "../frame/page-panel.tsx";
+import { messages as spanish } from "../locales/es/messages.po";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { catalogOf } from "./canvas/step-app.tsx";
 import {
@@ -37,6 +38,7 @@ import {
 } from "./draft-document.ts";
 import { loadExpressionParser } from "./expression-reads.ts";
 import type { CanvasAsk } from "./page-search.ts";
+import { TestControl, useTestLink } from "./run-control.tsx";
 import type { DraftStore } from "./use-workflow-editing.ts";
 import type { ActionSource } from "./workflow-actions.ts";
 import { updateStep } from "./workflow-edit.ts";
@@ -247,13 +249,11 @@ const rows = (): [string, string | null][] =>
     ),
   ].map((each) => [each.textContent, each.getAttribute("aria-expanded")]);
 
-/** The button of the open step's panel's row named `name`. */
-const row = (name: string): HTMLElement | undefined =>
-  [
-    ...document.querySelectorAll<HTMLElement>(
-      "[aria-label='Step'] [data-slot='panel-row'] button[aria-expanded]:not([aria-haspopup])"
-    ),
-  ].find((each) => each.textContent.startsWith(name));
+/** The open step's panel's menu of actions. */
+const panelMenu = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(
+    "[aria-label='Step'] button[aria-label='More actions']"
+  );
 
 /** Escape pressed on `where`, as a key press lands; whether it was used. */
 const escapeOn = async (where: Element | null): Promise<boolean> => {
@@ -682,16 +682,149 @@ const PageOf = ({
 }) => {
   const [unsaved, setUnsaved] = useState<Unsaved>();
   return (
-    <WorkflowFlow
-      backOver={unsaved !== undefined}
-      catalog={new Map()}
-      draft={draft}
-      onUnsaved={setUnsaved}
-      store={store}
-      trigger={null}
+    <>
+      <output>{unsaved?.state}</output>
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        onUnsaved={setUnsaved}
+        store={store}
+        trigger={null}
+      />
+    </>
+  );
+};
+
+/** The editor under the bar's Test, as the page has them, on its canvas unless `away`. */
+const Tested = ({
+  live = null,
+  paused = false,
+  blocked,
+  away: elsewhere = false,
+  ...flow
+}: Omit<ComponentProps<typeof WorkflowFlow>, "test" | "live"> & {
+  live?: number | null;
+  paused?: boolean;
+  blocked?: string;
+}) => {
+  const link = useTestLink();
+  const [away, setAway] = useState(elsewhere);
+  return (
+    <>
+      <TestControl
+        blocked={blocked}
+        link={link}
+        live={live}
+        name="Review"
+        onTest={() => {
+          setAway(false);
+          link.toggle.current?.();
+        }}
+        paused={paused}
+        shown={!away}
+        workflow="review"
+      />
+      <WorkflowFlow {...flow} away={away} test={link} />
+    </>
+  );
+};
+
+/**
+ * The editor under its bar as `flow` has it, with a live version that takes
+ * whatever it is given, if one is live; and what the UI SDK warned of a
+ * tooltip by now (`warned`): it checks what one names a task after it is drawn.
+ */
+const underBar = async (flow: ComponentProps<typeof Tested>) => {
+  const tooltips: string[] = [];
+  vi.spyOn(console, "warn").mockImplementation((words: unknown) => {
+    if (String(words).startsWith("[ui-sdk] tooltip")) {
+      tooltips.push(String(words));
+    }
+  });
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => <Tested {...flow} /> }),
+    history: createMemoryHistory(),
+    context: {
+      core: {
+        withSession: async <T,>(
+          read: (session: {
+            workflowResources: {
+              startForm: () => Promise<{ version: number; args: null }>;
+            };
+          }) => Promise<T>
+        ): Promise<T> =>
+          await read({
+            workflowResources: {
+              startForm: async () =>
+                await Promise.resolve({ version: 3, args: null }),
+            },
+          }),
+      },
+    },
+  });
+  await shown(<RouterProvider router={router} />);
+  return {
+    warned: async (): Promise<string[]> => {
+      await act(async () => {
+        const { promise, resolve } = Promise.withResolvers<null>();
+        setTimeout(() => {
+          resolve(null);
+        }, 0);
+        await promise;
+      });
+      return tooltips;
+    },
+  };
+};
+
+/** The bar's Test alone, before its canvas has told it more than `standing`. */
+const BarTest = ({
+  standing,
+  blocked,
+}: {
+  standing: ComponentProps<typeof TestControl>["link"]["standing"];
+  blocked?: string | undefined;
+}) => {
+  const link = useTestLink();
+  return (
+    <TestControl
+      blocked={blocked}
+      link={{ ...link, standing }}
+      live={null}
+      name="Review"
+      onTest={vi.fn<() => void>()}
+      paused={false}
+      shown
+      workflow="review"
     />
   );
 };
+
+/** What the tooltip of `control` says of it. */
+const tooltipOf = (control: Element | null): string | undefined =>
+  (control?.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent)
+    .find((words) => words !== undefined);
+
+const testWindow = (): Element | null =>
+  document.querySelector("[data-slot='test-window']");
+
+/** A dialog over the page: what starts a run, or Test's sheet. */
+const dialog = (): Element | null =>
+  document.querySelector("[role='dialog'][aria-modal]");
+
+/** Presses Z with nothing in focus, held with `keys`. */
+const pressZ = async (keys: KeyboardEventInit): Promise<void> => {
+  await act$(() => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", bubbles: true, ...keys })
+    );
+  });
+};
+
+const labelled = (name: string): HTMLButtonElement | null =>
+  document.querySelector(`button[aria-label='${name}']`);
 
 /** Whether the canvas says a change didn't go through. */
 const saysFailed = (): boolean =>
@@ -945,6 +1078,13 @@ const noAsk: CanvasAsk = {
   step: undefined,
   testRun: undefined,
   start: undefined,
+};
+
+/** Lays the canvas out wide, as happy-dom doesn't: Test docks beside its frame. */
+const wideCanvas = (): void => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ width: 1280, height: 800 })
+  );
 };
 
 describe("a workflow's Flow", () => {
@@ -1206,6 +1346,7 @@ describe("a workflow's Flow", () => {
       drawn: ["Greet", "Finished"],
       starts: true,
       opened: [false, true],
+      // Its rule for whether it runs, as every step but a branch has.
       rows: [["More options", "false"]],
       essentials: true,
       count: "1",
@@ -1761,9 +1902,7 @@ describe("a workflow's Flow", () => {
       copied: await inFlow(withStop(["ada", "halt"]), async () => {
         await chooseIn("More for Halt", "Duplicate");
       }),
-      said: said.mock.calls.flatMap(([title]) =>
-        typeof title === "string" ? [title] : []
-      ),
+      said: [...said.mock.calls],
       freed: await inFlow(withStop(["halt", "ada", "bo"]), async () => {
         await dropped("Ada", "Halt");
       }),
@@ -1782,7 +1921,13 @@ describe("a workflow's Flow", () => {
         "Nothing can run after “Stop”",
         "Nothing can run after “Finish”",
         "Nothing can run after “Halt”",
-      ],
+      ].map((title) => [
+        title,
+        {
+          description:
+            "It always ends the run. Put it last or in a branch, or add a rule under More options first.",
+        },
+      ]),
       freed: [["ada", "halt", "bo"]],
       last: [["ada", "stop"]],
       again: 4,
@@ -1938,11 +2083,311 @@ describe("a workflow's Flow", () => {
     }).toStrictEqual({ cards: ["Pause", "Pause 2"], numbered: false });
   });
 
+  it("closes the open step as a link asks to test the draft on a run, Test then alone in its place", async () => {
+    wideCanvas();
+    const draft = draftOf(4, ["greet", "finished"]);
+    const { store } = storeOf(draft);
+    const Page = () => {
+      const [ask, setAsk] = useState(noAsk);
+      return (
+        <>
+          <button
+            onClick={() => {
+              setAsk({ ...noAsk, testRun: "run-1" });
+            }}
+            type="button"
+          >
+            Test in draft
+          </button>
+          <Tested
+            ask={ask}
+            catalog={new Map()}
+            draft={draft}
+            store={store}
+            trigger={null}
+            workflow="review"
+          />
+        </>
+      );
+    };
+    const router = createRouter({
+      routeTree: createRootRoute({ component: Page }),
+      history: createMemoryHistory(),
+      context: { core: {} },
+    });
+    await shown(<RouterProvider router={router} />);
+    await openStep("Greet");
+    const before = panel() !== undefined;
+    await pressSaying("Test in draft");
+
+    expect({
+      before,
+      step: panel(),
+      test: document.querySelectorAll("[data-slot='test-window']").length,
+    }).toStrictEqual({ before: true, step: undefined, test: 1 });
+  });
+
+  it("offers Test alone in the bar before a version is live, and closes its window again", async () => {
+    wideCanvas();
+    const draft = draftOf(4, ["greet"]);
+    const { warned } = await underBar({
+      catalog: new Map(),
+      draft,
+      store: storeOf(draft).store,
+      trigger: null,
+      workflow: "review",
+    });
+    const before = {
+      more: labelled("More run options"),
+      expanded: labelled("Test")?.getAttribute("aria-expanded"),
+    };
+    await pressNamed("Test");
+    const open = {
+      window: testWindow() !== null,
+      expanded: labelled("Test")?.getAttribute("aria-expanded"),
+    };
+    await pressNamed("Test");
+
+    expect({ before, open, closed: testWindow() }).toStrictEqual({
+      before: { more: null, expanded: "false" },
+      open: { window: true, expanded: "true" },
+      closed: null,
+    });
+    await expect(warned()).resolves.toStrictEqual([]);
+  });
+
+  it("tests the draft at a press once a version is live too, and runs that only from the menu beside it, which has focus back after", async () => {
+    wideCanvas();
+    const draft = draftOf(4, ["greet"]);
+    const { warned } = await underBar({
+      catalog: new Map(),
+      draft,
+      live: 3,
+      store: storeOf(draft).store,
+      trigger: null,
+      workflow: "review",
+    });
+    await pressNamed("Test");
+    const tested = { window: testWindow() !== null, dialog: dialog() };
+    await pressNamed("Test");
+    await act$(() => {
+      labelled("More run options")?.focus();
+      labelled("More run options")?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+    });
+    const offered = [
+      ...document.querySelectorAll<HTMLElement>("[role='menuitem']"),
+    ];
+    await act$(() => {
+      offered[0]?.click();
+    });
+    const words = dialog()?.textContent;
+    await act$(() => {
+      dialog()?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect({
+      tested,
+      offered: offered.map(({ textContent }) => textContent),
+      runs: words?.includes("Runs version 3 for real"),
+      closed: dialog(),
+      focused: document.activeElement === labelled("More run options"),
+    }).toStrictEqual({
+      tested: { window: true, dialog: null },
+      offered: ["Run live versionRuns the published version for real"],
+      runs: true,
+      closed: null,
+      focused: true,
+    });
+    await expect(warned()).resolves.toStrictEqual([]);
+  });
+
+  it("offers Test but not its live version while the workflow is paused, and says where to resume it", async () => {
+    wideCanvas();
+    const draft = draftOf(4, ["greet"]);
+    const { warned } = await underBar({
+      catalog: new Map(),
+      draft,
+      live: 3,
+      paused: true,
+      store: storeOf(draft).store,
+      trigger: null,
+      workflow: "review",
+    });
+    await act$(() => {
+      labelled("More run options")?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+    });
+    const item = document.querySelector<HTMLElement>("[role='menuitem']");
+    const offered = {
+      words: item?.textContent,
+      off: item?.getAttribute("aria-disabled"),
+    };
+    await act$(() => {
+      item?.click();
+    });
+    const started = dialog();
+    await pressNamed("Test");
+
+    expect({ offered, started, tests: testWindow() !== null }).toStrictEqual({
+      offered: {
+        words: "Run live versionPaused. Resume it in Settings first.",
+        off: "true",
+      },
+      started: null,
+      tests: true,
+    });
+    await expect(warned()).resolves.toStrictEqual([]);
+  });
+
+  it.each([
+    [undefined, "You can test once the draft has loaded."],
+    ["Grasp is updating the draft…", "Grasp is updating the draft…"],
+  ])(
+    "never says Test can be tried while there is no draft to test: blocked by %s",
+    async (blocked, why) => {
+      await shown(<BarTest blocked={blocked} standing={null} />);
+      await act$(() => {
+        labelled("Test")?.focus();
+      });
+
+      expect({
+        off: labelled("Test")?.getAttribute("aria-disabled"),
+        why: tooltipOf(labelled("Test")),
+      }).toStrictEqual({ off: "true", why });
+    }
+  );
+
+  it.each([
+    ["en", {}, "Test · Done"],
+    ["es", spanish, "Probar · Listo"],
+    ["nl", dutch, "Testen · Klaar"],
+  ])(
+    "names Test by the word it shows, then how the last test went, in %s",
+    async (locale, messages, name) => {
+      act(() => {
+        i18n.loadAndActivate({ locale, messages });
+      });
+      const [word, status] = name.split(" · ");
+      await shown(
+        <BarTest standing={{ opened: false, going: false, status }} />
+      );
+      const button = document.querySelector("button");
+      const read = {
+        word: button?.textContent.trim(),
+        name: button?.getAttribute("aria-label"),
+      };
+      act(() => {
+        i18n.loadAndActivate({ locale: "en", messages: {} });
+      });
+
+      expect(read).toStrictEqual({ word, name });
+    }
+  );
+
+  it("opens Test from another view once the canvas shows, docked and with focus in it", async () => {
+    wideCanvas();
+    const draft = draftOf(4, ["greet"]);
+    await underBar({
+      away: true,
+      catalog: new Map(),
+      draft,
+      store: storeOf(draft).store,
+      trigger: null,
+      workflow: "review",
+    });
+    const before = testWindow();
+    await pressNamed("Test");
+
+    expect({
+      before,
+      focused: testWindow()?.contains(document.activeElement),
+      sheet: dialog(),
+    }).toStrictEqual({ before: null, focused: true, sheet: null });
+  });
+
+  it.each([
+    { why: "Grasp changes the draft", passes: true, blocked: "Wait" },
+    { why: "the draft has no drawing", passes: false, blocked: undefined },
+  ])(
+    "keeps Test in the bar, out of use, while $why",
+    async ({ passes, blocked }) => {
+      const draft = draftOf(4, ["greet"], passes);
+      await underBar({
+        blocked,
+        catalog: new Map(),
+        draft,
+        store: storeOf(draft).store,
+        trigger: null,
+        workflow: "review",
+      });
+      await pressNamed("Test");
+
+      expect({
+        off: labelled("Test")?.getAttribute("aria-disabled"),
+        opened: document.querySelector(
+          "[data-slot='test-window'], [role='dialog']"
+        ),
+      }).toStrictEqual({ off: "true", opened: null });
+    }
+  );
+
+  it("has Undo and Redo first on the one bar at the canvas's foot, out of use until there is something to undo, and by their keys too", async () => {
+    const draft = draftOf(4, ["greet", "finished"]);
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={storeOf(draft).store}
+        trigger={null}
+      />
+    );
+    const bar = labelled("Zoom in")?.closest("fieldset")?.parentElement;
+    const names = [...(bar?.querySelectorAll("button") ?? [])].map((each) =>
+      each.getAttribute("aria-label")
+    );
+    const off = () =>
+      ["Undo", "Redo"].map(
+        (name) => labelled(name)?.getAttribute("aria-disabled") === "true"
+      );
+    const before = off();
+    await pressNamed("Add a step after Finished");
+    await pick("Wait");
+    const added = off();
+    await pressZ({ metaKey: true });
+    const undone = off();
+    await pressZ({ metaKey: true, shiftKey: true });
+
+    expect({ names, before, added, undone, redone: off() }).toStrictEqual({
+      names: [
+        "Undo",
+        "Redo",
+        "Find a step",
+        "Fit to the screen",
+        "Zoom out",
+        "Zoom in",
+      ],
+      before: [true, true],
+      added: [false, true],
+      undone: [true, false],
+      redone: [false, true],
+    });
+  });
+
   it("asks what each of two steps of one title gives back in a test under the name its card has", async () => {
+    wideCanvas();
     const steps = ["ada", "bo"].map((id) => reads(id, "Review request"));
     const flow = createRootRoute({
       component: () => (
-        <WorkflowFlow
+        <Tested
           catalog={new Map()}
           draft={{
             ...draftOf(4, []),
@@ -1967,7 +2412,7 @@ describe("a workflow's Flow", () => {
     });
     await shown(<RouterProvider router={router} />);
     await pressSaying("Test");
-    const asked = document.querySelector("[data-slot='popover-content']");
+    const asked = document.querySelector("[data-slot='test-window']");
 
     expect({
       cards: drawn(),
@@ -2347,7 +2792,7 @@ describe("a workflow's Flow", () => {
     const name = document.querySelector(
       "[aria-label='Step'] h2 button"
     )?.textContent;
-    await chooseIn("More actions", "Delete the whole choice");
+    await chooseIn("More actions", "Delete the whole branch");
 
     expect({
       name,
@@ -2430,7 +2875,7 @@ describe("a workflow's Flow", () => {
       const draft = draftOf(4, ["greet", "send"]);
       const flow = createRootRoute({
         component: () => (
-          <WorkflowFlow
+          <Tested
             catalog={new Map()}
             draft={{
               ...draft,
@@ -2478,6 +2923,7 @@ describe("a workflow's Flow", () => {
   );
 
   it("keeps entered test samples mounted while a draft temporarily has problems and disables running until fixed", async () => {
+    wideCanvas();
     const valid = {
       ...draftOf(4, ["greet", "send"]),
       source: JSON.stringify({
@@ -2521,7 +2967,7 @@ describe("a workflow's Flow", () => {
           >
             Fix draft
           </button>
-          <WorkflowFlow
+          <Tested
             catalog={new Map()}
             draft={current}
             store={storeOf(valid).store}
@@ -2539,7 +2985,7 @@ describe("a workflow's Flow", () => {
     });
     await shown(<RouterProvider router={router} />);
     await pressSaying("Test");
-    const fieldSelector = '[data-slot="popover-content"] :is(input, textarea)';
+    const fieldSelector = '[data-slot="test-window"] :is(input, textarea)';
     const emailField = document.querySelector<
       HTMLInputElement | HTMLTextAreaElement
     >(fieldSelector);
@@ -2556,11 +3002,10 @@ describe("a workflow's Flow", () => {
     // Draft temporarily gains a problem: TestDraft stays mounted, disables Run, and notes why.
     await pressSaying("Break draft");
     const whileBroken = {
-      stillOpen:
-        document.querySelector('[data-slot="popover-content"]') !== null,
+      stillOpen: document.querySelector('[data-slot="test-window"]') !== null,
       notReady: document.body.textContent.includes("Not ready to test"),
       runDisabled: [...document.querySelectorAll("button")].find((button) =>
-        button.textContent.includes("Run example")
+        button.textContent.includes("Run test")
       )?.disabled,
       keptValue: document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
         fieldSelector
@@ -2571,7 +3016,7 @@ describe("a workflow's Flow", () => {
     await pressSaying("Fix draft");
     const afterFixed = {
       runDisabled: [...document.querySelectorAll("button")].find((button) =>
-        button.textContent.includes("Run example")
+        button.textContent.includes("Run test")
       )?.disabled,
       keptValue: document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
         fieldSelector
@@ -2997,9 +3442,9 @@ describe("a workflow's Flow", () => {
     it("pressed in the panel closes it and gives focus back to its step", async () => {
       await greetOpened();
       await act$(() => {
-        row("More options")?.focus();
+        panelMenu()?.focus();
       });
-      const from = document.activeElement === row("More options");
+      const from = document.activeElement === panelMenu();
       await escapeOn(document.activeElement);
 
       expect({
@@ -3086,7 +3531,7 @@ describe("a workflow's Flow", () => {
     });
     expect(panel()).toContain("Read only");
     expect(panel()).toContain("What it does1 minute");
-    expect(document.body.textContent).toContain("Gives back a result");
+    expect(document.body.textContent).toContain("Returns a value");
     expect({
       drawn: drawn(),
       said: document.body.textContent.includes(

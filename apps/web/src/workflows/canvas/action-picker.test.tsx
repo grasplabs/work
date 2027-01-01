@@ -218,19 +218,37 @@ const choose = async (name: string): Promise<void> => {
   });
 };
 
-const search = async (text: string): Promise<void> => {
-  const field = document.querySelector<HTMLInputElement>(
-    "input[aria-label='Search steps']"
-  );
+/** The list's search field, which asks for what the list is opened to. */
+const field = (): HTMLInputElement | null =>
+  document.querySelector<HTMLInputElement>("input[aria-label='Search steps']");
+
+/** The way back above the list, where it is opened to more. */
+const way = (): HTMLButtonElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      "[data-slot='command'] > button"
+    ),
+  ][0];
+
+/** Presses the way back, which takes focus as a press does. */
+const back = async (): Promise<void> => {
   await act$(() => {
-    if (field === null) {
+    way()?.focus();
+    way()?.click();
+  });
+};
+
+const search = async (text: string): Promise<void> => {
+  const field$ = field();
+  await act$(() => {
+    if (field$ === null) {
       return;
     }
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value"
-    )?.set?.call(field, text);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    )?.set?.call(field$, text);
+    field$.dispatchEvent(new Event("input", { bubbles: true }));
   });
 };
 
@@ -303,20 +321,34 @@ describe("the action picker", () => {
     }).toStrictEqual({ closed: 0, opened: true });
   });
 
-  it("opens an app to its actions, and adds one by the contract core made of it", async () => {
+  it("opens an app to its actions, goes back with the search keeping the keys, and adds one by the contract core made of it", async () => {
     const { picked, prepared } = await opened();
+    const before = { way: way(), asks: field()?.placeholder };
     await choose("Microsoft 365");
     const inside = words();
+    const opened$ = { way: way()?.textContent, asks: field()?.placeholder };
+    await back();
+    const backed = {
+      way: way(),
+      keys: document.activeElement === field(),
+    };
+    await choose("Microsoft 365");
     await choose("Sends a message");
 
     expect({
+      before,
+      opened: opened$,
+      backed,
       inside,
       prepared,
       picked,
       closed: options().length === 0,
     }).toStrictEqual({
+      before: { way: undefined, asks: "Search steps…" },
+      opened: { way: "All steps", asks: "Search Microsoft 365…" },
+      // Its way back went with it: the search has the keys.
+      backed: { way: undefined, keys: true },
       inside: [
-        "All steps",
         "Sends a message from a mailbox",
         "Lists the messages of a mailbox",
         "Syncs contactsWorkflows can't use this one yet.",
@@ -349,7 +381,7 @@ describe("the action picker", () => {
 
     expect({ byRole, inside, picked }).toStrictEqual({
       byRole: ["AdaAnswer Writer"],
-      inside: ["All steps", "AdaAnswer Writer"],
+      inside: ["AdaAnswer Writer"],
       picked: [{ kind: "teammate", teammate: ada, called: "Ask a Soul" }],
     });
   });
@@ -373,11 +405,11 @@ describe("the action picker", () => {
       });
       await choose("Ask a Soul");
       const inside = words();
-      await choose("All steps");
+      await back();
       await search("zebra");
 
       expect({ inside, searched: words() }).toStrictEqual({
-        inside: ["All steps", said],
+        inside: [said],
         searched,
       });
     }
@@ -412,7 +444,7 @@ describe("the action picker", () => {
       before: 0,
       loading: ["Loading your Souls…"],
       found: ["AdaAnswer Writer"],
-      again: ["All steps", "AdaAnswer Writer"],
+      again: ["AdaAnswer Writer"],
     });
   });
 
@@ -430,15 +462,12 @@ describe("the action picker", () => {
         "Google WorkspaceConnect it to use it here.",
       ],
       unconnected: ["LinearConnect it to use it here."],
-      inside: [
-        "All steps",
-        "Connect LinearThen its actions are ready to add here.",
-      ],
+      inside: ["Connect LinearThen its actions are ready to add here."],
       picked: [],
     });
   });
 
-  it("leads with what is ready, and has one way to connect the rest", async () => {
+  it("leads with the steps of every day, then the apps, and has one way to connect the rest", async () => {
     await opened();
     const first = words();
     await choose("Connect an app");
@@ -458,18 +487,22 @@ describe("the action picker", () => {
     });
 
     expect({
-      first: first.slice(0, 4),
+      first: first.slice(0, 9),
       unconnected,
       noneReady: words()[0],
     }).toStrictEqual({
       first: [
-        "Microsoft 3653 actions",
-        "InvoicesYour own App",
-        "Connect an appSend email, update records and more.",
         "Ask AIReads, writes or decides for you.",
+        "Ask a personSomeone approves or answers first.",
+        "Search the BrainFinds what your company already knows.",
+        "Prepare dataCalculates or combines text for later steps.",
+        "Ask a SoulDrafts an email someone checks first.",
+        "FilesReads a PDF or text, or saves text.",
+        "Microsoft 3653 actions",
+        "Invoices",
+        "Connect an appSend email, update records and more.",
       ],
       unconnected: [
-        "All steps",
         "Google Workspace1 action",
         "See all appsFind and connect any other app.",
       ],
@@ -489,8 +522,8 @@ describe("the action picker", () => {
     await narrow("Apps");
     const apps = words();
     await choose("Microsoft 365");
-    const inside = { back: words()[0], filters: filters().length };
-    await choose("In your apps");
+    const inside = { back: way()?.textContent, filters: filters().length };
+    await back();
 
     expect({
       offered,
@@ -513,7 +546,7 @@ describe("the action picker", () => {
       kept: logic,
       apps: [
         "Microsoft 3653 actions",
-        "InvoicesYour own App",
+        "Invoices",
         "Connect an appSend email, update records and more.",
       ],
       inside: { back: "In your apps", filters: 0 },
@@ -550,21 +583,20 @@ describe("the action picker", () => {
     ].map((group) =>
       coloursOf([...group.querySelectorAll<HTMLElement>("[role='option']")])
     );
-    const [, work] = colours;
+    const [work] = colours;
     await choose("Files");
 
     expect({
       perGroup: colours.map(({ length }) => length),
       apart: new Set(colours.flat()).size,
-      // Past the way back.
-      files: coloursOf(options().slice(1)),
+      files: coloursOf(options()),
     }).toStrictEqual({ perGroup: [1, 1, 1], apart: 3, files: work });
   });
 
   it("adds what an App and the run's files offer", async () => {
     const { picked } = await opened();
     await choose("Invoices");
-    await choose("Invoices record");
+    await choose("Record");
     await act$(() => {
       document.querySelector("button")?.click();
     });
@@ -578,7 +610,7 @@ describe("the action picker", () => {
         title: "Invoices",
         function: "fn_1",
         path: "invoices.record",
-        called: "Invoices record",
+        called: "Record",
       },
       { kind: "files", action: "read", called: "Read a file" },
     ]);
@@ -604,9 +636,71 @@ describe("the action picker", () => {
 
     expect({ failed, again: words(), asked }).toStrictEqual({
       failed: ["Search your Apps againSome of them couldn't be searched."],
-      again: ["Invoices recordInvoices"],
+      again: ["RecordInvoices"],
       asked: ["app-1", "app-1"],
     });
+  });
+
+  it("opens many Apps from one row, finds each by a search too, and goes back to them from one", async () => {
+    const apps = ["Invoices", "Ledger", "Payroll", "Contracts"].map(
+      (name, index) => ({
+        id: appIdSchema.parse(`app-${String(index + 1)}`),
+        name,
+      })
+    );
+    await opened({
+      list: async () => await Promise.resolve({ actions: [], apps }),
+    });
+    const first = words().filter((each) => each.startsWith("Your Apps"));
+    const listed = words().includes("Invoices");
+    await search("ledger");
+    const searched = words();
+    await search("");
+    await choose("Your Apps");
+    const all = { rows: words(), asks: field()?.placeholder };
+    await choose("Payroll");
+    const inside = { way: way()?.textContent, asks: field()?.placeholder };
+    await back();
+
+    expect({
+      first,
+      listed,
+      searched,
+      all,
+      inside,
+      again: words(),
+    }).toStrictEqual({
+      first: ["Your Apps4 Apps"],
+      listed: false,
+      // The App, then what it does.
+      searched: ["Ledger", "RecordLedger"],
+      all: {
+        rows: ["Invoices", "Ledger", "Payroll", "Contracts"],
+        asks: "Search your Apps…",
+      },
+      inside: { way: "Your Apps", asks: "Search Payroll…" },
+      again: all.rows,
+    });
+  });
+
+  it("calls an App's functions by what they do, by their whole path where two end alike, and says whether they change anything", async () => {
+    await opened({
+      functions: async () =>
+        await Promise.resolve([
+          { function: "fn_1", path: "board.setStage", readOnly: false },
+          { function: "fn_2", path: "deals.setStage", readOnly: false },
+          { function: "fn_3", path: "notes.list", readOnly: true },
+          { function: "fn_4", path: "archive", readOnly: true },
+        ]),
+    });
+    await choose("Invoices");
+
+    expect(words()).toStrictEqual([
+      "Board set stageChanges something in Board.",
+      "Deals set stageChanges something in Deals.",
+      "ListLooks something up in Notes.",
+      "ArchiveLooks something up.",
+    ]);
   });
 
   it("stays open and says so where an action can't be added, and adds no step", async () => {
@@ -621,9 +715,11 @@ describe("the action picker", () => {
 
     expect([
       picked,
-      document.body.textContent.includes(
-        "This action can't be used in a workflow now."
-      ),
+      document
+        .querySelector("[data-slot='command']")
+        ?.textContent.includes(
+          "This action can't be used in a workflow now."
+        ) ?? false,
     ]).toStrictEqual([[], true]);
   });
 
@@ -643,8 +739,8 @@ describe("the action picker", () => {
     expect([
       away.includes("Try againYour apps couldn't be loaded."),
       away.some((each) => each.startsWith("Ask AI")),
-      words()[0],
-    ]).toStrictEqual([true, true, "Microsoft 3653 actions"]);
+      words().includes("Microsoft 3653 actions"),
+    ]).toStrictEqual([true, true, true]);
   });
 
   it("is a sheet on a phone, with the same list, which leaves the keyboard down until it is searched", async () => {

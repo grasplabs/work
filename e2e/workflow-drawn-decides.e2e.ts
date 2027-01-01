@@ -20,7 +20,7 @@ import { origin } from "./stack.ts";
 // model saves an invoice approval, a person's decision, as its draft,
 // e2e/model-scripts.ts); the builder publishes it with Publish in its
 // bar; an admin names who answers its decision in its Settings' What it
-// may use; the builder starts a run with Run, naming the
+// may use; the builder starts a run from the menu beside Test, naming the
 // approver, who opens the decision from Home and answers on its own page,
 // confirmed in Grasp's own dialog: its link, which anyone
 // else who opens it only sees isn't for them; and the run ends with their
@@ -185,9 +185,10 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     pageRead
   );
 
-  // The builder starts a run with Run, naming the approver.
+  // The builder starts a run from the menu beside Test, naming the approver.
   await page.reload();
-  await page.getByRole("button", { name: "Run", exact: true }).click(pageRead);
+  await page.getByRole("button", { name: "More run options" }).click(pageRead);
+  await page.getByRole("menuitem", { name: /^Run live version/u }).click();
   const start = page.getByRole("dialog", { name: "Start a run" });
   await start.getByLabel("invoice").fill("INV-42");
   // Picked from the organization's people, never typed as an ID. Everyone
@@ -304,7 +305,6 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   // row of its Settings that opens its triggers in a dialog.
   await page.goto(`/workflows/${workflow}`);
   await page
-    .getByRole("group", { name: "Views" })
     .getByRole("button", { name: "Settings", exact: true })
     .click(pageRead);
   await page.getByRole("button", { name: /^When it runs: /u }).click(pageRead);
@@ -315,7 +315,9 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     .click(pageRead);
   await adder.getByRole("combobox", { name: "Webhook", exact: true }).click();
   await page.getByRole("option", { name: sourceName }).click();
-  await adder.getByLabel("Event name").fill("invoice.received");
+  await adder
+    .getByRole("textbox", { name: "Event name", exact: true })
+    .fill("invoice.received");
   await adder.getByRole("button", { name: "Set up webhook" }).click();
   const triggers = page.getByRole("region", {
     name: "What starts it",

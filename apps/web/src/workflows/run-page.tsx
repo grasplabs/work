@@ -14,7 +14,8 @@ import { useRouter } from "@tanstack/react-router";
 
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
-import type { Names } from "./activity-words.ts";
+import type { Names, VersionLabels } from "./activity-words.ts";
+import { versionName } from "./activity-words.ts";
 import { RunBody } from "./run-body.tsx";
 import { RunFacts, useFollowedRun, useRunTitle } from "./run-detail.tsx";
 import { StopRun } from "./stop-run.tsx";
@@ -45,9 +46,15 @@ const styles = stylex.create({
 });
 
 /** Its version's whole workflow, with the steps the run reached marked. */
-const RunPath = ({ trace }: { trace: WorkflowRunTrace }) => {
+const RunPath = ({
+  trace,
+  labels,
+}: {
+  trace: WorkflowRunTrace;
+  labels: VersionLabels;
+}) => {
   const { t } = useLingui();
-  const { version } = trace;
+  const version = versionName(labels, trace.version);
   return (
     <Collapsible>
       <CollapsibleTrigger>{t`Show the paths it could take`}</CollapsibleTrigger>
@@ -75,6 +82,7 @@ export const RunPage = ({
   opened,
   builder,
   names,
+  labels,
   admin,
 }: {
   workflow: string;
@@ -82,6 +90,8 @@ export const RunPage = ({
   opened: WorkflowResourceRun;
   builder: boolean;
   names: Names;
+  /** Each version's label, as History names it, by its number. */
+  labels: VersionLabels;
   /** Whether the reader is one of the organization's admins. */
   admin: boolean;
 }) => {
@@ -92,7 +102,7 @@ export const RunPage = ({
   const going = run.endedAt === null;
   return (
     <div {...stylex.props(styles.room, calmPageStyles.clearance)}>
-      <Container size="lg">
+      <Container>
         <div {...stylex.props(styles.page)}>
           <PageHeader
             actions={builder && going ? <StopRun stop={stop} /> : undefined}
@@ -108,7 +118,9 @@ export const RunPage = ({
                 ]}
               />
             }
-            description={<RunFacts names={names} run={run} waits={waits} />}
+            description={
+              <RunFacts labels={labels} names={names} run={run} waits={waits} />
+            }
             title={useRunTitle()(run)}
           />
           <RunBody
@@ -122,7 +134,7 @@ export const RunPage = ({
             workflow={workflow}
           >
             {trace === undefined || trace.detailsRemoved ? null : (
-              <RunPath trace={trace} />
+              <RunPath labels={labels} trace={trace} />
             )}
           </RunBody>
         </div>
