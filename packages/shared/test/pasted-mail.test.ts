@@ -8,6 +8,7 @@ import {
   holdsMail,
   ownIn,
   holdsOtherMail,
+  onlyNames,
   pastedIn,
   subjectFrom,
   withoutGaps,
@@ -1223,5 +1224,70 @@ describe("a pasted message as it is read", () => {
         "From: Noa\nSubject: Desks\n\n\nHi,\r\n\r\n\u00A0\r\n\r\nTwo\nlines\n\nBye\n\n"
       )
     ).toBe("From: Noa\nSubject: Desks\n\nHi,\n\nTwo\nlines\n\nBye");
+  });
+});
+
+describe("whether a pasted request matches its target sender", () => {
+  const target = "nora@buyer.test";
+
+  it.each([
+    [
+      "folded multiple From addresses with comma",
+      `From: Nora <${target}>,\n  Stranger <stranger@evil.test>\nSubject: Terms\n\nWhat did we agree?`,
+      true,
+    ],
+    [
+      "folded multiple From addresses without comma",
+      `From: Nora <${target}>\n  <stranger@evil.test>\nSubject: Terms\n\nWhat did we agree?`,
+      true,
+    ],
+    [
+      "folded single matching From address",
+      `From: Nora\n  <${target}>\nSubject: Terms\n\nWhat did we agree?`,
+      false,
+    ],
+    [
+      "folded single different From address",
+      "From: Stranger\n  <stranger@evil.test>\nSubject: Terms\n\nWhat did we agree?",
+      true,
+    ],
+    [
+      "label-only From and Subject with different sender",
+      "From:\nStranger <stranger@evil.test>\nSubject:\nTerms\n\nWhat did we agree?",
+      true,
+    ],
+    [
+      "label-only From and Subject with nameless sender",
+      "From:\nStranger\nSubject:\nTerms\n\nWhat did we agree?",
+      true,
+    ],
+    [
+      "label-only Subject before different From",
+      "Subject:\nTerms\nFrom: Stranger <stranger@evil.test>\n\nWhat did we agree?",
+      true,
+    ],
+    [
+      "label-only From and Subject with matching sender",
+      `From:\nNora <${target}>\nSubject:\nTerms\n\nWhat did we agree?`,
+      false,
+    ],
+    [
+      "label-only repeated From headers",
+      `From:\nNora <${target}>\nFrom:\nStranger <stranger@evil.test>\nSubject:\nTerms\n\nWhat did we agree?`,
+      true,
+    ],
+    [
+      "colleague note over label-only different From",
+      "Answer this one:\n\nFrom:\nStranger <stranger@evil.test>\nSubject:\nTerms\n\nWhat did we agree?",
+      true,
+    ],
+    ["plain headerless request", "What did we agree?", false],
+    [
+      "headerless request naming target",
+      `Hi, what did you agree with ${target}?`,
+      true,
+    ],
+  ])("%s -> %j", (_, text, blocked) => {
+    expect(onlyNames(text, target)).toBe(blocked);
   });
 });

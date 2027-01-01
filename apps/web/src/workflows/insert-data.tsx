@@ -26,7 +26,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
-import { humanized, stepTitle } from "./canvas/step-words.ts";
+import { humanized } from "../humanized.ts";
+import { stepTitle } from "./canvas/step-words.ts";
 import { AddButton } from "./field-parts.tsx";
 import { popup } from "./popup.styles.ts";
 import { stepDataAt } from "./step-data.ts";
@@ -422,6 +423,7 @@ export const InsertData = ({
       trigger={
         <AddButton
           aria-label={t`Insert data into ${label}`}
+          compact
           disabled={locked}
           icon={TagIcon}
           inline

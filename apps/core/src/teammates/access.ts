@@ -266,6 +266,13 @@ export const permitted = (id: string, edges: Edge[], active = true) =>
     }),
     sql` and `
   );
+// One JSON binding keeps the permission check independent of the number of senders.
+const sendersStand = (id: string, addresses: readonly string[] = []) =>
+  addresses.length > 0
+    ? sql`not exists (select 1 from json_each(${JSON.stringify(addresses)}) as sender
+        where exists(select 1 from teammate_erasures where teammate_id=${id} and kind='address' and lookup=sender.value and phase!='touched')
+           or exists(select 1 from person_erasures where email_hash=sender.value))`
+    : sql`1`;
 /** Whom a draft is between: erasing one of them hides it. */
 export interface Parties {
   author: string | null;
@@ -306,10 +313,13 @@ export const requireTeammate = async (
   state: "any" | "working" | "workingOrOwned" = "any",
   {
     parties,
+    addresses,
     acting,
     wrote = [],
   }: {
     parties?: Parties;
+    /** Batch of senders considered for a saved trial, checked with ownership. */
+    addresses?: readonly string[];
     acting?: boolean;
     wrote?: (string | null | undefined)[];
   } = {}
@@ -321,12 +331,14 @@ export const requireTeammate = async (
       ? mayActSql(user, true)
       : sql`0`;
   const edges = parties === undefined ? [] : edgesOf(parties);
+  const partiesStand =
+    edges.length === 0 ? sql`1` : permitted(key.teammateId, edges, acting);
   const row = await drizzle(env.DB).get<
     LiveRow & { stands: number; gone: string }
   >(
     sql`select *,${profileColumns},${mayActSql(user, true)} as admin,
       (select id from blueprints where teammate_id=teammates.id) blueprintId,
-      ${edges.length === 0 ? sql`1` : permitted(key.teammateId, edges, acting)} as stands,
+      (${partiesStand} and ${sendersStand(key.teammateId, addresses)}) as stands,
       (select json_group_array(user_id) from person_erasures where user_id in (select value from json_each(${JSON.stringify(wrote)}))) as gone
       from teammates where id=${key.teammateId} and state!='erased' and ${mayActSql(user)} and (owner_id is null or ${mayActSql(sql`teammates.owner_id`)} or ${managed})`
   );
@@ -499,6 +511,7 @@ export const lookupGone = (
 ): boolean => was !== undefined && was.workflow !== now?.workflow;
 /** What a list needs to decide whether `user` may see a draft's `asks`. */
 export interface AskCheck {
+  mailbox: string | null;
   asks: number;
   pins: readonly Pin[];
   found: string | null;
@@ -519,7 +532,10 @@ export const visibleAsks = async (
 ): Promise<Map<string, number>> => {
   const candidates = rows.filter(
     (row): row is { id: string; state: string; ask: AskCheck } =>
-      row.state === "review" && row.ask !== null && row.ask.asks > 0
+      row.state === "review" &&
+      row.ask !== null &&
+      row.ask.asks > 0 &&
+      (row.ask.mailbox === null || row.ask.mailbox === user)
   );
   if (candidates.length === 0) {
     return new Map();
@@ -643,17 +659,27 @@ export const draftVisibility = async (
 };
 // An address erased from a teammate stays excluded even if hired later.
 // Only explain the refusal to the caller, never return the matching address.
+export const excludedAddresses = async (
+  env: Env,
+  id: string,
+  hashes: string[]
+) => {
+  if (hashes.length === 0) {
+    return new Set<string>();
+  }
+  const { results } = await env.DB.prepare(
+    "select lookup from teammate_erasures where teammate_id=? and kind='address' and lookup in (select value from json_each(?)) and phase!='touched'"
+  )
+    .bind(id, JSON.stringify(hashes))
+    .all<{ lookup: string }>();
+  return new Set(results.map(({ lookup }) => lookup));
+};
 export const checkAddresses = async (env: Env, id: string, edges: Edge[]) => {
   const keys = edges
     .filter((edge) => edge.kind === "address")
     .map((edge) => edge.lookup);
-  if (
-    await env.DB.prepare(
-      "select 1 from teammate_erasures where teammate_id=? and kind='address' and lookup in (select value from json_each(?)) and phase!='touched'"
-    )
-      .bind(id, JSON.stringify(keys))
-      .first()
-  ) {
+  const excluded = await excludedAddresses(env, id, keys);
+  if (excluded.size > 0) {
     refuse("excluded");
   }
 };

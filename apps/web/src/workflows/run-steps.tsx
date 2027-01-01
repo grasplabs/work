@@ -5,7 +5,6 @@ import type {
   WorkflowRunTrace,
 } from "@grasp-os/shared/workflow-diagrams";
 import { Text } from "@grasp-os/ui/components/text";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -24,8 +23,9 @@ import { durationWords } from "./runs-view.ts";
 
 // What a run did, step by step, for its workflow's builders (core reads
 // steps to them alone): one quiet line each, by the name its card has on
-// the canvas, with its loop item, its tries, how long it took where that
-// was a second or more, and why it failed where it did.
+// the canvas, with how it stands where it didn't simply get done, its loop
+// item, its tries, how long it took where that was a second or more, and
+// why it failed where it did.
 
 const styles = stylex.create({
   // One line each, a hairline down their marks.
@@ -51,8 +51,12 @@ const styles = stylex.create({
       borderInlineStartColor: colors.border,
     },
   },
-  // The rail ends at the last mark.
-  last: { "::before": { display: "none" } },
+  // The rail ends at the last mark, and its room at the card's own.
+  first: {
+    paddingBlockStart: 0,
+    "::before": { insetBlockStart: `calc(${font.textSmLine} / 2)` },
+  },
+  last: { paddingBlockEnd: 0, "::before": { display: "none" } },
   mark: {
     position: "relative",
     // On the middle of the name's first line.
@@ -117,6 +121,20 @@ const stepTook = (step: TraceStep, locale: string): string => {
   const ms = Date.parse(step.endedAt) - Date.parse(step.startedAt);
   return ms < 1000 ? "" : durationWords(ms, locale);
 };
+
+/**
+ * Which loop item a step ran in, counted from one as a person counts: the
+ * journal's place (`<for>.<index>`, nested loops joined by `/`) by its
+ * indexes, an outer loop's first.
+ */
+const itemWords = (item: string): string =>
+  item
+    .split("/")
+    .map((place) => {
+      const index = /(?<index>\d+)$/u.exec(place)?.groups?.index;
+      return index === undefined ? place : String(Number(index) + 1);
+    })
+    .join(" › ");
 
 /** One line: a step, or a task the run reached. */
 interface Row {
@@ -189,49 +207,51 @@ const StepRail = ({
   };
   return (
     <ol aria-label={t`Steps`} {...stylex.props(styles.rail)}>
-      {rows.map(({ key, task, state, item, attempts, errorCode, took }, at) => {
-        const notes = [
-          ...(item === null ? [] : [t`Item ${item}`]),
-          ...(attempts > 1
-            ? [
-                t`${plural(attempts, {
-                  one: "# attempt",
-                  other: "# attempts",
-                })}`,
-              ]
-            : []),
-          ...(errorCode === null ? [] : [failureOf(errorCode)]),
-        ].join(" · ");
-        const said = states[state];
-        return (
-          <li
-            key={key}
-            {...stylex.props(
-              styles.step,
-              at === rows.length - 1 && styles.last
-            )}
-          >
-            <RunMark
-              look={state === "reached" ? "done" : state}
-              style={styles.mark}
-            />
-            <span {...stylex.props(styles.words)}>
-              <span>
-                {nameOf(task)}
-                {said === undefined ? null : (
-                  <span {...stylex.props(visuallyHidden)}>{`, ${said}`}</span>
+      {rows.map(
+        ({ key, task, state, item: place, attempts, errorCode, took }, at) => {
+          const said = states[state];
+          const item = place === null ? null : itemWords(place);
+          // How it stands, in words beside its mark, where it didn't simply
+          // get done: what a reader looks for first.
+          const notes = [
+            ...(said === undefined ? [] : [said]),
+            ...(item === null ? [] : [t`Item ${item}`]),
+            ...(attempts > 1
+              ? [
+                  t`${plural(attempts, {
+                    one: "# attempt",
+                    other: "# attempts",
+                  })}`,
+                ]
+              : []),
+            ...(errorCode === null ? [] : [failureOf(errorCode)]),
+          ].join(" · ");
+          return (
+            <li
+              key={key}
+              {...stylex.props(
+                styles.step,
+                at === 0 && styles.first,
+                at === rows.length - 1 && styles.last
+              )}
+            >
+              <RunMark
+                look={state === "reached" ? "done" : state}
+                style={styles.mark}
+              />
+              <span {...stylex.props(styles.words)}>
+                <span>{nameOf(task)}</span>
+                {notes === "" ? null : (
+                  <Text as="span" color="muted" size="xs">
+                    {notes}
+                  </Text>
                 )}
               </span>
-              {notes === "" ? null : (
-                <Text as="span" color="muted" size="xs">
-                  {notes}
-                </Text>
-              )}
-            </span>
-            <span {...stylex.props(styles.took)}>{took}</span>
-          </li>
-        );
-      })}
+              <span {...stylex.props(styles.took)}>{took}</span>
+            </li>
+          );
+        }
+      )}
     </ol>
   );
 };

@@ -21,6 +21,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.settings.teams.tsx";
+import { scrolledByHand } from "../testing/scrolled-by-hand.ts";
 import { untilShown } from "../testing/test-dom.ts";
 
 // Settings › Members › Teams: creating a team and renaming one in its
@@ -473,39 +474,6 @@ const ticked = async (name: string): Promise<void> => {
     throw new TypeError(`No checkbox for ${name}`);
   }
   await click(box);
-};
-
-/** Has the page scroll only when told: `reachEnd` brings the end of what is drawn near the view. */
-const scrolledByHand = () => {
-  const watching = new Set<() => void>();
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      readonly #near: () => void;
-      constructor(heard: (entries: { isIntersecting: boolean }[]) => void) {
-        this.#near = () => {
-          // Away and then near in one go, as a busy page hears of them.
-          heard([{ isIntersecting: false }, { isIntersecting: true }]);
-        };
-      }
-      observe(): void {
-        watching.add(this.#near);
-      }
-      disconnect(): void {
-        watching.delete(this.#near);
-      }
-    }
-  );
-  return {
-    reachEnd: async () => {
-      act(() => {
-        for (const near of watching) {
-          near();
-        }
-      });
-      await settled();
-    },
-  };
 };
 
 /** Chooses Sales in the row of `name`. */

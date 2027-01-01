@@ -813,7 +813,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
       answered(anthropicCase.api, "Personal answer."),
     ]);
     await plan(organization, [answered(openaiCase.api, "App answer.")]);
-    const turn = await askSteadily(mine, chat.id, { text: "Hello.", model });
+    const turn = await askSteadily(mine, chat.id, {
+      text: "Who keeps the keys?",
+      model,
+    });
     const app = await callOf(openaiCase.model, {
       trigger: { type: "person", userId: owner.userId },
     });
@@ -963,7 +966,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
     const onGrasp = await onGraspKey();
     const mine = workspace(env, personalWorkspaceId(owner.userId));
     const chat = await startedChat(owner, "Private chat");
-    const turn = await askSteadily(mine, chat.id, { text: "Hello.", model });
+    const turn = await askSteadily(mine, chat.id, {
+      text: "Who keeps the keys?",
+      model,
+    });
     const sent = await carrying(personal);
     const others = await carrying(organization);
     expect({

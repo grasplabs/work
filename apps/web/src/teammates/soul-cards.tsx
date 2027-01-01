@@ -1,11 +1,9 @@
 import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { edgeFade, scrollbarHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
-  duration,
   font,
   media,
   size,
@@ -13,21 +11,18 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOpensChat } from "../chat/chat-soul.ts";
-import { useCore } from "../core/use-core.ts";
 import { useRail } from "../frame/use-rail.tsx";
 import { SoulFigure } from "../souls/soul-figure.tsx";
 import { GetSoul } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
 import { pressed, QuietSection } from "./quiet-rows.tsx";
-import { take, useReady } from "./ready.ts";
 
 // Rows of Souls, each a card in its own colours, the same in light and dark:
-// the company's to meet, with whose each is and "Get" at its foot, and those
-// that are ready made, with what each does.
+// the company's to meet, with whose each is and "Get" at its foot.
 
 /** No fewer than this make a row, and no more than this stand in it. */
 export const FEW = 4;
@@ -79,8 +74,6 @@ const styles = stylex.create({
     insetBlockStart: "2%",
     aspectRatio: "1",
   },
-  // Clear of the lines that say what it does.
-  high: { insetInline: "10%", insetBlockStart: "3%" },
   // Not placed: the name's link reaches over the nearest box that is, the card.
   foot: {
     display: "flex",
@@ -91,14 +84,6 @@ const styles = stylex.create({
     paddingInlineEnd: 12,
     paddingBlockEnd: 12,
   },
-  // Dark under all of its words, on however many lines, and over who stands there.
-  shaded: (dark: string) => ({
-    paddingBlockStart: 76,
-    backgroundImage: {
-      default: `linear-gradient(transparent, 48px, ${dark} 76px)`,
-      [media.forcedColors]: "none",
-    },
-  }),
   name: {
     margin: 0,
     fontSize: 18,
@@ -112,76 +97,21 @@ const styles = stylex.create({
     outline: "none",
     "::after": { content: '""', position: "absolute", inset: 0 },
   },
-  // The same over the whole card, where a press on it does something.
-  press: {
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    font: "inherit",
-    textAlign: "start",
-    cursor: "pointer",
-  },
   whose: { opacity: 0.82 },
-  // What it does, on as many lines as that takes.
-  does: {
-    margin: 0,
-    fontSize: font.textSm,
-    lineHeight: "19px",
-    textWrap: "pretty",
-  },
-  plus: {
-    position: "absolute",
-    insetBlockStart: 12,
-    insetInlineEnd: 12,
-    display: "grid",
-    placeItems: "center",
-    width: 32,
-    height: 32,
-    borderRadius: "50%",
-    backgroundColor: {
-      default: "rgb(255 255 255 / 22%)",
-      [stylex.when.ancestor(":hover")]: "#fff",
-    },
-    color: {
-      default: "#fff",
-      [stylex.when.ancestor(":hover")]: "#111",
-    },
-    transitionProperty: "background-color, color",
-    transitionDuration: duration.popup,
-  },
   get: { position: "relative", zIndex: 1, flexShrink: 0 },
 });
 
 /** The card itself: whoever it is of, over what stands at its foot. */
-const Card = ({
-  soul,
-  high = false,
-  children,
-}: {
-  soul: Look;
-  /** More than a line stands at its foot. */
-  high?: boolean;
-  children: ReactNode;
-}) => {
+const Card = ({ soul, children }: { soul: Look; children: ReactNode }) => {
   const design = designOf(soul);
   const [, light, middle, deep] = design.colours;
   const floor = `color-mix(in oklab, ${middle}, ${deep} 30%)`;
-  // Dark enough for small white words, in each of the colours.
-  const dark = `color-mix(in oklab, color-mix(in oklab, ${middle}, ${deep} 45%), #1a0052 36%)`;
   return (
-    <div
-      data-soul-row=""
-      {...stylex.props(
-        stylex.defaultMarker(),
-        styles.card(light, middle, floor)
-      )}
-    >
-      <span {...stylex.props(styles.figure, high && styles.high)}>
-        <SoulFigure design={design} ground="plate" size="fill" still />
+    <div data-soul-row="" {...stylex.props(styles.card(light, middle, floor))}>
+      <span {...stylex.props(styles.figure)}>
+        <SoulFigure calm design={design} ground="plate" size="fill" />
       </span>
-      <div {...stylex.props(styles.foot, high && styles.shaded(dark))}>
-        {children}
-      </div>
+      <div {...stylex.props(styles.foot)}>{children}</div>
     </div>
   );
 };
@@ -249,59 +179,6 @@ const SoulCard = ({
         </span>
       ) : null}
     </Card>
-  );
-};
-
-/** Those that are ready made: a press on one, and it is born and yours. */
-export const ReadyCards = ({
-  mine,
-  you,
-}: {
-  mine: readonly Teammate[];
-  you: string;
-}) => {
-  const { t } = useLingui();
-  const core = useCore();
-  const navigate = useNavigate();
-  const ready = useReady(mine);
-  return ready.length === 0 ? null : (
-    <Row name={t`Ready-made Souls`}>
-      {ready.map((soul) => {
-        const { name } = soul;
-        const does = `ready-${soul.id}`;
-        return (
-          <Place key={soul.id}>
-            <Card high soul={soul.look}>
-              <div {...stylex.props(look.stack)}>
-                <h3 {...stylex.props(look.medium, styles.name)}>
-                  <button
-                    aria-describedby={does}
-                    aria-label={t`Get ${name}`}
-                    onClick={() => {
-                      take(core, you, soul);
-                      void navigate({
-                        to: "/teammates",
-                        search: { view: "new" },
-                      });
-                    }}
-                    type="button"
-                    {...stylex.props(styles.link, styles.press)}
-                  >
-                    {name}
-                  </button>
-                </h3>
-                <p id={does} {...stylex.props(styles.does)}>
-                  {soul.about}
-                </p>
-              </div>
-              <span aria-hidden="true" {...stylex.props(styles.plus)}>
-                <Icon icon={PlusIcon} />
-              </span>
-            </Card>
-          </Place>
-        );
-      })}
-    </Row>
   );
 };
 

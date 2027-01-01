@@ -1,13 +1,16 @@
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
+  decisionCursorSchema,
   decisionErrors,
   decisionLimits,
+  listedDecisions,
   maxDeciders,
 } from "@grasp-os/shared/decisions";
 import type {
   DecisionAnswerInput,
   DecisionConfirmation,
+  DecisionPage,
   DecisionReview,
   DecisionView,
 } from "@grasp-os/shared/decisions";
@@ -23,6 +26,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { executionErrors } from "@grasp-os/shared/workflows";
 import {
   and,
+  count,
   desc,
   eq,
   exists,
@@ -873,12 +877,14 @@ const decisionsRead = (db: DrizzleD1Database, which: SQL | undefined) =>
       endedAt: workflowResourceRuns.endedAt,
       detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
       resourceId: workflowResourceRuns.workflowResourceId,
-      resourceName: workflowResources.name,
+      resourceName: sql<string | null>`${workflowResources.name}`.as(
+        "resource_name"
+      ),
       policyGeneration: workflowResources.policyGeneration,
       resourceVersion: workflowResourceRuns.version,
       principalId: workflowResourceRuns.principalId,
-      goesOn: sql<number>`${runUnended()}`,
-      decidedByName: users.name,
+      goesOn: sql<number>`${runUnended()}`.as("goes_on"),
+      decidedByName: sql<string | null>`${users.name}`.as("decided_by_name"),
     })
     .from(workflowDecisions)
     .leftJoin(
@@ -1145,13 +1151,24 @@ export const decisionFor = async (
 ): Promise<DecisionView> =>
   await toView(env, await allowedDecision(env, by, decision));
 
-/** The most decisions waiting for `by` that `waitingDecisions` lists: the latest. */
-export const maxWaitingDecisions = 50;
+/** That a decision comes after `cursor`, latest first; undefined for the first page. */
+const afterCursor = (cursor: unknown): SQL | undefined => {
+  if (cursor === undefined) {
+    return undefined;
+  }
+  const parsed = decisionCursorSchema.safeParse(cursor);
+  if (!parsed.success) {
+    throw notFound();
+  }
+  const dot = parsed.data.indexOf(".");
+  return sql`(${workflowDecisions.openedAt}, ${workflowDecisions.id}) < (${Number(parsed.data.slice(0, dot))}, ${parsed.data.slice(dot + 1)})`;
+};
 
 /**
- * The open decisions `by` may answer now, latest first, at most {@link
- * maxWaitingDecisions}, so a person asked by a JSON workflow, which has no
- * App code of its own to tell them, finds it waiting for them (their inbox).
+ * A page of the open decisions `by` may answer now, latest first, after
+ * `cursor` (the last page's `next`), so a person asked by a JSON workflow,
+ * which has no App code of its own to tell them, finds it waiting for them
+ * (their inbox); and how many wait in all, counted without what they ask.
  * Narrowed to the deciders that could name them (themselves, their role,
  * their teams), then held to who may answer each now (`answerableByNow`), as
  * answering is: their own run's (R8) never hide older ones they may answer.
@@ -1161,48 +1178,74 @@ export const maxWaitingDecisions = 50;
 export const waitingDecisions = async (
   env: Env,
   by: Identity,
-  workflow?: string,
-  run?: string
-): Promise<DecisionView[]> => {
+  {
+    workflow,
+    run,
+    cursor,
+  }: { workflow?: string; run?: string; cursor?: unknown } = {}
+): Promise<DecisionPage> => {
+  const after = afterCursor(cursor);
   const db = drizzle(env.DB);
   const naming = [
     `person:${by.userId}`,
     `role:${by.role}`,
     ...by.teams.map(({ id }) => `team:${id}`),
   ];
-  const waiting = await decisionsRead(
-    db,
-    and(
-      stillOpen(workflowDecisions, new Date()),
-      or(
-        inList(workflowDecisions.deciders, naming),
-        // One asked of several, them among them.
-        inArray(
-          workflowDecisions.id,
-          db
-            .select({ id: workflowDecisionRecipients.decisionId })
-            .from(workflowDecisionRecipients)
-            .where(inList(workflowDecisionRecipients.deciders, naming))
-        )
-      ),
-      runUnended(),
-      workflow === undefined
-        ? undefined
-        : eq(workflowResourceRuns.workflowResourceId, workflow),
-      run === undefined ? undefined : eq(workflowDecisions.resourceRunId, run),
-      answerableByNow(db, by.userId)
-    )
-  )
-    .orderBy(desc(workflowDecisions.openedAt), desc(workflowDecisions.id))
-    .limit(maxWaitingDecisions);
+  const waits = and(
+    stillOpen(workflowDecisions, new Date()),
+    or(
+      inList(workflowDecisions.deciders, naming),
+      // One asked of several, them among them.
+      inArray(
+        workflowDecisions.id,
+        db
+          .select({ id: workflowDecisionRecipients.decisionId })
+          .from(workflowDecisionRecipients)
+          .where(inList(workflowDecisionRecipients.deciders, naming))
+      )
+    ),
+    runUnended(),
+    workflow === undefined
+      ? undefined
+      : eq(workflowResourceRuns.workflowResourceId, workflow),
+    run === undefined ? undefined : eq(workflowDecisions.resourceRunId, run),
+    answerableByNow(db, by.userId)
+  );
+  // One D1 batch so the page and total read the same snapshot: a concurrent
+  // answer between them can never return a full page with `next` and a smaller
+  // `total`. `decisionsRead` aliases the two joined `name` columns so D1's
+  // object-mapped batch rows keep both intact.
+  const [rows, counted] = await db.batch([
+    // One more than a page, to know whether another follows.
+    decisionsRead(db, and(waits, after))
+      .orderBy(desc(workflowDecisions.openedAt), desc(workflowDecisions.id))
+      .limit(listedDecisions + 1),
+    db
+      .select({ total: count() })
+      .from(workflowDecisions)
+      .innerJoin(
+        workflowResourceRuns,
+        eq(workflowResourceRuns.id, workflowDecisions.resourceRunId)
+      )
+      .where(waits),
+  ]);
+  const page = rows.slice(0, listedDecisions);
+  const last = page.at(-1)?.decision;
   const checked = await checkedAll(
     env,
     by,
-    waiting.flatMap((row) => readOf(row) ?? [])
+    page.flatMap((row) => readOf(row) ?? [])
   );
-  return await Promise.all(
-    checked.map(async (found) => await toView(env, found))
-  );
+  return {
+    items: await Promise.all(
+      checked.map(async (found) => await toView(env, found))
+    ),
+    next:
+      rows.length > listedDecisions && last !== undefined
+        ? `${last.openedAt.getTime()}.${last.id}`
+        : null,
+    total: counted[0]?.total ?? 0,
+  };
 };
 
 /** Why an answer, or its confirmation, was refused, as audited. */
