@@ -33,7 +33,8 @@ const waiting: FrameRead<number> = {
 
 /**
  * The page at `path`, every page's loader `page`. `rename` renames a chat
- * on it and waits until the frame read its own again for it.
+ * on it and waits until the frame read its own again for it; `startRename`
+ * stops once the rename saved so a test can settle a held navigation first.
  */
 const shownAt = async (
   path: string,
@@ -47,6 +48,14 @@ const shownAt = async (
     },
   };
   let frameReads = 0;
+  let onSaved: (() => void) | undefined;
+  let onStarted: ((pending: Promise<void>) => void) | undefined;
+  const saved = () => {
+    onSaved?.();
+  };
+  const started = (pending: Promise<void>) => {
+    onStarted?.(pending);
+  };
   const core = {
     withSession: async <T,>(
       action: (reached: typeof session) => Promise<T>
@@ -61,12 +70,12 @@ const shownAt = async (
   };
   const Frame = () => {
     useFrameRead(counted);
-    const { onRename } = useRenameChat("chat-1");
+    const { onRename } = useRenameChat("chat-1", saved);
     return (
       <>
         <button
           onClick={() => {
-            void onRename("Board report");
+            started(onRename("Board report"));
           }}
           type="button"
         >
@@ -117,17 +126,29 @@ const shownAt = async (
     );
     await router.load();
   });
-  const rename = async () => {
+  const startRename = async (): Promise<{ done: Promise<void> }> => {
     frameReads = 0;
+    const renameSaved = Promise.withResolvers<null>();
+    onSaved = () => {
+      renameSaved.resolve(null);
+    };
+    let done: Promise<void> | undefined;
+    onStarted = (pending) => {
+      done = pending;
+    };
     await act(async () => {
       host.querySelector("button")?.click();
-      await Promise.resolve();
+      await renameSaved.promise;
     });
+    return { done: done ?? Promise.resolve() };
+  };
+  const rename = async () => {
+    await startRename();
     await vi.waitFor(() => {
       expect(frameReads).toBeGreaterThan(0);
     });
   };
-  return { router, rename };
+  return { router, rename, startRename, frameReads: () => frameReads };
 };
 
 describe("a chat renamed beside a page", () => {
@@ -181,5 +202,34 @@ describe("a chat renamed beside a page", () => {
       expect(router.state.status).toBe("idle");
     });
     expect(homeReads).toBe(2);
+  });
+
+  it("reads what the frame shows again where a chat is renamed on the way from Home to an App", async () => {
+    const first = Promise.withResolvers<null>();
+    let appReads = 0;
+    const page = vi.fn<(at: string) => Promise<null>>(async (at) => {
+      if (at !== "/apps/$app") {
+        return null;
+      }
+      appReads += 1;
+      return appReads === 1 ? await first.promise : null;
+    });
+    const { router, startRename, frameReads } = await shownAt("/inbox", page);
+    act(() => {
+      void router.navigate({ to: "/apps/$app", params: { app: "a-1" } });
+    });
+    await vi.waitFor(() => {
+      expect(appReads).toBe(1);
+    });
+    const { done } = await startRename();
+    first.resolve(null);
+    await act(async () => {
+      await done;
+    });
+    await vi.waitFor(() => {
+      expect(router.state.location.pathname).toBe("/apps/a-1");
+      expect(router.state.status).toBe("idle");
+    });
+    expect(frameReads()).toBeGreaterThan(0);
   });
 });
