@@ -31,6 +31,14 @@ export const exportRoute = `${fileRoute}/export`;
 /** The requests a file's content takes: its metadata, its bytes, its metadata again. */
 const requestsPerFile = 3;
 
+/**
+ * Files read at once. Google takes 325,000 units a minute of one person, and
+ * a file costs 210 (https://developers.google.com/workspace/drive/api/guides/quotas),
+ * so four at once leave most of it to their tools. The isolate holds four
+ * answers at a time, each at most the 10 MiB connect's egress reads.
+ */
+const filesAtOnce = 4;
+
 const googleAppsPrefix = "application/vnd.google-apps.";
 
 const xlsx =
@@ -193,7 +201,7 @@ const stateOf = async (
  * `maxReadBytes` as Drive says or as its bytes are, content past a whole
  * read, text that isn't UTF-8, one whose download Drive refuses for the
  * file itself, or one that changed or left the scope while its bytes were
- * read); "later" where it would take the read past `room` bytes or past
+ * read); "later" where it would take the read past the `room` left or past
  * `deadline`; the version of the file it read, wherever Drive still has
  * it in the scope (Drive's `version`, which moves with its content and
  * its sharing alike): of a file that changed while its bytes came, the
@@ -204,13 +212,14 @@ const stateOf = async (
  * the file's metadata fails the read: the SDK can't tell a 401 (the token
  * revoked) from a 403, and the metadata is the change feed's, which the
  * account reads; a file blocked for download alone is refused at its
- * download.
+ * download. What it reads is taken off `room`, from before its download
+ * where Drive says its size, so files read at once never pass it together.
  */
 const contentOf = async (
   api: Api,
   scope: ContentScope,
   id: string,
-  { room, deadline }: { room: number; deadline: number }
+  { room, deadline }: { room: { left: number }; deadline: number }
 ): Promise<{
   content: BrainContent["content"] | "later";
   version?: string;
@@ -229,13 +238,13 @@ const contentOf = async (
   if (how === null) {
     return { content: null, version, requests: 1 };
   }
-  if (
-    ("media" in how && fileContentBytes(Number(found.size ?? 0)) > room) ||
-    Date.now() >= deadline
-  ) {
+  const held = "media" in how ? fileContentBytes(Number(found.size ?? 0)) : 0;
+  if (held > room.left || Date.now() >= deadline) {
     return { content: "later", requests: 1 };
   }
+  room.left -= held;
   const bytes = await downloadOf(api, id, how);
+  room.left += held;
   if (bytes === null || bytes.byteLength > maxReadBytes) {
     return { content: null, version, requests: 2 };
   }
@@ -245,30 +254,34 @@ const contentOf = async (
   // the read. One past a whole read gets none (below).
   const content = contentFrom(found, how, bytes);
   const size = contentBytes(content);
-  if (size > room && size <= syncPageLimits.contentBytes) {
+  const fits = size <= syncPageLimits.contentBytes;
+  if (fits && size > room.left) {
     return { content: "later", requests: 2 };
   }
+  const taken = fits ? size : 0;
+  room.left -= taken;
   // Content never runs ahead of the metadata it was let through by: a file
   // that changed, or left the scope, while its bytes came gives none, and
   // its bytes are dropped.
   const now = await stateOf(api, scope, id);
-  if (now === null || !isReadableIn(scope, id, now)) {
-    return { content: null, requests: 3 };
+  const gone = now === null || !isReadableIn(scope, id, now);
+  if (gone || now.version !== version) {
+    room.left += taken;
+    return {
+      content: null,
+      requests: 3,
+      ...(gone ? {} : { version: now.version, moved: true }),
+    };
   }
-  if (now.version !== version) {
-    return { content: null, version: now.version, moved: true, requests: 3 };
-  }
-  return {
-    content: size > syncPageLimits.contentBytes ? null : content,
-    version,
-    requests: 3,
-  };
+  return { content: fits ? content : null, version, requests: 3 };
 };
 
 /**
- * The content of `ids` the scope holds, one file at a time, in order,
- * while time, requests and room last: a file takes up to three requests.
- * The IDs left out are the Brain's to ask for again.
+ * The content of `ids` the scope holds, a few files at a time
+ * (`filesAtOnce`), taken and answered in order, while time, requests and
+ * room last: a file takes up to three requests. The IDs left out are the
+ * Brain's to ask for again. A file that fails fails the read, once those
+ * under way have ended.
  */
 export const scopeContent = async (
   api: Api,
@@ -284,32 +297,59 @@ export const scopeContent = async (
     requestsUsed?: number;
   }
 ): Promise<BrainContent[]> => {
-  const read: BrainContent[] = [];
+  const read = new Map<string, BrainContent>();
+  const room = { left: syncPageLimits.contentBytes };
   let requests = syncPageLimits.requests - requestsUsed;
-  let room = syncPageLimits.contentBytes;
-  for (const id of ids) {
+  let ended = false;
+  // One iterator shared by every reader: each takes the next file.
+  const files = ids.values();
+  const readFiles = async (): Promise<void> => {
     // Out of time, of requests for a whole file, or of room for even a
     // file without content: nothing more is asked.
-    if (
-      Date.now() >= deadline ||
-      requests < requestsPerFile ||
-      room < contentBytes(null)
+    while (
+      !ended &&
+      Date.now() < deadline &&
+      requests >= requestsPerFile &&
+      room.left >= contentBytes(null)
     ) {
-      break;
+      const next = files.next();
+      if (next.done === true) {
+        return;
+      }
+      const id = next.value;
+      requests -= requestsPerFile;
+      // oxlint-disable-next-line no-await-in-loop -- each reader reads one file at a time
+      const each = await contentOf(api, scope, id, { room, deadline });
+      requests += requestsPerFile - each.requests;
+      if (each.content === "later") {
+        ended = true;
+        return;
+      }
+      if (each.content === null) {
+        room.left -= contentBytes(null);
+      }
+      read.set(id, {
+        id,
+        content: each.content,
+        ...(each.version === undefined ? {} : { version: each.version }),
+        ...(each.moved === true ? { moved: each.moved } : {}),
+      });
     }
-    // oxlint-disable-next-line no-await-in-loop -- one file after another, within the read's room
-    const each = await contentOf(api, scope, id, { room, deadline });
-    if (each.content === "later") {
-      break;
+  };
+  const readers = await Promise.allSettled(
+    Array.from({ length: filesAtOnce }, async () => {
+      try {
+        await readFiles();
+      } catch (error) {
+        ended = true;
+        throw error;
+      }
+    })
+  );
+  for (const reader of readers) {
+    if (reader.status === "rejected") {
+      throw reader.reason;
     }
-    requests -= each.requests;
-    read.push({
-      id,
-      content: each.content,
-      ...(each.version === undefined ? {} : { version: each.version }),
-      ...(each.moved === true ? { moved: each.moved } : {}),
-    });
-    room -= contentBytes(each.content);
   }
-  return read;
+  return ids.flatMap((id) => read.get(id) ?? []);
 };

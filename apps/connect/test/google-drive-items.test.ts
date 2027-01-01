@@ -997,7 +997,10 @@ describe("the picked shared drives' content", () => {
           url.searchParams.get("alt") === "media"
       )
       .map(({ pathname }) => pathname.split("/")[4]);
-    expect({ read: Object.fromEntries(read), downloads }).toStrictEqual({
+    expect({
+      read: Object.fromEntries(read),
+      downloads: new Set(downloads),
+    }).toStrictEqual({
       read: {
         "price-list": pdfOf("Coffee 3.20"),
         agenda: { type: "text", text: "Monday: plan" },
@@ -1015,7 +1018,7 @@ describe("the picked shared drives' content", () => {
         garbled: null,
         emptied: null,
       },
-      downloads: [
+      downloads: new Set([
         "price-list",
         "agenda",
         "forecast",
@@ -1024,7 +1027,7 @@ describe("the picked shared drives' content", () => {
         "novel",
         "garbled",
         "emptied",
-      ],
+      ]),
     });
   });
 
@@ -1207,7 +1210,9 @@ describe("the picked shared drives' content", () => {
     const read = await contentsOf(connectionId, sales.id, ids);
     expect({
       read: Object.fromEntries(read),
-      files: pathsSince(before).map((path) => path.split("/")[4]),
+      files: pathsSince(before)
+        .map((path) => path.split("/")[4] ?? "")
+        .toSorted((one, other) => one.localeCompare(other)),
     }).toStrictEqual({
       read: {
         first: pdfOf("bytes of first"),
@@ -1328,60 +1333,126 @@ describe("the picked shared drives' content", () => {
       "escaped",
       ...full,
     ]);
-    /** Each file a read asked Drive of, a request at a time. */
-    const askedIn = async (ids: readonly string[]) => {
-      const before = sentToGoogle().length;
-      const read = answeredOf(await contentOf(connectionId, sales.id, ids));
-      return { read, asked: pathsSince(before).map((at) => at.split("/")[4]) };
+    /** Reads `ids` as the Brain does, each read asking for what the last left. */
+    const readWhole = async (ids: readonly string[]) => {
+      const found = new Map<string, string | null>();
+      const reads: number[] = [];
+      while (found.size < ids.length && reads.length < ids.length) {
+        const left = ids.filter((id) => !found.has(id));
+        // oxlint-disable-next-line no-await-in-loop -- each read asks for what the last left
+        const read = await contentOf(connectionId, sales.id, left);
+        if (typeof read === "string") {
+          throw new TypeError(`Content refused: ${read}`);
+        }
+        for (const { id, content } of read.contents) {
+          found.set(id, content?.type ?? null);
+        }
+        reads.push(
+          read.contents.reduce(
+            (sum, { content }) => sum + contentBytes(content),
+            0
+          )
+        );
+      }
+      return {
+        found: Object.fromEntries(found),
+        reads: reads.length,
+        within: reads.every((bytes) => bytes <= syncPageLimits.contentBytes),
+      };
     };
 
     expect({
       many: answeredOf(await contentOf(connectionId, sales.id, many)),
-      big: answeredOf(await contentOf(connectionId, sales.id, big)),
-      // The second, which Drive says won't fit, never downloaded.
+      big: await readWhole(big),
+      // One that Drive says won't fit is never downloaded: each once.
       bigDownloads: sentToGoogle()
         .filter((url) => url.searchParams.get("alt") === "media")
-        .map(({ pathname }) => pathname.split("/")[4])
-        .filter((id) => big.includes(id ?? "")),
-      understated: await askedIn(["b0", "understated", "after"]),
-      alone: answeredOf(
-        await contentOf(connectionId, sales.id, ["understated"])
-      ),
-      sheets: await askedIn(sheets),
-      escaped: answeredOf(
-        await contentOf(connectionId, sales.id, ["escaped", "after"])
-      ),
-      full: await askedIn([...full, "after"]),
+        .map(({ pathname }) => pathname.split("/")[4] ?? "")
+        .filter((id) => big.includes(id))
+        .toSorted((one, other) => one.localeCompare(other)),
+      understated: await readWhole(["b0", "understated"]),
+      sheets: await readWhole(sheets),
+      escaped: await readWhole(["escaped", "after"]),
+      full: await readWhole(full),
     }).toStrictEqual({
       // Three requests a file, 50 a call.
       many: many.slice(0, 16).map((id) => [id, "file"]),
-      big: [["b0", "file"]],
-      bigDownloads: ["b0"],
-      // Found past the room only once downloaded: left for later, its
-      // bytes dropped, and nothing after it asked for; read in a read with
+      big: {
+        found: { b0: "file", b1: "file", b2: "file" },
+        reads: 3,
+        within: true,
+      },
+      bigDownloads: big,
+      // Found past the room only once downloaded: left for a read with
       // room for it.
       understated: {
-        read: [["b0", "file"]],
-        asked: [sales.id, "b0", "b0", "b0", "understated", "understated"],
+        found: { b0: "file", understated: "file" },
+        reads: 2,
+        within: true,
       },
-      alone: [["understated", "file"]],
       sheets: {
-        read: [["s0", "file"]],
-        asked: [sales.id, "s0", "s0", "s0", "s1", "s1"],
+        found: { s0: "file", s1: "file", s2: "file" },
+        reads: 3,
+        within: true,
       },
       // Past a whole read: no read has room for it.
-      escaped: [
-        ["escaped", null],
-        ["after", "file"],
-      ],
-      full: {
-        read: [
-          ["t0", "text"],
-          ["t1", "text"],
-        ],
-        asked: [sales.id, "t0", "t0", "t0", "t1", "t1", "t1"],
+      escaped: {
+        found: { escaped: null, after: "file" },
+        reads: 1,
+        within: true,
       },
+      full: { found: { t0: "text", t1: "text" }, reads: 1, within: true },
     });
+  });
+
+  // Stubs again: only they can hold an answer back and see what is under way.
+  it("reads four files at once, and after one fails asks for no other, failing once those under way have ended", async () => {
+    const underWay = new Set<string>();
+    const asked: string[] = [];
+    let most = 0;
+    const failing = new Set<string>();
+    const answer = async (
+      route: string,
+      options?: { path?: { item?: string } }
+    ): Promise<unknown> => {
+      const id = options?.path?.item;
+      if (id === undefined) {
+        return { id: sales.id };
+      }
+      underWay.add(id);
+      most = Math.max(most, underWay.size);
+      asked.push(id);
+      await scheduler.wait(1);
+      underWay.delete(id);
+      if (failing.has(id)) {
+        throw new Error("Google is down");
+      }
+      // A form: nothing to download.
+      return { id, mimeType: formType, version: "3", driveId: sales.id };
+    };
+    // SAFETY: the stub answers only the drive ID and a file's metadata.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    const ids = Array.from({ length: 12 }, (_, at) => `f${at}`);
+    const readAll = async () =>
+      await driveContent(
+        { ids, args: { place: sales.id }, deadline: Date.now() + 10_000 },
+        api
+      );
+
+    const read = await readAll();
+    expect({ ids: read.map(({ id }) => id), most }).toStrictEqual({
+      ids,
+      most: 4,
+    });
+
+    asked.length = 0;
+    failing.add("f1");
+    await expect(readAll()).rejects.toThrow("Google is down");
+    expect({ underWay: underWay.size, tried: asked.length < 12 }).toStrictEqual(
+      { underWay: 0, tried: true }
+    );
   });
 
   // The content read's own function, with a stub API: connect's isolate
