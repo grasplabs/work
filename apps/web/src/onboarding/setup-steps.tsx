@@ -54,7 +54,7 @@ const useAiWords = (
   // What Stephen tells about it, as a tutor would: why it's asked, then the
   // choice as it stands on the screen, neither way pressed on them (Ruben:
   // "je moet mensen wel gewoon de keuze altijd geven").
-  const because = t`Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI.`;
+  const because = t`I need AI to read your documents, hold the interviews and write your report.`;
   if (ai === null) {
     // Core couldn't say: no providers are shown, so nothing is asked of them here.
     return {
@@ -74,8 +74,8 @@ const useAiWords = (
   }
   if (grasp.available) {
     return {
-      body: null,
-      spoken: `${because} ${t`Grasp AI is ready right away. You can also use your company’s own key.`}`,
+      body: because,
+      spoken: `${because} ${t`With Grasp AI we arrange it for you, and it works right away. Does your company have its own account with an AI provider? Then you can use its key.`}`,
     };
   }
   if (ai.ready) {
@@ -156,7 +156,6 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
             onClick={() => {
               void onContinue();
             }}
-            size="lg"
             status={busy ? "loading" : "idle"}
           >
             {revoked ? t`Switch to Grasp AI` : t`Continue`}

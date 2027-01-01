@@ -1,6 +1,5 @@
 import type { DirectorySuite } from "@grasp-os/shared/directory";
 import { noTeamId, onboardingPeopleMax } from "@grasp-os/shared/onboarding";
-import type { RosterTeam } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   InputGroup,
@@ -8,19 +7,25 @@ import {
   InputGroupClear,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
-import { Text } from "@grasp-os/ui/components/text";
 import { Icon, SearchIcon, UserPlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList, formatNumber } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
+import { face } from "../interview/face.stylex.ts";
 import { WaitingNote } from "./company-step.tsx";
+import {
+  manyPeople,
+  useBackToRow,
+  useFocusedList,
+  useOpenTeam,
+} from "./open-team.ts";
 import { pane } from "./pane.ts";
 import { PeopleAdd } from "./people-add.tsx";
 import {
@@ -36,13 +41,20 @@ import {
   withTaking,
 } from "./people-picks.ts";
 import type { Picks } from "./people-picks.ts";
-import { PersonRows, RoundBox, TeamRow, tickedOf } from "./people-rows.tsx";
-import { CardStep } from "./setup-card.tsx";
+import {
+  PersonRows,
+  RoundBox,
+  rows,
+  TeamRow,
+  tickedOf,
+} from "./people-rows.tsx";
+import { CardStep, Under } from "./setup-card.tsx";
 import { orgConfirmed, orgDraft } from "./setup-drafts.ts";
 import { useInnerBack } from "./setup-frame.tsx";
 import { refreshWhileBusy, suiteNames, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
+import { teamTitle } from "./who-is-in.tsx";
 
 // Who Stephen talks to (Ruben: no HR platform; the people come from the
 // Microsoft or Google directory the company step connected). The teams it
@@ -54,56 +66,30 @@ import { useAnswer, useLeaving } from "./step-voice.tsx";
 // the organization as it stands (core checks it is the admin, and every
 // address).
 
-/** From this many people on is a search, and a box for everyone at once. */
-const manyPeople = 30;
-
 const styles = stylex.create({
-  // The list takes the room the step leaves it (CardStep's `fills`), so it alone scrolls:
-  // everything between the step and the list may be as short as that leaves it.
-  sheet: {
-    display: "flex",
-    flexDirection: "column",
-    flexShrink: 1,
-    minHeight: 0,
-    padding: "6px",
-  },
-  still: { display: "grid", flexShrink: 0 },
   tools: {
     display: "grid",
     gap: space["1"],
     flexShrink: 0,
-    padding: "6px 6px 0",
+    paddingBlockEnd: space["1"],
   },
-  all: { display: "flex", alignItems: "center", gap: space["1"] },
-  // It holds what is laid out absolutely in its rows, so they scroll with it and end where it ends.
-  list: {
-    position: "relative",
-    display: "grid",
-    alignContent: "start",
-    gap: "2px",
-    flexShrink: 1,
-    minHeight: "8rem",
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-    overflowY: "auto",
-    overscrollBehavior: "contain",
-    borderRadius: "24px",
+  // In line with the names under it: what stands at their end is the count.
+  all: { flexGrow: 1, paddingInlineStart: "6px" },
+  allCount: {
+    paddingInlineEnd: "38px",
+    color: face.soft,
+    fontVariantNumeric: "tabular-nums",
   },
-  few: { minHeight: 0 },
+  search: { paddingInline: space["1"] },
   // The address searched for, not on the list: a row like a person's, offering to add them.
   missing: {
     display: "flex",
     alignItems: "center",
     gap: space["3"],
-    minHeight: "56px",
-    paddingInline: "16px 8px",
+    minHeight: "48px",
+    paddingInline: "14px 4px",
   },
 });
-
-/** What a team is called; `noTeam` for the people a list gave none. */
-const titleOf = (team: RosterTeam, noTeam: string): string =>
-  team.id === noTeamId ? noTeam : team.name;
 
 /** Every team, or, searched or all in one team, the people themselves; and the way to everyone at once in a larger company. */
 const Teams = ({
@@ -125,14 +111,7 @@ const Teams = ({
 }) => {
   const { t } = useLingui();
   const [query, setQuery] = useState("");
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    if (cameFrom !== null) {
-      list.current
-        ?.querySelector<HTMLElement>(`[data-team="${CSS.escape(cameFrom)}"]`)
-        ?.focus();
-    }
-  }, [cameFrom]);
+  const list = useBackToRow(cameFrom);
   const searching = query.trim() !== "";
   const shown = found(picks, query);
   const foundCount = shown.length;
@@ -145,13 +124,13 @@ const Teams = ({
   // An address searched for that isn't on the list: offered to be added, right where it was looked for.
   const missing = unlisted(picks, query);
   const missingCount = missing.length;
-  const rows = teamRowsOf(
+  const teams = teamRowsOf(
     picks,
     shown,
     noTeamId,
     alone ? first : leadIdsOf(picks)
   ).map(({ team, people }) => ({
-    team: { ...team, name: titleOf(team, noTeam) },
+    team: { ...team, name: teamTitle(team, noTeam) },
     people,
   }));
   const placeOf = (id: string) =>
@@ -159,26 +138,13 @@ const Teams = ({
       0,
       picks.teams.findIndex((team) => team.id === id)
     );
-  const nameOf = new Map(rows.map(({ team }) => [team.id, team.name]));
+  const nameOf = new Map(teams.map(({ team }) => [team.id, team.name]));
   const taking = shown.filter((person) => takesPart(picks, person)).length;
   return (
-    <div {...stylex.props(pane.sheet, styles.sheet)}>
+    <div {...stylex.props(pane.sheet, pane.holds)}>
       {picks.people.length >= manyPeople ? (
         <div {...stylex.props(styles.tools)}>
-          <InputGroup>
-            <InputGroupAddon>
-              <Icon icon={SearchIcon} />
-            </InputGroupAddon>
-            <InputGroupInput
-              aria-label={t`Search people`}
-              onValueChange={setQuery}
-              placeholder={t`Search by name, email or team`}
-              type="search"
-              value={query}
-            />
-            <InputGroupClear aria-label={t`Clear the search`} />
-          </InputGroup>
-          <div {...stylex.props(styles.all)}>
+          <div {...stylex.props(rows.row)}>
             <RoundBox
               label={searching ? t`Everyone found` : t`Everyone`}
               onTicked={(on) => {
@@ -189,7 +155,7 @@ const Teams = ({
               place={0}
               ticked={tickedOf(taking, foundCount)}
             />
-            <Text as="span" color="muted" size="sm">
+            <span {...stylex.props(styles.all)}>
               {searching
                 ? plural(foundCount, {
                     0: "Nobody found by that name",
@@ -197,7 +163,29 @@ const Teams = ({
                     other: "# people found",
                   })
                 : t`Everyone`}
-            </Text>
+            </span>
+            {searching ? null : (
+              <span {...stylex.props(styles.allCount)}>
+                {taking === foundCount
+                  ? foundCount
+                  : t`${taking} of ${foundCount}`}
+              </span>
+            )}
+          </div>
+          <div {...stylex.props(styles.search)}>
+            <InputGroup>
+              <InputGroupAddon>
+                <Icon icon={SearchIcon} />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label={t`Search people`}
+                onValueChange={setQuery}
+                placeholder={t`Search by name, email or team`}
+                type="search"
+                value={query}
+              />
+              <InputGroupClear aria-label={t`Clear the search`} />
+            </InputGroup>
           </div>
         </div>
       ) : null}
@@ -205,8 +193,8 @@ const Teams = ({
         aria-label={t`People`}
         ref={list}
         {...stylex.props(
-          styles.list,
-          (byPerson ? foundCount : rows.length) < 3 && styles.few
+          pane.scrolls,
+          (byPerson ? foundCount : teams.length) < 3 && pane.few
         )}
       >
         {missing.length === 0 ? null : (
@@ -237,7 +225,7 @@ const Teams = ({
         {byPerson ? (
           <PersonRows
             onPicks={onPicks}
-            people={rows.flatMap(({ people }) => people)}
+            people={teams.flatMap(({ people }) => people)}
             picks={picks}
             placeOf={placeOf}
             teamNameOf={(person) =>
@@ -245,7 +233,7 @@ const Teams = ({
             }
           />
         ) : (
-          rows.map(({ team, people }) => (
+          teams.map(({ team, people }) => (
             <TeamRow
               key={team.id}
               onOpen={() => {
@@ -278,12 +266,7 @@ const OpenTeam = ({
   focused: boolean;
 }) => {
   const { t } = useLingui();
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    if (focused) {
-      list.current?.focus({ preventScroll: true });
-    }
-  }, [focused]);
+  const list = useFocusedList(focused);
   // The leads as it was opened stand first; marking another moves no row, so its star plays where it was pressed.
   // oxlint-disable-next-line react/hook-use-state -- as it was when the team was opened, never set
   const [first] = useState(() => leadIdsOf(picks));
@@ -299,12 +282,12 @@ const OpenTeam = ({
     picks.teams.findIndex(({ id }) => id === team)
   );
   return (
-    <div {...stylex.props(pane.sheet, styles.sheet)}>
+    <div {...stylex.props(pane.sheet, pane.holds)}>
       <ul
         aria-label={t`People`}
         ref={list}
         tabIndex={-1}
-        {...stylex.props(styles.list, people.length < 3 && styles.few)}
+        {...stylex.props(pane.scrolls, people.length < 3 && pane.few)}
       >
         <PersonRows
           onPicks={onPicks}
@@ -322,16 +305,16 @@ const OpenTeam = ({
 const useSpoken = (nobody: boolean, suite: DirectorySuite | null): string => {
   const { t } = useLingui();
   if (nobody) {
-    return t`Now for the people I’ll be talking to. I don’t have anyone yet, so add them here by email, or drop in a staff list if you have one. Then mark who leads each team. I always start with the leads, so they hear about this before their team does.`;
+    return t`I don’t know anyone yet. Add the people I should interview, by email or with a staff list. Then mark who leads each team. I talk to them first, so they know about this before their team does.`;
   }
   if (suite !== null) {
     const signIn = suiteNames[suite];
-    return t`Now let’s decide who I’ll be talking to. Everyone from ${signIn} is already here—just untick anyone who shouldn’t be included, and mark each team’s leads, as many as it has. I always speak with leads first so they know what’s coming before their team does. Missing someone? Add them by email.`;
+    return t`I’ll interview everyone who is ticked here. They come from ${signIn}. Untick anyone who shouldn’t take part. Open a team to mark its lead with the star. I talk to the leads first, so they know about this before their team does.`;
   }
-  return t`Now for the people I’ll be talking to. Everyone from your staff list is already here. Untick anyone who shouldn’t take part, and mark who leads each team. I always start with the leads, so they hear about this before their team does. Someone missing? Add them by email.`;
+  return t`I’ll interview everyone who is ticked here. They come from your staff list. Untick anyone who shouldn’t take part. Open a team to mark its lead with the star. I talk to the leads first, so they know about this before their team does.`;
 };
 
-/** How many take part and how many lead: of everyone, or in the team looked into (`team`). */
+/** The line under the title: how many take part, and what a press here does, of everyone or in the team looked into (`team`). */
 const useCountWords = (picks: Picks, team: string | null): string => {
   const { t } = useLingui();
   const { taking, leads } = countsOf(picks);
@@ -339,19 +322,25 @@ const useCountWords = (picks: Picks, team: string | null): string => {
     const people = picks.people.filter((person) => person.team === team);
     const all = people.length;
     const inTeam = people.filter((person) => takesPart(picks, person)).length;
-    return inTeam === all
-      ? plural(all, {
-          one: "# person takes part",
-          other: "# people take part",
-        })
-      : plural(inTeam, {
-          one: `# of ${all} takes part`,
-          other: `# of ${all} take part`,
-        });
+    const part =
+      inTeam === all
+        ? plural(all, {
+            one: "# person takes part",
+            other: "# people take part",
+          })
+        : plural(inTeam, {
+            one: `# of ${all} takes part`,
+            other: `# of ${all} take part`,
+          });
+    return `${part}. ${t`With the star you mark a team lead. I talk to them first.`}`;
   }
-  const people = plural(taking, { one: "# person", other: "# people" });
+  const people = plural(taking, {
+    one: "I’ll interview # person",
+    other: "I’ll interview # people",
+  });
   const first = plural(leads, { one: "# team lead", other: "# team leads" });
-  return leads === 0 ? people : t`${people}, starting with ${first}`;
+  const who = leads === 0 ? people : t`${people}, starting with ${first}`;
+  return `${who}. ${t`Untick anyone who shouldn’t take part.`}`;
 };
 
 /** What Stephen says of who he'll talk to, as the next step arrives. */
@@ -365,11 +354,12 @@ const leadsLeft = {
 /** What Stephen answers as a lead is marked. */
 const leadAnswer = msg`Got it, I’ll start with them.`;
 
-/** The step's way on: out of a team looked into, past a step with nobody on it, or on with who takes part. */
+/** The step's way on: out of a team looked into, to adding people where there is nobody, or on with who takes part; and under it the lesser way. */
 const LeadsWay = ({
   nobody,
   inTeam,
   busy,
+  onAdd,
   onConfirm,
   onDone,
   onSkip,
@@ -377,25 +367,29 @@ const LeadsWay = ({
   nobody: boolean;
   inTeam: boolean;
   busy: boolean;
+  onAdd: () => void;
   onConfirm: () => void;
   onDone: () => void;
   onSkip: () => void;
 }) => {
   const { t } = useLingui();
-  if (nobody) {
-    return (
-      <Button onClick={onSkip} size="lg" variant="outline">
-        {t`Skip for now`}
-      </Button>
-    );
-  }
   if (inTeam) {
-    return <Button onClick={onDone} size="lg">{t`Done`}</Button>;
+    return <Button onClick={onDone}>{t`Done`}</Button>;
   }
   return (
-    <Button onClick={onConfirm} size="lg" status={busy ? "loading" : "idle"}>
-      {t`Continue`}
-    </Button>
+    <>
+      <Button
+        onClick={nobody ? onAdd : onConfirm}
+        status={busy ? "loading" : "idle"}
+      >
+        {nobody ? t`Add people` : t`Continue`}
+      </Button>
+      <Under>
+        <Button onClick={nobody ? onSkip : onAdd} size="sm" variant="link">
+          {nobody ? t`Skip for now` : t`Add people`}
+        </Button>
+      </Under>
+    </>
   );
 };
 
@@ -418,30 +412,6 @@ const useLeadWords = (picks: Picks): ((next: Picks) => void) => {
       // A lead unmarked before he answered: nothing to answer.
       answer(null);
     }
-  };
-};
-
-/** The team looked into (`team`), the one whose people show (with one team alone, that one's at once, unless there are so many that they are searched), and the one closed last. */
-const useOpenTeam = (picks: Picks) => {
-  const [opened, setOpened] = useState<string | null>(null);
-  const [cameFrom, setCameFrom] = useState<string | null>(null);
-  const withPeople = picks.teams.filter(({ id }) =>
-    picks.people.some((person) => person.team === id)
-  );
-  const only =
-    withPeople.length === 1 && picks.people.length < manyPeople
-      ? (withPeople[0]?.id ?? null)
-      : null;
-  const team = withPeople.find(({ id }) => id === opened);
-  return {
-    team,
-    shown: team?.id ?? only,
-    cameFrom,
-    open: setOpened,
-    close: () => {
-      setCameFrom(opened);
-      setOpened(null);
-    },
   };
 };
 
@@ -518,12 +488,19 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
   const counts = useCountWords(picks, team?.id ?? null);
   return (
     <CardStep
-      body={nobody ? t`Add your people first.` : counts}
+      body={
+        nobody
+          ? t`I don’t know anyone yet. Add the people I should interview.`
+          : counts
+      }
       end={
         <LeadsWay
           busy={busy || refreshing}
           inTeam={team !== undefined}
           nobody={nobody}
+          onAdd={() => {
+            setAdding(true);
+          }}
           onConfirm={() => {
             void confirm();
           }}
@@ -536,7 +513,7 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
       fills
       spoken={spoken}
       title={
-        team === undefined ? t`Who shall I talk to?` : titleOf(team, noTeam)
+        team === undefined ? t`Who shall I talk to?` : teamTitle(team, noTeam)
       }
     >
       {nobody || shown !== null ? null : (
@@ -562,23 +539,7 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
           team={shown}
         />
       )}
-      <div {...stylex.props(styles.still)}>
-        {team === undefined ? (
-          <span {...stylex.props(nobody ? pane.start : pane.aside)}>
-            <Button
-              onClick={() => {
-                setAdding(true);
-              }}
-              size={nobody ? "default" : "sm"}
-              variant={nobody ? "default" : "link"}
-            >
-              <Icon icon={UserPlusIcon} />
-              {t`Add people`}
-            </Button>
-          </span>
-        ) : null}
-        <WaitingNote waiting={waiting} />
-      </div>
+      <WaitingNote waiting={waiting} />
       <PeopleAdd
         key={addKey}
         noTeam={noTeam}

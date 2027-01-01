@@ -15,7 +15,7 @@ import { RoundFlag } from "../interview/round-flag.tsx";
 import { fits } from "../interview/talk.stylex.ts";
 import { ForgetKickoff } from "./forget-kickoff.tsx";
 import { ForgetTeams } from "./forget-teams.tsx";
-import { CardStep } from "./setup-card.tsx";
+import { CardStep, Under } from "./setup-card.tsx";
 import { useLeave } from "./setup-frame.tsx";
 import type { StepProps } from "./step-parts.ts";
 
@@ -55,7 +55,7 @@ const styles = stylex.create({
   flags: {
     display: "flex",
     justifyContent: "center",
-    gap: { default: space["3"], [fits.narrow]: space["1"] },
+    gap: { default: space["2"], [fits.narrow]: space["1"] },
     margin: 0,
     padding: 0,
     paddingBlockStart: space["1"],
@@ -71,17 +71,17 @@ const styles = stylex.create({
     justifyItems: "center",
     gap: space["2"],
     boxSizing: "border-box",
-    width: { default: "6.5rem", [fits.narrow]: "100%" },
+    width: { default: "5.5rem", [fits.narrow]: "100%" },
     margin: 0,
     paddingInline: 0,
     paddingBlock: space["2"],
     borderWidth: 0,
-    borderRadius: "28px",
+    borderRadius: "18px",
     backgroundColor: "transparent",
     cursor: "pointer",
     touchAction: "manipulation",
     fontFamily: font.sans,
-    fontSize: { default: "0.96875rem", [fits.narrow]: "0.8125rem" },
+    fontSize: { default: font.textSm, [fits.narrow]: font.textXs },
     lineHeight: "1.5rem",
     color: {
       default: face.soft,
@@ -91,8 +91,8 @@ const styles = stylex.create({
   chosen: { color: face.ink, fontWeight: font.weightMedium },
   flag: {
     display: "block",
-    width: { default: "4.125rem", [fits.narrow]: "3.25rem" },
-    height: { default: "4.125rem", [fits.narrow]: "3.25rem" },
+    width: "3rem",
+    height: "3rem",
     transform: {
       default: "none",
       [stylex.when.ancestor(":hover")]: {
@@ -178,13 +178,20 @@ const PickLanguage = ({ data }: StepProps) => {
 };
 
 /** One question, and a quiet way out: nothing is lost by it. */
-const Hello = ({ data: { admin, view }, onward }: StepProps) => {
+const Hello = ({ data: { admin, view }, onward, path }: StepProps) => {
   const { t } = useLingui();
+  // Said only where he holds interviews: a company without them has no step that plans them.
+  const body = path.includes("team")
+    ? t`I’ll talk to your people about their work and show you what can be easier. Getting that ready takes a few minutes.`
+    : t`I’ll get Grasp ready with you. It takes a few minutes.`;
+  const hello =
+    admin === "" ? t`Good to meet you.` : t`Good to meet you, ${admin}.`;
   const leave = useLeave();
   const forget = useForget(view);
   const [leaving, setLeaving] = useState(false);
   return (
     <CardStep
+      body={body}
       centred
       end={
         <>
@@ -192,31 +199,29 @@ const Hello = ({ data: { admin, view }, onward }: StepProps) => {
             onClick={() => {
               void onward();
             }}
-            size="lg"
           >
             {t`Let’s start`}
           </Button>
-          <Button
-            disabled={leaving}
-            onClick={() => {
-              void (async () => {
-                setLeaving(true);
-                await leave();
-                setLeaving(false);
-              })();
-            }}
-            variant="link"
-          >
-            {t`Not right now`}
-          </Button>
+          <Under>
+            <Button
+              disabled={leaving}
+              onClick={() => {
+                void (async () => {
+                  setLeaving(true);
+                  await leave();
+                  setLeaving(false);
+                })();
+              }}
+              size="sm"
+              variant="link"
+            >
+              {t`Not right now`}
+            </Button>
+          </Under>
           {forget}
         </>
       }
-      spoken={
-        admin === ""
-          ? t`Good to meet you. I’ll guide you through setting up Grasp. It only takes a few minutes. Shall we?`
-          : t`Good to meet you, ${admin}. I’ll guide you through setting up Grasp. It only takes a few minutes. Shall we?`
-      }
+      spoken={`${hello} ${body}`}
       title={
         admin === ""
           ? t`Hi, shall we set up Grasp?`

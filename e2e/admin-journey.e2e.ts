@@ -160,7 +160,8 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Who works here?",
+      // The second, where a test before this one left a list.
+      name: /^(?:Who works here|Is this everyone)\?$/u,
     })
   ).toBeVisible();
   const run = crypto.randomUUID().slice(0, 8);
@@ -211,7 +212,7 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   // every team that takes part. Then on.
   await expect(
     page.getByRole("heading", {
-      name: "When shall I start?",
+      name: "When shall I send the invitations?",
     })
   ).toBeVisible();
   const today = await pageToday(page);
@@ -226,9 +227,9 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
     await page.getByLabel("Time", { exact: true }).fill("00:00");
     // What it says is the day it saves: the links due today go out below.
     await expect(
-      page.getByText(
-        `Leads get their link on ${said(today)} at 00:00. Everyone else right after their lead has talked to me.`
-      )
+      page
+        .getByRole("list", { name: "Who gets their link when" })
+        .getByText(`${said(today)} at 00:00`)
     ).toBeVisible();
   }
   await readOn(page, page.getByRole("button", { name: "Continue" }));

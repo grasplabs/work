@@ -47,7 +47,7 @@ const Remove = ({
       aria-label={t`Remove ${name}`}
       disabled={disabled}
       onClick={onClick}
-      size="icon-lg"
+      size="icon"
       variant="ghost"
     >
       <Icon icon={XIcon} />

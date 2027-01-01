@@ -245,13 +245,11 @@ const sendButton = (): HTMLButtonElement => {
   return found;
 };
 
-/** What the step says happens next, under the plan. */
-const nextSaid = (): string =>
-  [...document.querySelectorAll("output")]
-    .map((each) => each.textContent ?? "")
-    .find(
-      (each) => each.startsWith("Leads get") || each.startsWith("The lead")
-    ) ?? "";
+/** What the step says happens next, under the plan: each line's when, and what. */
+const nextSaid = (): string[] =>
+  [...document.querySelectorAll("output li")].map((each) =>
+    [...each.children].map((part) => part.textContent ?? "").join(": ")
+  );
 
 const send = async (): Promise<void> => {
   await act(async () => {
@@ -289,8 +287,13 @@ const press = async (words: string): Promise<void> => {
   await settled();
 };
 
-/** The message to the team, as it stands in its field. */
-const note = (): string => document.querySelector("textarea")?.value ?? "";
+/** The message to the team, opened from the step and closed again. */
+const note = async (): Promise<string> => {
+  await press("Tell your team first");
+  const written = document.querySelector("textarea")?.value ?? "";
+  await press("Done");
+  return written;
+};
 
 describe("the team step's day", () => {
   afterEach(() => {
@@ -306,23 +309,28 @@ describe("the team step's day", () => {
 
   it("starts on the next working day, and saves and says the one picked instead", async () => {
     const { saved } = await shown("en");
-    const before = { picked: picked(), said: nextSaid(), note: note() };
+    const before = { picked: picked(), said: nextSaid(), note: await note() };
     await press("Thursday, November 26");
     const said = nextSaid();
+    const told = await note();
     await send();
     expect({
       before: {
         picked: before.picked,
-        said: before.said.includes("on Tuesday, November 24 at 09:00"),
+        said: before.said,
         note: before.note.includes("on Tuesday, November 24 the first of you"),
       },
-      said: said.includes("on Thursday, November 26 at 09:00"),
+      said,
       // The message to the team names the day as it is picked.
-      note: note().includes("on Thursday, November 26 the first of you"),
+      note: told.includes("on Thursday, November 26 the first of you"),
       saved: saved.map((plan) => plan.start),
     }).toStrictEqual({
-      before: { picked: "Tuesday, November 24", said: true, note: true },
-      said: true,
+      before: {
+        picked: "Tuesday, November 24",
+        said: ["Tuesday, November 24 at 09:00: 2 team leads get their link"],
+        note: true,
+      },
+      said: ["Thursday, November 26 at 09:00: 2 team leads get their link"],
       note: true,
       saved: ["2026-11-26"],
     });
@@ -481,11 +489,11 @@ describe("the team step's confirmation", () => {
 
     expect({
       offered,
-      said: said.endsWith("Ops gets no link yet."),
+      said: said.at(-1),
       later: saved[0]?.later,
     }).toStrictEqual({
       offered: [true, true, false],
-      said: true,
+      said: "Later: Ops, on a day you plan with Grasp’s team",
       later: { ops: null },
     });
   });
@@ -512,7 +520,7 @@ describe("the team step's confirmation", () => {
       given: toldFrom("2026-11-16"),
     });
     const says = document.body.textContent?.includes(
-      "The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team. Ops follows later, on a day you plan with Grasp’s team."
+      "The first invitations went out on Monday, November 16 at 09:00, so that day can’t be changed anymore. Ops follows later, on a day you plan with Grasp’s team."
     );
     const offered = dayOffered();
     await press("Continue");
@@ -521,6 +529,30 @@ describe("the team step's confirmation", () => {
       offered: false,
       saved: [],
       wentOn: 1,
+    });
+  });
+
+  it("offers a new day where the one picked passed and every link is still unsent, and saves it", async () => {
+    const told = toldFrom("2026-11-16");
+    const { saved } = await shown("en", {
+      given: {
+        ...told,
+        links: told.links.map((link) => ({ ...link, fresh: true })),
+      },
+    });
+    const says = document.body.textContent?.includes(
+      "The day you picked has passed and nothing has been sent. Pick a new day."
+    );
+    const offered = picked();
+    await press("Continue");
+    expect({
+      says,
+      offered,
+      saved: saved.map((plan) => plan.start),
+    }).toStrictEqual({
+      says: true,
+      offered: "Tuesday, November 24",
+      saved: ["2026-11-24"],
     });
   });
 
@@ -601,7 +633,7 @@ describe("the team step's first day, on the device's clock", () => {
       await send();
       expect({
         before: offered["Monday, November 23"],
-        said: said.includes("on Tuesday, November 24 at 09:00"),
+        said: said[0]?.startsWith("Tuesday, November 24 at 09:00: "),
         saved: saved.map((plan) => plan.start),
         // Core's own rule (onboarding/rpc.ts, savePlan): no start before today in UTC.
         taken: saved.every(
@@ -648,10 +680,6 @@ const leaderless = (given: SetupData): SetupData => ({
   },
 });
 
-/** What "What happens next" says under the plan. */
-const summary = (): string =>
-  document.querySelector("output")?.textContent?.trim() ?? "";
-
 describe("the team step's next, with no lead marked", () => {
   beforeEach(voiceRefused);
 
@@ -667,22 +695,24 @@ describe("the team step's next, with no lead marked", () => {
 
   it("says everyone taking part gets their link on the day, never that leads go first", async () => {
     await shown("en", { given: leaderless(data) });
-    const everyone = summary();
+    const everyone = nextSaid();
     await press("Start with some of the teams");
     await press("Ops");
-    const held = summary();
+    const held = nextSaid();
     expect({ everyone, held }).toStrictEqual({
-      everyone:
-        "Everyone taking part gets their link on Tuesday, November 24 at 09:00.",
-      held: "Everyone taking part in 1 team gets their link on Tuesday, November 24 at 09:00. Ops gets no link yet.",
+      everyone: ["Tuesday, November 24 at 09:00: 2 people get their link"],
+      held: [
+        "Tuesday, November 24 at 09:00: 1 person gets their link",
+        "Later: Ops, on a day you plan with Grasp’s team",
+      ],
     });
   });
 
   it("still says the leads go first where a team that goes has one", async () => {
     await shown("en");
-    expect(summary()).toBe(
-      "Leads get their link on Tuesday, November 24 at 09:00. Everyone else right after their lead has talked to me."
-    );
+    expect(nextSaid()).toStrictEqual([
+      "Tuesday, November 24 at 09:00: 2 team leads get their link",
+    ]);
   });
 });
 
@@ -713,7 +743,9 @@ describe("the leads step's list", () => {
 
   it("counts who it talks to in Dutch as one person or many, and calls a lead a teamleider", async () => {
     await shown("nl", { step: "leads", given: justAna, messages: dutch });
-    const one = document.body.textContent?.includes("1 persoon");
+    const one = document.body.textContent?.includes(
+      "Ik ga 1 persoon interviewen"
+    );
     act(() => {
       root?.unmount();
     });
@@ -721,9 +753,7 @@ describe("the leads step's list", () => {
     await shown("nl", { step: "leads", given: data, messages: dutch });
     expect({
       one,
-      many: document.body.textContent?.includes(
-        "2 mensen, en ik begin bij 2 teamleiders"
-      ),
+      many: document.body.textContent?.includes("Ik ga 2 mensen interviewen"),
     }).toStrictEqual({ one: true, many: true });
   });
 });

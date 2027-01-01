@@ -53,7 +53,7 @@ test("the admin goes through steps and back, with his voice on and off", async (
       asked.some(
         (line) =>
           line.text ===
-          "Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me."
+          "Where do you keep your documents and notes? Pick what you use. If I can connect it now, its sign-in opens right away. The rest I note down, and we connect it later. I only read what you share with me."
       )
     )
     .toBe(true);

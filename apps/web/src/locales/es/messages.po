@@ -832,6 +832,10 @@ msgstr "{current}/{count}"
 msgid "{cutOff, plural, one {# earlier run today isn't shown: only the latest fit} other {# earlier runs today aren't shown: only the latest fit}}"
 msgstr "{cutOff, plural, one {# ejecución anterior de hoy no se muestra: solo caben las más recientes} other {# ejecuciones anteriores de hoy no se muestran: solo caben las más recientes}}"
 
+#: src/onboarding/team-step.tsx
+msgid "{date} at {time}"
+msgstr "{date} a las {time}"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "{date} by {by}"
 msgstr "{date} por {by}"
@@ -973,22 +977,6 @@ msgstr "{found}, aprobado para {name}, ahora tiene un problema de seguridad cono
 #: src/onboarding/leads-step.tsx
 msgid "{foundCount, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
 msgstr "{foundCount, plural, =0 {No hay nadie con ese nombre} one {# persona encontrada} other {# personas encontradas}}"
-
-#: src/onboarding/team-step.tsx
-msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
-msgstr "{going, plural, one {Todas las personas que participan en # equipo reciben su enlace {when}.} other {Todas las personas que participan en # equipos reciben su enlace {when}.}}"
-
-#: src/onboarding/team-step.tsx
-msgid "{going, plural, one {The lead of # team gets their link {when}. Everyone else right after their lead has talked to me.} other {The leads of # teams get their link {when}. Everyone else right after their lead has talked to me.}}"
-msgstr "{going, plural, one {El responsable de # equipo recibe su enlace {when}. Los demás justo después de que su responsable haya hablado conmigo.} other {Los responsables de # equipos reciben su enlace {when}. Los demás justo después de que su responsable haya hablado conmigo.}}"
-
-#: src/onboarding/team-step.tsx
-msgid "{heldCount, plural, one {{heldNames} gets no link yet.} other {{heldNames} get no link yet.}}"
-msgstr "{heldCount, plural, one {{heldNames} aún no recibe enlace.} other {{heldNames} aún no reciben enlace.}}"
-
-#: src/onboarding/team-step.tsx
-msgid "{heldCount, plural, one {{heldNames} gets theirs {heldWhen}.} other {{heldNames} get theirs {heldWhen}.}}"
-msgstr "{heldCount, plural, one {{heldNames} lo recibe {heldWhen}.} other {{heldNames} lo reciben {heldWhen}.}}"
 
 #: src/brain/brain-chips.tsx
 #: src/brain/brain-source-contents.tsx
@@ -1154,6 +1142,10 @@ msgstr "{labInviteDays, plural, one {Grasp te envía un enlace privado por corre
 #: ../research/client/enroll.tsx
 msgid "{labInviteDays, plural, one {If {email} can take part, a private link is on its way. It works for # day. Look in your spam folder if it doesn’t arrive within a few minutes.} other {If {email} can take part, a private link is on its way. It works for # days. Look in your spam folder if it doesn’t arrive within a few minutes.}}"
 msgstr "{labInviteDays, plural, one {Si {email} puede participar, ya va de camino un enlace privado. Funciona durante # día. Si no llega en unos minutos, mira en la carpeta de spam.} other {Si {email} puede participar, ya va de camino un enlace privado. Funciona durante # días. Si no llega en unos minutos, mira en la carpeta de spam.}}"
+
+#: src/onboarding/team-step.tsx
+msgid "{leadCount, plural, one {# team lead gets their link} other {# team leads get their link}}"
+msgstr "{leadCount, plural, one {# responsable de equipo recibe su enlace} other {# responsables de equipo reciben su enlace}}"
 
 #: src/onboarding/ready-step.tsx
 msgid "{leadCount, plural, one {The team lead gets their link} other {The team leads get their link}}"
@@ -1853,6 +1845,7 @@ msgid "{names} use it"
 msgstr "{names} lo usan"
 
 #: src/onboarding/ready-step.tsx
+#: src/onboarding/team-step.tsx
 msgid "{names}, on a day you plan with Grasp’s team"
 msgstr "{names}, un día que planifiques con el equipo de Grasp"
 
@@ -1903,6 +1896,14 @@ msgstr "{open, plural, one {Hay una cosa esperándote.} other {Hay # cosas esper
 #: src/home/mail/mail-words.ts
 msgid "{others, plural, one {{name} and # more} other {{name} and # more}}"
 msgstr "{others, plural, one {{name} y # más} other {{name} y # más}}"
+
+#: src/onboarding/team-step.tsx
+msgid "{others, plural, one {# colleague, once their team lead has talked to me} other {# colleagues, each once their team lead has talked to me}}"
+msgstr "{others, plural, one {# compañero, cuando su responsable haya hablado conmigo} other {# compañeros, cuando su responsable haya hablado conmigo}}"
+
+#: src/onboarding/team-step.tsx
+msgid "{others, plural, one {# person gets their link} other {# people get their link}}"
+msgstr "{others, plural, one {# persona recibe su enlace} other {# personas reciben su enlace}}"
 
 #: src/apps/release-controls.tsx
 msgid "{others} hold the same code, also live or able to run, and are revoked with it."
@@ -1959,13 +1960,17 @@ msgstr "{people, plural, one {# persona} other {# personas}}"
 msgid "{people, plural, one {Asked for by # person} other {Asked for by # people}}"
 msgstr "{people, plural, one {Solicitada por # persona} other {Solicitada por # personas}}"
 
+#: src/onboarding/company-step.tsx
+msgid "{people} in {teams}"
+msgstr "{people} en {teams}"
+
+#: src/onboarding/company-step.tsx
+msgid "{people} in {teams}. Open a team to see who’s in it."
+msgstr "{people} en {teams}. Abre un equipo para ver quién está en él."
+
 #: src/onboarding/leads-step.tsx
 msgid "{people}, starting with {first}"
 msgstr "{people}, y empiezo por {first}"
-
-#: src/onboarding/company-step.tsx
-msgid "{peopleText} in {teamsText}"
-msgstr "{peopleText} en {teamsText}"
 
 #: src/frame/ui-words.tsx
 msgid "{percent} context"
@@ -2269,12 +2274,16 @@ msgid "{table} needs a change in code before this can be published."
 msgstr "{table} necesita un cambio en el código antes de poder publicarse."
 
 #: src/onboarding/leads-step.tsx
-msgid "{taking, plural, one {# person} other {# people}}"
-msgstr "{taking, plural, one {# persona} other {# personas}}"
+msgid "{taking, plural, one {I’ll interview # person} other {I’ll interview # people}}"
+msgstr "{taking, plural, one {Voy a entrevistar a # persona} other {Voy a entrevistar a # personas}}"
 
 #: src/onboarding/people-rows.tsx
 msgid "{taking} of {count}"
 msgstr "{taking} de {count}"
+
+#: src/onboarding/leads-step.tsx
+msgid "{taking} of {foundCount}"
+msgstr "{taking} de {foundCount}"
 
 #: src/brain/interview-teams.tsx
 #: src/brain/interviews.tsx
@@ -2682,10 +2691,6 @@ msgstr "El servidor de un conector cambió sus herramientas"
 msgid "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
 msgstr "Una copia de todo lo que el Cerebro guarda solo para ti: tus propias fuentes y lo que recuerda de ellas. Solo tú puedes crearla y descargarla, y se elimina cuando se borran tus datos."
 
-#: src/onboarding/company-step.tsx
-msgid "A CSV or Excel file, one row per person"
-msgstr "Un archivo CSV o Excel, una fila por persona"
-
 #: src/home/home-handover-body.tsx
 msgid "A customer’s data is being removed. After that you see what waits."
 msgstr "Se están eliminando los datos de un cliente. Después verás lo que espera."
@@ -2988,9 +2993,10 @@ msgstr "Un Soul es un miembro del equipo con una sola tarea, como responder a la
 msgid "A spoken interview about your work"
 msgstr "Una entrevista hablada sobre tu trabajo"
 
+#: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
-msgid "A staff list as a CSV or Excel file, a row per person"
-msgstr "Una lista de personal en CSV o Excel, una fila por persona"
+msgid "A staff list, as a CSV or Excel file with one row per person"
+msgstr "Una lista de personal en CSV o Excel, con una fila por persona"
 
 #: src/errors/error-words.ts
 msgid "A step of this workflow failed."
@@ -3512,10 +3518,6 @@ msgid "Add another Google account"
 msgstr "Añadir otra cuenta de Google"
 
 #: src/onboarding/company-step.tsx
-msgid "Add another list"
-msgstr "Añadir otra lista"
-
-#: src/onboarding/company-step.tsx
 msgid "Add another Microsoft account"
 msgstr "Añadir otra cuenta de Microsoft"
 
@@ -3606,8 +3608,10 @@ msgstr "Añadir opción"
 msgid "Add path"
 msgstr "Añadir ruta"
 
+#: src/onboarding/company-step.tsx
 #: src/onboarding/leads-step.tsx
 #: src/onboarding/people-add.tsx
+#: src/onboarding/team-step.tsx
 msgid "Add people"
 msgstr "Añadir personas"
 
@@ -3756,10 +3760,6 @@ msgstr "Añade qué escribir"
 #: src/decisions/binding-approvals.tsx
 msgid "Add who answers"
 msgstr "Añadir quién responde"
-
-#: src/onboarding/leads-step.tsx
-msgid "Add your people first."
-msgstr "Añade primero a tu gente."
 
 #: src/home/mail/mail-compose.tsx
 msgid "Add your signature"
@@ -3911,10 +3911,6 @@ msgstr "Añade {field} a {table}."
 msgid "Adds the table {table}."
 msgstr "Añade la tabla {table}."
 
-#: src/onboarding/company-step.tsx
-msgid "Adds to the people I have."
-msgstr "Se suma a las personas que ya tengo."
-
 #: src/home/mail/mail-actions.tsx
 msgid "Adjust in chat"
 msgstr "Ajustar en el chat"
@@ -3968,6 +3964,10 @@ msgstr "Tras una actualización de Grasp, la versión de tu equipo ya no se abre
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Tras el paso {position}, algunos pasan a {system}: {step}"
+
+#: src/onboarding/team-step.tsx
+msgid "After that"
+msgstr "Después"
 
 #: src/activity/audit-event.tsx
 #: src/chat/chat-scope.ts
@@ -7994,6 +7994,10 @@ msgstr "Conectar Cerebro"
 msgid "Connect this before this app can use it."
 msgstr "Conecta esto antes de que esta app pueda usarlo."
 
+#: src/onboarding/company-step.tsx
+msgid "Connect your {signIn} account and I’ll read the names, email addresses, teams, job titles and managers. Nothing else. A staff list works too."
+msgstr "Conecta tu cuenta de {signIn} y leeré los nombres, correos, equipos, puestos y responsables. Nada más. También sirve una lista de personal."
+
 #: src/teammates/details/calendars.tsx
 msgid "Connect your calendar"
 msgstr "Conectar tu calendario"
@@ -8006,6 +8010,10 @@ msgstr "Conecta tu correo y tu calendario"
 #: src/teammates/soul-apps.tsx
 msgid "Connect your mail"
 msgstr "Conecta tu correo"
+
+#: src/onboarding/company-step.tsx
+msgid "Connect your work account and I’ll read the names, email addresses, teams, job titles and managers. Nothing else. A staff list works too."
+msgstr "Conecta tu cuenta de trabajo y leeré los nombres, correos, equipos, puestos y responsables. Nada más. También sirve una lista de personal."
 
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
@@ -9846,6 +9854,10 @@ msgstr "Hacer"
 msgid "Do something outside Grasp"
 msgstr "Hacer algo fuera de Grasp"
 
+#: src/onboarding/documents-step.tsx
+msgid "Do you have anything on paper about how you work? A process, an onboarding guide or a price list, for example. Drop it here and I’ll read it before I talk to your people. Then I don’t have to ask them what’s already written down."
+msgstr "¿Tienes algo escrito sobre cómo trabajáis? Un proceso, una guía de bienvenida o una lista de precios, por ejemplo. Déjalo aquí y lo leeré antes de hablar con tu gente. Así no tendré que preguntar lo que ya está escrito."
+
 #: src/frame/panels/head.tsx
 msgid "Dock beside the page"
 msgstr "Acoplar junto a la página"
@@ -9935,7 +9947,9 @@ msgstr "hecho"
 #: src/home/home-list.tsx
 #: src/home/mail/mail-body.tsx
 #: src/home/mail/mail-words.ts
+#: src/onboarding/company-step.tsx
 #: src/onboarding/leads-step.tsx
+#: src/onboarding/team-step.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
 #: src/teammates/draft-body.tsx
@@ -10272,6 +10286,10 @@ msgstr "Suelta archivos aquí o <0>explora</0>"
 #: src/brain/sources-page.tsx
 msgid "Drop files to import into Sources"
 msgstr "Suelta los archivos para importarlos a Fuentes"
+
+#: src/onboarding/company-step.tsx
+msgid "Drop in a staff list, with one row per person."
+msgstr "Deja aquí una lista de personal, con una fila por persona."
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Drop more files, or add another"
@@ -10907,6 +10925,7 @@ msgstr "Borrar…"
 
 #: src/apps/app-data-confirmation.tsx
 #: src/onboarding/people-rows.tsx
+#: src/onboarding/who-is-in.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/erasures.tsx
 msgid "Erased"
@@ -11202,6 +11221,10 @@ msgstr "Los demás, en cuanto su responsable haya hablado conmigo"
 msgid "Everyone found"
 msgstr "Todas las personas encontradas"
 
+#: src/onboarding/team-step.tsx
+msgid "Everyone gets a personal link and talks to me when it suits them, in about 20 minutes."
+msgstr "Cada persona recibe un enlace propio y habla conmigo cuando le venga bien. Son unos 20 minutos."
+
 #: src/onboarding/ready-step.tsx
 msgid "Everyone gets their link"
 msgstr "Todos reciben su enlace"
@@ -11258,10 +11281,6 @@ msgstr "Todos en este equipo podrán usar {label} en sus propios chats, con todo
 msgid "Everyone it is shared with can open it once it is published."
 msgstr "Todas las personas con quienes se comparte pueden abrirla en cuanto se publique."
 
-#: src/onboarding/team-step.tsx
-msgid "Everyone taking part gets their link {when}."
-msgstr "Todas las personas que participan reciben su enlace {when}."
-
 #: src/brain/interview-teams.tsx
 msgid "Everyone talked"
 msgstr "Todos hablaron"
@@ -11300,10 +11319,6 @@ msgstr "Desaparece todo lo que se le pidió a {name} y lo que escribió para est
 #: src/brain/brain.ts
 msgid "Everything Grasp learned about {company}, each fact traceable to the conversation, document or connection it came from."
 msgstr "Todo lo que Grasp aprendió sobre {company}, cada dato rastreable hasta la conversación, el documento o la conexión de donde vino."
-
-#: src/onboarding/setup-steps.tsx
-msgid "Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI."
-msgstr "Todo lo que hago —leer tus documentos, realizar las entrevistas y preparar el plan— funciona con IA."
 
 #: src/workflows/kind-parts.tsx
 msgid "Everything it's given"
@@ -12671,12 +12686,12 @@ msgid "Good to know"
 msgstr "Conviene saber"
 
 #: src/onboarding/welcome-step.tsx
-msgid "Good to meet you, {admin}. I’ll guide you through setting up Grasp. It only takes a few minutes. Shall we?"
-msgstr "Encantado de conocerte, {admin}. Te acompaño para preparar Grasp. Solo lleva unos minutos. ¿Empezamos?"
+msgid "Good to meet you, {admin}."
+msgstr "Encantado de conocerte, {admin}."
 
 #: src/onboarding/welcome-step.tsx
-msgid "Good to meet you. I’ll guide you through setting up Grasp. It only takes a few minutes. Shall we?"
-msgstr "Encantado de conocerte. Te acompaño para preparar Grasp. Solo lleva unos minutos. ¿Empezamos?"
+msgid "Good to meet you."
+msgstr "Encantado de conocerte."
 
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
@@ -12744,10 +12759,6 @@ msgstr "Grasp AI"
 #: src/settings/ai-providers.tsx
 msgid "Grasp AI becomes the default for chats, apps, and workflows, using {model}, up to {limit} a month."
 msgstr "Grasp AI será la opción predeterminada para los chats, las aplicaciones y los flujos de trabajo. Usará {model}, con un límite mensual de {limit}."
-
-#: src/onboarding/setup-steps.tsx
-msgid "Grasp AI is ready right away. You can also use your company’s own key."
-msgstr "Grasp AI está lista al instante. También puedes usar la clave de tu empresa."
 
 #: src/onboarding/setup-steps.tsx
 #: src/settings/ai-providers.tsx
@@ -14083,6 +14094,10 @@ msgstr "Te pregunto antes qué temas y empresas seguir."
 msgid "I break down tenders and draft answers."
 msgstr "Desgloso licitaciones y preparo las respuestas."
 
+#: src/onboarding/team-step.tsx
+msgid "I can’t send invitations yet, because I don’t know who works here. Add your people first and you can pick the day here. Or plan it with Grasp’s team."
+msgstr "Todavía no puedo enviar invitaciones porque no sé quién trabaja aquí. Añade primero a tu gente y podrás elegir el día aquí. O planifícalo con el equipo de Grasp."
+
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
 msgid "I could not find the columns. The first row should name them: name, email, team and job."
@@ -14116,6 +14131,14 @@ msgstr "No pude leer este"
 #: src/onboarding/last-screen.tsx
 msgid "I couldn’t save that you’ve finished. Try again in a moment."
 msgstr "No pude guardar que has terminado. Inténtalo de nuevo en un momento."
+
+#: src/onboarding/leads-step.tsx
+msgid "I don’t know anyone yet. Add the people I should interview, by email or with a staff list. Then mark who leads each team. I talk to them first, so they know about this before their team does."
+msgstr "Todavía no conozco a nadie. Añade a las personas que debo entrevistar, por correo o con una lista de personal. Después marca quién dirige cada equipo. Hablo primero con ellos, para que lo sepan antes que su equipo."
+
+#: src/onboarding/leads-step.tsx
+msgid "I don’t know anyone yet. Add the people I should interview."
+msgstr "Todavía no conozco a nadie. Añade a las personas que debo entrevistar."
 
 #: src/teammates/ready.ts
 msgid "I draft answers to everyday colleague questions."
@@ -14165,9 +14188,13 @@ msgstr "Borro todo lo que tu Cerebro guarda de tus equipos, también cada versi�
 msgid "I found nobody in {signIn}."
 msgstr "No encontré a nadie en {signIn}."
 
-#: src/onboarding/sources-step.tsx
-msgid "I only read what you share."
-msgstr "Solo leo lo que compartes."
+#: src/onboarding/setup-steps.tsx
+msgid "I need AI to read your documents, hold the interviews and write your report."
+msgstr "Necesito IA para leer vuestros documentos, hacer las entrevistas y escribir tu informe."
+
+#: src/onboarding/documents-step.tsx
+msgid "I read it before I talk to your people, so I don’t ask what’s already written down."
+msgstr "Lo leo antes de hablar con tu gente, para no preguntar lo que ya está escrito."
 
 #: src/teammates/ready.ts
 msgid "I track what changes in your market."
@@ -14189,6 +14216,22 @@ msgstr "Escribo el resumen semanal de tus apps."
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "Eliminaré la conversación y todo lo que aprendí de ella, incluido lo guardado en tu Cerebro. Sabré menos sobre tu empresa, lo que podría retrasar el inicio de Grasp. Esta acción no se puede deshacer."
 
+#: src/onboarding/welcome-step.tsx
+msgid "I’ll get Grasp ready with you. It takes a few minutes."
+msgstr "Preparo Grasp contigo. Son unos minutos."
+
+#: src/onboarding/leads-step.tsx
+msgid "I’ll interview everyone who is ticked here. They come from {signIn}. Untick anyone who shouldn’t take part. Open a team to mark its lead with the star. I talk to the leads first, so they know about this before their team does."
+msgstr "Voy a entrevistar a todas las personas marcadas aquí. Vienen de {signIn}. Desmarca a quien no participe. Abre un equipo para señalar con la estrella a su responsable. Hablo primero con los responsables, para que lo sepan antes que su equipo."
+
+#: src/onboarding/leads-step.tsx
+msgid "I’ll interview everyone who is ticked here. They come from your staff list. Untick anyone who shouldn’t take part. Open a team to mark its lead with the star. I talk to the leads first, so they know about this before their team does."
+msgstr "Voy a entrevistar a todas las personas marcadas aquí. Vienen de tu lista de personal. Desmarca a quien no participe. Abre un equipo para señalar con la estrella a su responsable. Hablo primero con los responsables, para que lo sepan antes que su equipo."
+
+#: src/onboarding/company-step.tsx
+msgid "I’ll interview them about their work. Nobody hears from me until you’ve picked a day."
+msgstr "Los voy a entrevistar sobre su trabajo. Nadie sabrá de mí hasta que elijas un día."
+
 #: src/teammates/creator.tsx
 msgid "I’ll pass that on to {name}. Anything else?"
 msgstr "Se lo digo a {name}. ¿Algo más?"
@@ -14196,6 +14239,10 @@ msgstr "Se lo digo a {name}. ¿Algo más?"
 #: src/teammates/draft-review.tsx
 msgid "I’ll send it"
 msgstr "Lo envío yo"
+
+#: src/onboarding/welcome-step.tsx
+msgid "I’ll talk to your people about their work and show you what can be easier. Getting that ready takes a few minutes."
+msgstr "Voy a hablar con tu gente sobre su trabajo y te mostraré qué puede ser más fácil. Prepararlo lleva unos minutos."
 
 #: src/home/home-done.tsx
 msgid "I'll wait here for the next task."
@@ -14245,6 +14292,10 @@ msgstr "Estoy listo"
 #: src/teammates/creator.tsx
 msgid "I’m writing down how {name} will work. One moment."
 msgstr "Estoy escribiendo cómo trabajará {name}. Un momento."
+
+#: src/onboarding/team-step.tsx
+msgid "I’ve written a message you can send them"
+msgstr "He escrito un mensaje que puedes enviarles"
 
 #: src/teammates/creator.tsx
 msgid "I’ve written that down for {name}. Anything else?"
@@ -14725,6 +14776,10 @@ msgstr "no es"
 msgctxt "a table filter"
 msgid "is not"
 msgstr "no es"
+
+#: src/onboarding/company-step.tsx
+msgid "Is this everyone?"
+msgstr "¿Están todos?"
 
 #: src/workflows/example-workflow.ts
 msgid "Is this reply ready to send?"
@@ -15578,6 +15633,7 @@ msgid "Last used"
 msgstr "Último usado"
 
 #: src/onboarding/ready-step.tsx
+#: src/onboarding/team-step.tsx
 msgctxt "the setup's last screen"
 msgid "Later"
 msgstr "Más tarde"
@@ -15598,10 +15654,6 @@ msgstr "Responsable"
 msgctxt "what the Brain remembers about something"
 msgid "Lead"
 msgstr "Responsable"
-
-#: src/onboarding/team-step.tsx
-msgid "Leads get their link {when}. Everyone else right after their lead has talked to me."
-msgstr "Los responsables reciben su enlace {when}. Los demás justo después de que su responsable haya hablado conmigo."
 
 #: src/teammates/look-picker.tsx
 msgctxt "a teammate's colour"
@@ -17672,18 +17724,6 @@ msgstr "próxima vez: mañana"
 msgid "Next week"
 msgstr "La próxima semana"
 
-#: src/onboarding/company-step.tsx
-msgid "Next, let’s bring in your company directory. Connect your {signIn} account so I can see who works where—that way I’ll know who to reach out to later."
-msgstr "Ahora vamos a importar el directorio de tu empresa. Conecta tu cuenta de {signIn} para que vea quién trabaja en cada equipo y sepa con quién hablar después."
-
-#: src/onboarding/company-step.tsx
-msgid "Next, let’s bring in your company directory. Connect your work account so I can see who works where—that way I’ll know who to reach out to later."
-msgstr "Ahora vamos a importar el directorio de tu empresa. Conecta tu cuenta de trabajo para que vea quién trabaja en cada equipo y sepa con quién hablar después."
-
-#: src/onboarding/sources-step.tsx
-msgid "Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me."
-msgstr "Ahora conectemos las herramientas donde tu equipo guarda archivos e información, como discos compartidos, wikis o canales. Selecciona las que usáis; solo leeré lo que compartas expresamente conmigo."
-
 #: src/teammates/creator.tsx
 msgid "Nice try. I’ll wait for one you’d say to a customer."
 msgstr "Buen intento. Espero uno que dirías delante de un cliente."
@@ -18391,6 +18431,10 @@ msgstr "Todavía no ha hablado nadie."
 #: src/workflows/person-field.tsx
 msgid "Nobody has that name."
 msgstr "Nadie tiene ese nombre."
+
+#: src/onboarding/company-step.tsx
+msgid "Nobody hears from me until you’ve picked a day."
+msgstr "Nadie sabrá de mí hasta que elijas un día."
 
 #: src/teammates/company.tsx
 msgid "Nobody here has a Soul yet."
@@ -19189,22 +19233,6 @@ msgstr "Ahora"
 msgid "Now at {step}."
 msgstr "Ahora en {step}."
 
-#: src/onboarding/leads-step.tsx
-msgid "Now for the people I’ll be talking to. Everyone from your staff list is already here. Untick anyone who shouldn’t take part, and mark who leads each team. I always start with the leads, so they hear about this before their team does. Someone missing? Add them by email."
-msgstr "Ahora, las personas con las que voy a hablar. Todas las de tu lista de personal ya están aquí. Desmarca a quien no deba participar y marca quién lidera cada equipo. Siempre empiezo por los responsables, para que se enteren antes que su equipo. ¿Falta alguien? Añádelo por correo."
-
-#: src/onboarding/leads-step.tsx
-msgid "Now for the people I’ll be talking to. I don’t have anyone yet, so add them here by email, or drop in a staff list if you have one. Then mark who leads each team. I always start with the leads, so they hear about this before their team does."
-msgstr "Ahora, las personas con las que voy a hablar. Todavía no tengo a nadie, así que añádelas aquí por correo, o sube una lista de personal si tienes una. Luego marca quién lidera cada equipo. Siempre empiezo por los responsables, para que se enteren antes que su equipo."
-
-#: src/onboarding/leads-step.tsx
-msgid "Now let’s decide who I’ll be talking to. Everyone from {signIn} is already here—just untick anyone who shouldn’t be included, and mark each team’s leads, as many as it has. I always speak with leads first so they know what’s coming before their team does. Missing someone? Add them by email."
-msgstr "Ahora decidamos con quién voy a hablar. Todos los de {signIn} ya están aquí: desmarca a quien no deba participar y marca a los responsables de cada equipo, tantos como tenga. Siempre hablo primero con los responsables para que sepan qué esperar antes que su equipo. ¿Falta alguien? Añádelo por correo."
-
-#: src/onboarding/company-step.tsx
-msgid "Now let’s get to know your company. A staff list works fine for that, one row per person with their team and job. Don’t have one at hand? No problem, skip it and we’ll sort it out together."
-msgstr "Vamos a conocer tu empresa. Para eso basta con una lista de personal, una fila por persona con su equipo y su puesto. ¿No tienes una a mano? No pasa nada, sáltalo y lo resolvemos juntos."
-
 #: src/interview/words.ts
 msgid "Number"
 msgstr "Cifra"
@@ -19302,10 +19330,6 @@ msgctxt "a trigger that is turned on"
 msgid "On"
 msgstr "Activado"
 
-#: src/onboarding/team-step.tsx
-msgid "on {date} at {time}"
-msgstr "el {date} a las {time}"
-
 #: src/settings/audit-chain.tsx
 msgid "On {time}, the chain broke at entry {entry}: nothing from there on is verified. {reason}"
 msgstr "El {time}, la cadena se rompió en la entrada {entry}: nada desde ahí está verificado. {reason}"
@@ -19393,6 +19417,10 @@ msgstr "En esta página"
 #: src/workflows/test-draft.tsx
 msgid "On what the run of {when} started with. Nothing was sent, and nobody was asked."
 msgstr "Con los datos iniciales de la ejecución de {when}. No se ha enviado nada ni se ha preguntado a nadie."
+
+#: src/onboarding/team-step.tsx
+msgid "On which day shall I send the invitations?"
+msgstr "¿Qué día envío las invitaciones?"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "how a workflow stands: live, never run"
@@ -20075,7 +20103,6 @@ msgstr "Opción {place}"
 msgid "Options"
 msgstr "Opciones"
 
-#: src/onboarding/people-add.tsx
 #: src/sign-in/sign-in.tsx
 msgid "or"
 msgstr "o"
@@ -20432,8 +20459,8 @@ msgid "Paste their message, or say what to write"
 msgstr "Pega su mensaje o di qué escribir"
 
 #: src/onboarding/people-add.tsx
-msgid "Paste their work email addresses, as many as you like."
-msgstr "Pega sus correos de trabajo, todos los que quieras."
+msgid "Paste their work email addresses, or drop in a staff list."
+msgstr "Pega sus correos de trabajo o deja una lista de personal."
 
 #: src/teammates/soul-page.tsx
 msgid "Paste what the customer wants and add your price list. It works out every line and writes the quote."
@@ -20579,6 +20606,7 @@ msgstr "personas"
 #: src/activity/audit-log.tsx
 #: src/chat/composer/mentions.tsx
 #: src/onboarding/leads-step.tsx
+#: src/onboarding/who-is-in.tsx
 #: src/people/people-teams-picker.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/workflows/person-field.tsx
@@ -20628,6 +20656,10 @@ msgstr "Cada persona inicia sesión con su propia cuenta en el servicio."
 #: src/workflows/waiting-access.tsx
 msgid "People start it by hand. It can start by itself too."
 msgstr "Se inicia a mano. También puede iniciarse solo."
+
+#: src/onboarding/team-step.tsx
+msgid "People talk more openly when they hear about me from you first. Change it as you like and send it from your own email."
+msgstr "La gente cuenta más si primero oye hablar de mí por ti. Cámbialo como quieras y envíalo desde tu propio correo."
 
 #: src/settings/team-members-dialog.tsx
 msgid "People to tick"
@@ -20765,6 +20797,10 @@ msgstr "Elige uno"
 #: src/apps/field-editor.tsx
 msgid "Pick what it holds. You can change it later."
 msgstr "Elige qué contiene. Puedes cambiarlo más tarde."
+
+#: src/onboarding/sources-step.tsx
+msgid "Pick what you use, so I can learn how you work. I only read what you share with me."
+msgstr "Elige lo que usáis y así aprendo cómo trabajáis. Solo leo lo que compartes conmigo."
 
 #: ../research/client/enroll.tsx
 msgid "Pick whom to play from the list."
@@ -21902,10 +21938,6 @@ msgstr "Listo"
 #: src/teammates/soul-page.tsx
 msgid "Ready for you"
 msgstr "Listo para ti"
-
-#: src/onboarding/ai-choice.tsx
-msgid "Ready right away"
-msgstr "Lista al instante"
 
 #: src/teammates/desk.tsx
 msgid "Ready to check: {subject}"
@@ -24318,9 +24350,8 @@ msgid "See all: {of}"
 msgstr "Ver todo: {of}"
 
 #: src/onboarding/company-step.tsx
-#: src/onboarding/people-add.tsx
-msgid "See an example"
-msgstr "Ver un ejemplo"
+msgid "See an example staff list"
+msgstr "Ver un ejemplo de lista de personal"
 
 #: src/teammates/soul-page.tsx
 msgid "See earlier work"
@@ -24549,10 +24580,6 @@ msgstr "Enviar sus enlaces ahora"
 #: src/home/mail/mail-compose.tsx
 msgid "Send without it"
 msgstr "Enviar sin ella"
-
-#: src/onboarding/team-step.tsx
-msgid "Send your team this message first. Grasp’s staff pick the interview day with you."
-msgstr "Antes, envía este mensaje a tu equipo. El equipo de Grasp elige contigo el día de las entrevistas."
 
 #: src/workflows/sample-email-fields.tsx
 #: src/workflows/trigger-inputs.ts
@@ -26094,7 +26121,7 @@ msgstr "Empezar de nuevo"
 msgid "Start the run"
 msgstr "Iniciar la ejecución"
 
-#: src/onboarding/send-plan-form.tsx
+#: src/onboarding/team-step.tsx
 msgid "Start with some of the teams"
 msgstr "Empezar con algunos equipos"
 
@@ -26955,6 +26982,7 @@ msgid "Team for {who}"
 msgstr "Equipo para {who}"
 
 #: src/onboarding/people-rows.tsx
+#: src/onboarding/who-is-in.tsx
 msgid "Team lead"
 msgstr "Responsable de equipo"
 
@@ -26981,6 +27009,7 @@ msgstr "Tamaño del equipo desconocido."
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx
 #: src/brain/organize-spaces-dialog.tsx
+#: src/onboarding/who-is-in.tsx
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
 #: src/routes/_shell.settings.teams.tsx
@@ -27038,6 +27067,10 @@ msgstr "Dile a Grasp en el chat qué cambiar y luego compártela con tu equipo."
 #: src/teammates/creator.tsx
 msgid "Tell Stephen"
 msgstr "Díselo a Stephen"
+
+#: src/onboarding/team-step.tsx
+msgid "Tell your team before that day. I’ve written a message you can send them."
+msgstr "Cuéntaselo a tu equipo antes de ese día. He escrito un mensaje que puedes enviarles."
 
 #: src/onboarding/team-step.tsx
 msgid "Tell your team first"
@@ -27355,12 +27388,12 @@ msgid "That’s everything I need from you for now. I’m working through your t
 msgstr "Eso es todo lo que necesito de ti por ahora. Voy procesando las entrevistas de tu equipo a medida que llegan, y te avisaré cuando puedas empezar a usar Grasp."
 
 #: src/onboarding/ready-step.tsx
-msgid "That’s everything I need from you. From here on, Grasp is all yours."
-msgstr "Eso es todo lo que necesito de ti. A partir de ahora, Grasp es todo tuyo."
-
-#: src/onboarding/ready-step.tsx
 msgid "That’s everything I need from you. Grasp opens for you and your team soon."
 msgstr "Eso es todo lo que necesito de ti. Grasp se abrirá pronto para ti y tu equipo."
+
+#: src/onboarding/ready-step.tsx
+msgid "That’s everything I need from you. You can start using Grasp now."
+msgstr "Eso es todo lo que necesito de ti. Ya puedes empezar a usar Grasp."
 
 #: src/interview/guide.tsx
 msgid "That’s it. No wrong answers."
@@ -27844,6 +27877,10 @@ msgstr "Los datos cambiaron mientras se cargaban. Vuelve a intentarlo."
 msgid "The data isn't JSON."
 msgstr "Los datos no son JSON."
 
+#: src/onboarding/team-step.tsx
+msgid "The day you picked has passed and nothing has been sent. Pick a new day."
+msgstr "El día que elegiste ya pasó y no se ha enviado nada. Elige otro día."
+
 #: src/settings/ai-providers.tsx
 msgid "The default for chats, apps, and workflows."
 msgstr "El modelo predeterminado para los chats, las aplicaciones y los flujos de trabajo."
@@ -27968,6 +28005,10 @@ msgstr "El filtro oculta apps llamadas «{asked}»: elige Cualquier estado."
 msgid "The first answer counts. People can't answer their own request."
 msgstr "Cuenta la primera respuesta. Nadie puede responder a su propia solicitud."
 
+#: src/onboarding/team-step.tsx
+msgid "The first invitations went out on {day} at {time}, so that day can’t be changed anymore."
+msgstr "Las primeras invitaciones salieron el {day} a las {time}, así que ese día ya no se puede cambiar."
+
 #: src/workflows/formula-editor.tsx
 msgid "The first item that matches"
 msgstr "El primer elemento que coincide"
@@ -28012,14 +28053,6 @@ msgstr "La entrevista trata sobre"
 #: src/interview/sound-check.tsx
 msgid "The interview is spoken. Make sure {who} can hear you and you can hear {who}. Headphones and a quiet room work best."
 msgstr "La entrevista es hablada. Asegúrate de que {who} te oye y de que tú oyes a {who}. Lo mejor es usar auriculares y estar en una sala tranquila."
-
-#: src/onboarding/team-step.tsx
-msgid "The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it."
-msgstr "Los enlaces de las entrevistas ya se enviaron, así que el día se queda como está. Tu mensaje para el equipo sigue aquí por si lo necesitas."
-
-#: src/onboarding/team-step.tsx
-msgid "The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team."
-msgstr "Los enlaces de las entrevistas ya se enviaron, así que su día ya no se puede cambiar. Puedes seguir copiando tu mensaje para el equipo."
 
 #: src/interview/page.tsx
 msgid "The interviews are over."
@@ -28653,9 +28686,17 @@ msgstr "Aún no hay ningún plan. Activa Plan en el chat y di qué debe hacer la
 msgid "There's no text in this to save."
 msgstr "Aquí no hay texto que guardar."
 
+#: src/onboarding/team-step.tsx
+msgid "There’s nobody to invite yet. Add your people first and you can pick the day here. Or plan it with Grasp’s team."
+msgstr "Todavía no hay nadie a quien invitar. Añade primero a tu gente y podrás elegir el día aquí. O planifícalo con el equipo de Grasp."
+
 #: src/workflows/test-draft.tsx
 msgid "These are tests: nothing is sent. Open one to see its result and the steps it took."
 msgstr "Son pruebas: no se envía nada. Abre una para ver su resultado y los pasos que ha seguido."
+
+#: src/onboarding/company-step.tsx
+msgid "These are the people I have. Open a team to see who’s in it. Is someone missing? Then add them here."
+msgstr "Estas son las personas que tengo. Abre un equipo para ver quién está en él. ¿Falta alguien? Añádelo aquí."
 
 #: src/onboarding/people-add.tsx
 msgid "These aren’t email addresses: {addresses}."
@@ -28700,6 +28741,10 @@ msgstr "No puede responder a su propia solicitud."
 #: src/drafts/draft-history.tsx
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
 msgstr "Desaparecen, para todos los que lo construyen. Su historial en Ajustes los conserva, así que puedes recuperarlos."
+
+#: src/onboarding/company-step.tsx
+msgid "They join the {people} I already have."
+msgstr "Se suman a las {people} que ya tengo."
 
 #: src/teammates/orphaned-teammates-note.tsx
 msgid "They look after {all}. Without them that work pauses until you choose a new owner in Souls."
@@ -29561,10 +29606,6 @@ msgstr "Esta es una respuesta de ejemplo fija de «{from}»."
 #: src/workflows/test-start.tsx
 msgid "This is a fixed sample answer from “{from}”. Changing what the test starts with won’t change it."
 msgstr "Esta es una respuesta de ejemplo fija de «{from}». No cambia si modificas los datos iniciales de la prueba."
-
-#: src/onboarding/documents-step.tsx
-msgid "This is a great moment to give me some context. A process doc, onboarding guide, or price list helps me understand your day-to-day. The more context I have upfront, the sharper my questions to your team will be."
-msgstr "Es un buen momento para darme algo de contexto. Un documento de procesos, una guía de incorporación o una lista de precios me ayuda a entender vuestro día a día. Cuanto más contexto tenga, más precisas serán mis preguntas al equipo."
 
 #: src/errors/error-words.ts
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
@@ -30490,6 +30531,10 @@ msgstr "Hasta la entrada {through}…"
 msgctxt "how search found a memory"
 msgid "Through what you asked about"
 msgstr "Por lo que preguntaste"
+
+#: src/onboarding/ai-choice.tsx
+msgid "Through your company’s own account with an AI provider"
+msgstr "Con la cuenta propia de tu empresa en un proveedor de IA"
 
 #: src/teammates/unfinished.tsx
 msgid "Throw away {name}"
@@ -31428,6 +31473,10 @@ msgstr "Evento ilegible"
 msgid "Unsave"
 msgstr "Quitar marcador"
 
+#: src/onboarding/leads-step.tsx
+msgid "Untick anyone who shouldn’t take part."
+msgstr "Desmarca a quien no participe."
+
 #: src/workflows/canvas/step-summaries.ts
 msgid "Until {date}"
 msgstr "Hasta {date}"
@@ -32364,6 +32413,10 @@ msgstr "Formas de empezar"
 msgid "Ways to rewrite"
 msgstr "Opciones para reformular"
 
+#: src/onboarding/ai-choice.tsx
+msgid "We arrange it, and it works right away"
+msgstr "Nos encargamos nosotros y funciona al momento"
+
 #: ../research/client/screens.tsx
 #: src/interview/closed.tsx
 msgid "We couldn’t confirm your choice. Please try again."
@@ -32383,8 +32436,8 @@ msgid "We couldn’t save your agreement. Check your connection and try again."
 msgstr "No hemos podido guardar tu consentimiento. Revisa tu conexión e inténtalo de nuevo."
 
 #: src/onboarding/ready-step.tsx
-msgid "We go through the report together"
-msgstr "Repasamos juntos el informe"
+msgid "We go through your report: what takes time and what can be easier"
+msgstr "Repasamos tu informe: qué lleva tiempo y qué puede ser más fácil"
 
 #: src/errors/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
@@ -32413,14 +32466,6 @@ msgstr "Te enviaremos un recordatorio con este mismo enlace. Sigue abierto hasta
 #: src/home/home-done.tsx
 msgid "We'll wait here for the next task."
 msgstr "Aquí esperamos la próxima tarea."
-
-#: src/onboarding/team-step.tsx
-msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you."
-msgstr "Ya casi estamos. Antes de contactar con nadie, ayuda que primero sepan de mí por ti. La gente se abre mucho más cuando sabe por qué pregunto. Así que envíales tú este mensaje, y el equipo de Grasp planificará contigo el día en que empiezo."
-
-#: src/onboarding/team-step.tsx
-msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
-msgstr "Ya casi estamos. Antes de contactar con nadie, ayuda que primero sepan de mí por ti. La gente se abre mucho más cuando sabe por qué pregunto. Así que envíales tú este mensaje y luego elige el día en que puedo empezar."
 
 #: src/activity/audit-words.ts
 msgid "Web search failed"
@@ -32546,10 +32591,6 @@ msgstr "No se ha podido cargar el gasto de las aplicaciones, así que aquí no a
 #: src/workflows/insert-data.tsx
 msgid "What arrived"
 msgstr "Qué llegó"
-
-#: src/onboarding/company-step.tsx
-msgid "What came in"
-msgstr "Lo que llegó"
 
 #: src/workflows/test-outcome.tsx
 msgid "What came of it can't be shown: it's no longer kept, or you don't have access to everything this workflow used."
@@ -33225,8 +33266,8 @@ msgid "When off, Stephen only answers questions."
 msgstr "Si está desactivado, Stephen solo responde preguntas."
 
 #: src/onboarding/team-step.tsx
-msgid "When shall I start?"
-msgstr "¿Cuándo empiezo?"
+msgid "When shall I send the invitations?"
+msgstr "¿Cuándo envío las invitaciones?"
 
 #: src/apps/field-editor.tsx
 msgid "When the linked record is deleted"
@@ -33267,6 +33308,10 @@ msgstr "Dónde"
 msgctxt "an event's place"
 msgid "Where"
 msgstr "Lugar"
+
+#: src/onboarding/sources-step.tsx
+msgid "Where do you keep your documents and notes? Pick what you use. If I can connect it now, its sign-in opens right away. The rest I note down, and we connect it later. I only read what you share with me."
+msgstr "¿Dónde guardáis vuestros documentos y notas? Elige lo que usáis. Si ya puedo conectarlo, se abre enseguida el inicio de sesión. El resto lo apunto y lo conectamos más adelante. Solo leo lo que compartes conmigo."
 
 #: src/onboarding/sources-step.tsx
 msgid "Where do you keep your files?"
@@ -33527,6 +33572,10 @@ msgstr "Quién lo hace"
 msgid "Who gets it"
 msgstr "Quién lo recibe"
 
+#: src/onboarding/team-step.tsx
+msgid "Who gets their link when"
+msgstr "Quién recibe su enlace y cuándo"
+
 #: src/connections/connector-prompts.ts
 msgid "Who joins or leaves the company in the next month?"
 msgstr "¿Quién se incorpora o deja la empresa el próximo mes?"
@@ -33580,6 +33629,10 @@ msgstr "Quién lo usa"
 #: ../research/client/enroll.tsx
 msgid "Who will you be in the interview?"
 msgstr "¿Quién serás en la entrevista?"
+
+#: src/onboarding/company-step.tsx
+msgid "Who works at your company? I need to know that, because I’m going to interview them about their work."
+msgstr "¿Quién trabaja en tu empresa? Necesito saberlo porque los voy a entrevistar sobre su trabajo."
 
 #: src/onboarding/company-step.tsx
 msgid "Who works here?"
@@ -33663,6 +33716,10 @@ msgstr "Con un archivo adjunto"
 msgid "With Grasp"
 msgstr "Con Grasp"
 
+#: src/onboarding/setup-steps.tsx
+msgid "With Grasp AI we arrange it for you, and it works right away. Does your company have its own account with an AI provider? Then you can use its key."
+msgstr "Con Grasp AI nos encargamos nosotros y funciona al momento. ¿Tu empresa tiene cuenta propia en un proveedor de IA? Entonces puedes usar su clave."
+
 #: src/workflows/formula-editor.tsx
 msgid "With more items after it"
 msgstr "Con más elementos detrás"
@@ -33684,6 +33741,10 @@ msgstr "Con los {many} elegidos"
 msgctxt "a test on what a real run started with, by when it started"
 msgid "With the input of {when}"
 msgstr "Con los datos iniciales de {when}"
+
+#: src/onboarding/leads-step.tsx
+msgid "With the star you mark a team lead. I talk to them first."
+msgstr "Con la estrella señalas a un responsable. Hablo primero con esa persona."
 
 #: src/workflows/test-start.tsx
 msgid "With these samples, “{step}” goes to “{path}”."
@@ -34568,10 +34629,6 @@ msgstr "Necesitas acceso a todas las fuentes de datos de este flujo de trabajo p
 msgid "You no longer have access to Grasp."
 msgstr "Ya no tienes acceso a Grasp."
 
-#: src/onboarding/ai-choice.tsx
-msgid "You pay the provider directly"
-msgstr "Pagas directamente al proveedor"
-
 #: src/drafts/draft-history.tsx
 msgid "You published it · <0>{since}</0>"
 msgstr "La publicaste · <0>{since}</0>"
@@ -35114,6 +35171,10 @@ msgstr "No se ha podido leer tu buzón ahora mismo."
 msgid "Your message"
 msgstr "Tu mensaje"
 
+#: src/onboarding/team-step.tsx
+msgid "Your message to the team"
+msgstr "Tu mensaje al equipo"
+
 #: src/interview/sound-check.tsx
 msgid "Your microphone works."
 msgstr "Tu micrófono funciona."
@@ -35265,10 +35326,6 @@ msgstr "No se pudieron cargar tus Souls."
 #: src/workflows/soul-picker.tsx
 msgid "Your Souls couldn't be loaded. Open this step again."
 msgstr "No se pudieron cargar tus Souls. Vuelve a abrir este paso."
-
-#: src/onboarding/company-step.tsx
-msgid "Your staff list is in"
-msgstr "Tu lista de personal ya está"
 
 #: src/apps/app-workspace.tsx
 msgid "Your team has nothing yet"

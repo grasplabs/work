@@ -72,7 +72,7 @@ const styles = stylex.create({
   // are for a radio beside its words.
   whole: { gridColumn: "1 / -1", marginBlock: "-12px" },
   // His own small head says it is his.
-  his: { width: "36px", height: "36px" },
+  his: { width: "28px", height: "28px" },
   // The radio itself is the tile's ring to see, and stays what the keyboard and a screen reader meet.
   radio: { marginInlineStart: "auto" },
 });
@@ -373,7 +373,7 @@ export const AiChoice = ({
     {
       value: "grasp",
       label: t`Grasp AI`,
-      description: t`Ready right away`,
+      description: t`We arrange it, and it works right away`,
       mark: (
         <span {...stylex.props(styles.his)}>
           <PlainHead colours={stephen.colours} />
@@ -383,7 +383,7 @@ export const AiChoice = ({
     {
       value: "own",
       label: t`Your own key`,
-      description: t`You pay the provider directly`,
+      description: t`Through your company’s own account with an AI provider`,
       mark: <Icon icon={KeyIcon} />,
     },
   ];

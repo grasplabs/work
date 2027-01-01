@@ -223,7 +223,9 @@ describe("a setup without a staff list", () => {
   it("asks who to talk to, by email or with a staff list, and lets the admin skip it for Grasp's staff", () => {
     const leads = said("leads", {});
     expect({
-      said: leads.includes("Add your people first."),
+      said: leads.includes(
+        "I don’t know anyone yet. Add the people I should interview."
+      ),
       add: leads.includes("Add people"),
       skip: leads.includes("Skip for now"),
     }).toStrictEqual({ said: true, add: true, skip: true });
@@ -237,10 +239,12 @@ describe("a setup without a staff list", () => {
     }).toStrictEqual({ share: true, skip: true });
   });
 
-  it("asks for the message alone on the team step: Grasp's staff plan the day", () => {
+  it("says on the team step why no day can be picked yet, and how it can: add people, or plan it with Grasp's staff", () => {
     const team = said("team", {});
     expect({
-      plans: team.includes("Grasp’s staff pick the interview day with you."),
+      plans: team.includes(
+        "There’s nobody to invite yet. Add your people first and you can pick the day here. Or plan it with Grasp’s team."
+      ),
       day: team.includes("Tomorrow"),
       sent: team.includes("Continue"),
     }).toStrictEqual({ plans: true, day: false, sent: true });

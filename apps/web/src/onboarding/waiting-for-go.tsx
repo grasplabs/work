@@ -76,7 +76,6 @@ export const WaitingForGo = ({
                 stopSpeaking();
                 void navigate({ to: heldInterviewsPage });
               }}
-              size="lg"
               variant="outline"
             >
               {t`See how the interviews are going`}

@@ -1,46 +1,20 @@
 import { Button } from "@grasp-os/ui/components/button";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
 import { formatList } from "../format.ts";
-import { face } from "../interview/face.stylex.ts";
-import { fits } from "../interview/talk.stylex.ts";
 import { stopSpeaking } from "../voice/voice.ts";
 import { dayAt, roundsOf } from "./plan.ts";
 import { CardStep } from "./setup-card.tsx";
 import type { SetupData, StepProps } from "./step-parts.ts";
+import { WhenList } from "./when-list.tsx";
+import type { Next } from "./when-list.tsx";
 
 // The setup's last screen: that everything is ready, and what happens
 // next, as the admin set it up, in a few lines: who gets their link first,
 // who after them, and the report. From here into Grasp, or, where it opens
 // only on Grasp's go, to wait for it.
-
-const styles = stylex.create({
-  list: { display: "grid", margin: 0, padding: 0, listStyle: "none" },
-  item: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 0.8fr) minmax(0, 1fr)",
-      [fits.narrow]: "minmax(0, 1fr)",
-    },
-    columnGap: space["4"],
-    paddingBlock: { default: "11px", [fits.narrow]: space["2"] },
-    borderBlockStartWidth: { default: "1px", ":first-child": 0 },
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: "rgb(30 30 110 / 0.1)",
-  },
-  when: { fontWeight: 500, "::first-letter": { textTransform: "uppercase" } },
-  what: { color: face.soft },
-});
-
-/** One thing that happens, and when. */
-interface Next {
-  when: string;
-  what: string;
-}
 
 /** What happens next, told back as the admin planned it. */
 const useNext = (data: SetupData): Next[] => {
@@ -48,7 +22,7 @@ const useNext = (data: SetupData): Next[] => {
   const { plan, roster } = data.view;
   const report: Next = {
     when: t`About two weeks later`,
-    what: t`We go through the report together`,
+    what: t`We go through your report: what takes time and what can be easier`,
   };
   if (plan === null) {
     return [
@@ -129,7 +103,6 @@ export const ReadyStep = ({
           onClick={() => {
             void go();
           }}
-          size="lg"
           status={going ? "loading" : "idle"}
         >
           {onGo ? t`Finish` : t`Open Grasp`}
@@ -138,18 +111,11 @@ export const ReadyStep = ({
       spoken={
         onGo
           ? t`That’s everything I need from you. Grasp opens for you and your team soon.`
-          : t`That’s everything I need from you. From here on, Grasp is all yours.`
+          : t`That’s everything I need from you. You can start using Grasp now.`
       }
       title={admin === "" ? t`All set.` : t`All set, ${admin}.`}
     >
-      <ol aria-label={t`What happens next`} {...stylex.props(styles.list)}>
-        {next.map(({ when, what }) => (
-          <li key={`${when} ${what}`} {...stylex.props(styles.item)}>
-            <span {...stylex.props(styles.when)}>{when}</span>
-            <span {...stylex.props(styles.what)}>{what}</span>
-          </li>
-        ))}
-      </ol>
+      <WhenList items={next} label={t`What happens next`} />
     </CardStep>
   );
 };

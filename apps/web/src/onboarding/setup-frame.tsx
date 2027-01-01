@@ -46,6 +46,7 @@ import {
   useVoice,
   voiceLevel,
 } from "../voice/voice.ts";
+import { roomWindows } from "./room-windows.ts";
 import { SetupCard } from "./setup-card.tsx";
 import type { SetupStep } from "./setup.ts";
 import { StartOver } from "./start-over.tsx";
@@ -75,6 +76,17 @@ const styles = stylex.create({
     backgroundColor: face.ground,
     color: face.ink,
   },
+  // The setup's own title, smaller than the interview's; and on a phone what is pressed is a thumb high.
+  sizes: {
+    "--damsko-heading-xl": "1.75rem",
+    "--damsko-heading-xl-line": "1.15",
+    "--damsko-heading-lg": "1.625rem",
+    "--damsko-heading-lg-line": "1.15",
+    "--damsko-control-default": {
+      default: null,
+      "@media (width < 760px)": "44px",
+    },
+  },
   errors: { gridRow: "1", position: "relative", zIndex: 2 },
   header: {
     gridRow: "2",
@@ -84,7 +96,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["1"],
     boxSizing: "border-box",
-    minHeight: { default: "74px", [fits.narrow]: "58px" },
+    minHeight: { default: "64px", [fits.narrow]: "56px" },
     paddingInline: { default: "20px", [fits.narrow]: space["2"] },
     pointerEvents: "none",
   },
@@ -170,7 +182,7 @@ const More = () => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button aria-label={t`More`} size="icon-lg" variant="ghost">
+        <Button aria-label={t`More`} size="icon" variant="ghost">
           <Icon icon={EllipsisIcon} />
         </Button>
       </DropdownMenuTrigger>
@@ -323,6 +335,7 @@ export const SetupFrame = ({
     setWas({ index, back: index < was.index });
   }
   useEffect(lightRoom, []);
+  useEffect(roomWindows, []);
   const beside = screen !== undefined && screen !== "welcome";
   let seat: Parameters<typeof useSeat>[0] = "behind";
   if (beside && !narrow) {
@@ -349,6 +362,7 @@ export const SetupFrame = ({
       {...stylex.props(
         styles.frame,
         roomColours.on,
+        styles.sizes,
         height !== null && styles.visible(height)
       )}
     >
@@ -362,7 +376,7 @@ export const SetupFrame = ({
             <Button
               aria-label={t`Back`}
               onClick={onBack}
-              size="icon-lg"
+              size="icon"
               variant="ghost"
             >
               <Icon icon={ArrowLeftIcon} />
@@ -373,7 +387,7 @@ export const SetupFrame = ({
           )}
           {/* A finished setup: back to its last screen, without the steps between. */}
           {onEnd === undefined ? null : (
-            <Button onClick={onEnd} size="lg" variant="ghost">
+            <Button onClick={onEnd} variant="ghost">
               {t`Skip to the end`}
             </Button>
           )}

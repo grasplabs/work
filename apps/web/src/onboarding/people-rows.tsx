@@ -13,6 +13,7 @@ import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import type { ReactElement } from "react";
 
 import { formatList } from "../format.ts";
 import { face } from "../interview/face.stylex.ts";
@@ -30,16 +31,25 @@ import { teamLight } from "./team-colours.ts";
 /** The most people one list shows before a press shows the rest. */
 const rowsShown = 150;
 
-const styles = stylex.create({
+/** A row of the setup's lists, every one of the same height, type and ink. */
+export const rows = stylex.create({
   row: {
     display: "flex",
     alignItems: "center",
     gap: space["1"],
     boxSizing: "border-box",
-    minHeight: "56px",
-    paddingInlineStart: space["1"],
-    borderRadius: "24px",
+    minHeight: "48px",
+    borderRadius: "12px",
+    color: face.ink,
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseTightLine,
   },
+  /** One with nothing to press. */
+  plain: { paddingInline: "12px" },
+});
+
+const styles = stylex.create({
   box: {
     display: "grid",
     placeItems: "center",
@@ -57,10 +67,10 @@ const styles = stylex.create({
   mark: {
     display: "grid",
     placeItems: "center",
-    width: "26px",
-    height: "26px",
+    width: "22px",
+    height: "22px",
     borderRadius: "50%",
-    fontSize: "16px",
+    fontSize: "14px",
     color: { default: "#ffffff", [media.forcedColors]: "HighlightText" },
   },
   on: (full: string, deep: string) => ({
@@ -89,22 +99,27 @@ const styles = stylex.create({
     gap: "10px",
     flexGrow: 1,
     minWidth: 0,
-    minHeight: "56px",
+    minHeight: "48px",
     margin: 0,
     paddingBlock: 0,
-    paddingInline: "6px 14px",
+    paddingInline: "6px 12px",
     borderWidth: 0,
-    borderRadius: "24px",
+    borderRadius: "12px",
+    backgroundColor: "transparent",
+    color: "inherit",
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    lineHeight: "inherit",
+    textAlign: "start",
+    touchAction: "manipulation",
+  },
+  first: { paddingInlineStart: "12px" },
+  pressed: {
+    cursor: "pointer",
     backgroundColor: {
       default: "transparent",
       [media.hover]: { default: null, ":hover": face.touch },
     },
-    color: face.ink,
-    fontFamily: font.sans,
-    fontSize: "1rem",
-    textAlign: "start",
-    cursor: "pointer",
-    touchAction: "manipulation",
   },
   lead: { display: "flex", alignItems: "center", gap: "4px", minWidth: 0 },
   starMark: { flexShrink: 0, fontSize: "13px", color: "#7a70e0" },
@@ -123,7 +138,6 @@ const styles = stylex.create({
     minWidth: 0,
     cursor: "pointer",
   },
-  out: { opacity: 0.55 },
   star: {
     display: "flex",
     alignItems: "center",
@@ -136,14 +150,14 @@ const styles = stylex.create({
     paddingBlock: 0,
     paddingInline: "12px",
     borderWidth: 0,
-    borderRadius: "22px",
+    borderRadius: "12px",
     backgroundColor: {
       default: "transparent",
       [media.hover]: { default: null, ":hover": face.touch },
     },
     color: face.ink,
     fontFamily: font.sans,
-    fontSize: "0.90625rem",
+    fontSize: font.textSm,
     cursor: "pointer",
     touchAction: "manipulation",
   },
@@ -200,6 +214,74 @@ export const RoundBox = ({
   );
 };
 
+/** What stands under a team's name: who leads it, by name, the first first; empty while nobody does. */
+export const ledByNames = (
+  team: RosterTeam,
+  people: readonly RosterPerson[]
+): string =>
+  formatList(
+    leadsOfTeam(team).flatMap((id) => {
+      const lead = people.find((person) => person.id === id);
+      return lead === undefined || lead.name === "" ? [] : [lead.name];
+    })
+  );
+
+/** A team by its name, its leads and how many are in it: a press opens it, where it can be opened. */
+export const TeamLine = ({
+  id,
+  name,
+  under,
+  count,
+  boxed = false,
+  onOpen,
+}: {
+  id: string;
+  name: string;
+  /** Its leads, by name. */
+  under: string;
+  count: number | string;
+  /** A box stands before it. */
+  boxed?: boolean;
+  onOpen?: (() => void) | undefined;
+}) => {
+  const line = (
+    <>
+      <span {...stylex.props(pane.words, pane.grow)}>
+        <span {...stylex.props(pane.cut)}>{name}</span>
+        {under === "" ? null : (
+          <span {...stylex.props(pane.small, styles.lead)}>
+            <span {...stylex.props(styles.starMark)}>
+              <Icon icon={StarIcon} />
+            </span>
+            <span {...stylex.props(pane.cut)}>{under}</span>
+          </span>
+        )}
+      </span>
+      <span {...stylex.props(styles.count)}>{count}</span>
+    </>
+  );
+  return onOpen === undefined ? (
+    <span {...stylex.props(styles.opens, styles.first)}>{line}</span>
+  ) : (
+    <button
+      data-team={id}
+      onClick={onOpen}
+      type="button"
+      {...stylex.props(
+        styles.opens,
+        !boxed && styles.first,
+        styles.pressed,
+        focusRing
+      )}
+    >
+      {line}
+      <span {...stylex.props(styles.chevron)}>
+        <Icon icon={ChevronRightIcon} />
+      </span>
+    </button>
+  );
+};
+
 /** One team: its box takes everyone in it in or out, its name opens it. */
 export const TeamRow = ({
   team,
@@ -219,16 +301,9 @@ export const TeamRow = ({
   const { t } = useLingui();
   const count = people.length;
   const taking = people.filter((person) => takesPart(picks, person)).length;
-  // Its leads by name, the first first.
-  const ledBy = formatList(
-    leadsOfTeam(team).flatMap((id) => {
-      const lead = people.find((person) => person.id === id);
-      return lead === undefined || lead.name === "" ? [] : [lead.name];
-    })
-  );
   const { name } = team;
   return (
-    <li {...stylex.props(styles.row)}>
+    <li {...stylex.props(rows.row)}>
       <RoundBox
         label={t`Everyone in ${name}`}
         onTicked={(on) => {
@@ -237,32 +312,14 @@ export const TeamRow = ({
         place={place}
         ticked={tickedOf(taking, count)}
       />
-      <button
-        data-team={team.id}
-        onClick={onOpen}
-        type="button"
-        {...stylex.props(styles.opens, focusRing)}
-      >
-        <span
-          {...stylex.props(pane.words, pane.grow, taking === 0 && styles.out)}
-        >
-          <span {...stylex.props(pane.cut)}>{name}</span>
-          {ledBy === "" ? null : (
-            <span {...stylex.props(pane.small, styles.lead)}>
-              <span {...stylex.props(styles.starMark)}>
-                <Icon icon={StarIcon} />
-              </span>
-              <span {...stylex.props(pane.cut)}>{ledBy}</span>
-            </span>
-          )}
-        </span>
-        <span {...stylex.props(styles.count)}>
-          {taking === count ? count : t`${taking} of ${count}`}
-        </span>
-        <span {...stylex.props(styles.chevron)}>
-          <Icon icon={ChevronRightIcon} />
-        </span>
-      </button>
+      <TeamLine
+        boxed
+        count={taking === count ? count : t`${taking} of ${count}`}
+        id={team.id}
+        name={name}
+        onOpen={onOpen}
+        under={ledByNames(team, people)}
+      />
     </li>
   );
 };
@@ -290,8 +347,8 @@ const PersonRow = ({
     .filter(Boolean)
     .join(" · ");
   return (
-    <li {...stylex.props(styles.row)}>
-      <label {...stylex.props(styles.person, !taking && styles.out)}>
+    <li {...stylex.props(rows.row)}>
+      <label {...stylex.props(styles.person)}>
         <RoundBox
           onTicked={(on) => {
             onPicks(withTaking(picks, new Set([person.id]), on));
@@ -322,38 +379,21 @@ const PersonRow = ({
   );
 };
 
-/** People under each other, the first of them until a press shows the rest. */
-export const PersonRows = ({
-  people,
-  picks,
-  placeOf,
-  teamNameOf,
-  onPicks,
+/** Rows of a list, the first of them until a press shows the rest. */
+export const Capped = <Item,>({
+  items,
+  children,
 }: {
-  people: readonly RosterPerson[];
-  picks: Picks;
-  /** A team's place among the teams, by its id. */
-  placeOf: (team: string) => number;
-  /** A person's team by its name, where that isn't said over the list. */
-  teamNameOf: (person: RosterPerson) => string | null;
-  onPicks: (picks: Picks) => void;
+  items: readonly Item[];
+  children: (item: Item) => ReactElement;
 }) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
-  const count = people.length;
-  const shown = all ? people : people.slice(0, rowsShown);
+  const count = items.length;
+  const shown = all ? items : items.slice(0, rowsShown);
   return (
     <>
-      {shown.map((person) => (
-        <PersonRow
-          key={person.id}
-          onPicks={onPicks}
-          person={person}
-          picks={picks}
-          place={placeOf(person.team)}
-          teamName={teamNameOf(person)}
-        />
-      ))}
+      {shown.map(children)}
       {shown.length < count ? (
         <li {...stylex.props(styles.more)}>
           <Button
@@ -370,3 +410,33 @@ export const PersonRows = ({
     </>
   );
 };
+
+/** People under each other, each with their box and star. */
+export const PersonRows = ({
+  people,
+  picks,
+  placeOf,
+  teamNameOf,
+  onPicks,
+}: {
+  people: readonly RosterPerson[];
+  picks: Picks;
+  /** A team's place among the teams, by its id. */
+  placeOf: (team: string) => number;
+  /** A person's team by its name, where that isn't said over the list. */
+  teamNameOf: (person: RosterPerson) => string | null;
+  onPicks: (picks: Picks) => void;
+}) => (
+  <Capped items={people}>
+    {(person) => (
+      <PersonRow
+        key={person.id}
+        onPicks={onPicks}
+        person={person}
+        picks={picks}
+        place={placeOf(person.team)}
+        teamName={teamNameOf(person)}
+      />
+    )}
+  </Capped>
+);

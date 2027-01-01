@@ -466,7 +466,7 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
     // The same list again, on another visit: read and gone on from again, and nothing changes.
     await page.goto("/setup?step=company");
     await expect(
-      page.getByRole("heading", { name: "Who works here?" })
+      page.getByRole("heading", { name: "Is this everyone?" })
     ).toBeVisible();
     await giveStaffList(page, list);
     await expect(page.getByText(counted)).toBeVisible();
@@ -486,21 +486,25 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
     await people.evaluate((shown) => {
       shown.scrollTop = shown.scrollHeight;
     });
-    const scrolled = await page.evaluate(() => {
-      const shown = document.querySelector('ul[aria-label="People"]');
-      const whole = document.scrollingElement;
-      // The card's own room, which scrolls where a step is taller than it.
-      const room = shown?.closest("section")?.parentElement?.parentElement;
-      return {
-        listScrolls: shown !== null && shown.scrollHeight > shown.clientHeight,
-        pageScrolls: whole !== null && whole.scrollHeight > whole.clientHeight,
-        roomScrolls:
-          room !== null &&
-          room !== undefined &&
-          room.scrollHeight > room.clientHeight,
-      };
-    });
-    expect(scrolled).toStrictEqual({
+    // Once the card has glided to the team's size: on its way there it is still smaller.
+    const scrolled = async () =>
+      await page.evaluate(() => {
+        const shown = document.querySelector('ul[aria-label="People"]');
+        const whole = document.scrollingElement;
+        // The card's own room, which scrolls where a step is taller than it.
+        const room = shown?.closest("section")?.parentElement?.parentElement;
+        return {
+          listScrolls:
+            shown !== null && shown.scrollHeight > shown.clientHeight,
+          pageScrolls:
+            whole !== null && whole.scrollHeight > whole.clientHeight,
+          roomScrolls:
+            room !== null &&
+            room !== undefined &&
+            room.scrollHeight > room.clientHeight,
+        };
+      });
+    await expect.poll(scrolled).toStrictEqual({
       listScrolls: true,
       pageScrolls: false,
       roomScrolls: false,

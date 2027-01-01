@@ -51,14 +51,14 @@ const styles = stylex.create({
     height: "fit-content",
     maxHeight: "var(--card-most)",
     overflow: "hidden",
-    borderRadius: "38px",
+    borderRadius: "28px",
     color: face.ink,
     backgroundColor: { default: face.glass, [media.forcedColors]: "Canvas" },
     boxShadow: `${face.edge}, ${face.lift}`,
     backdropFilter: face.blur,
   },
   low: {
-    "--card-wide": "min(40rem, calc(100cqw - 24px))",
+    "--card-wide": "min(34rem, calc(100cqw - 24px))",
     "--card-most": {
       default: "calc(95cqh - 4px)",
       [fits.narrow]: "calc(100cqh - max(12px, env(safe-area-inset-bottom)))",
@@ -82,7 +82,7 @@ const styles = stylex.create({
     insetBlockStart: { default: 0, [fits.narrow]: "auto" },
     insetBlockEnd: { default: "28px", [fits.narrow]: 0 },
     marginBlock: { default: "auto", [fits.narrow]: 0 },
-    borderRadius: { default: "38px", [fits.narrow]: "34px 34px 0 0" },
+    borderRadius: { default: "28px", [fits.narrow]: "28px 28px 0 0" },
     backgroundColor: {
       default: "rgb(255 255 255 / 0.72)",
       [fits.narrow]: "rgb(255 255 255 / 0.84)",
@@ -119,10 +119,10 @@ const styles = stylex.create({
     flexShrink: 0,
     boxSizing: "border-box",
     width: "var(--card-wide)",
-    paddingInline: { default: "28px", [fits.narrow]: space["4"] },
-    paddingBlockStart: { default: "14px", ":empty": 0 },
+    paddingInline: { default: space["6"], [fits.narrow]: space["4"] },
+    paddingBlockStart: { default: space["4"], ":empty": 0 },
     paddingBlockEnd: {
-      default: "26px",
+      default: "20px",
       ":empty": 0,
       [fits.narrow]: {
         default: "max(14px, env(safe-area-inset-bottom))",
@@ -130,23 +130,31 @@ const styles = stylex.create({
       },
     },
   },
-  // What there is to do is as large as it is plain: Damsko's buttons, a size up.
+  // Damsko's own sizes; on a phone as wide as the card.
   ways: {
-    "--damsko-control-lg": "3.375rem",
-    "--damsko-text-sm": "1.0625rem",
-    "--damsko-text-sm-line": "1.5rem",
     display: "grid",
+    justifyItems: { default: "start", [fits.narrow]: "stretch" },
     gap: space["1"],
   },
+  waysCentred: {
+    justifyItems: { default: "center", [fits.narrow]: "stretch" },
+  },
+  // A lesser way starts where the button over it does; on a phone it stands under its middle.
+  under: {
+    display: "grid",
+    justifyItems: "center",
+    marginInlineStart: { default: "-12px", [fits.narrow]: 0 },
+  },
+  underCentred: { marginInlineStart: 0 },
   step: {
     display: "flex",
     flexDirection: "column",
-    gap: { default: space["5"], [fits.narrow]: "14px" },
+    gap: space["4"],
     boxSizing: "border-box",
     minHeight: 0,
-    paddingInline: { default: "28px", [fits.narrow]: space["4"] },
-    paddingBlockStart: { default: "30px", [fits.narrow]: "26px" },
-    paddingBlockEnd: "6px",
+    paddingInline: { default: space["6"], [fits.narrow]: space["4"] },
+    paddingBlockStart: { default: space["6"], [fits.narrow]: "20px" },
+    paddingBlockEnd: "4px",
   },
   centred: { alignItems: "center", textAlign: "center" },
   // One after the other, a breath apart; on the way back from above.
@@ -169,8 +177,9 @@ const styles = stylex.create({
     flexShrink: 1,
     minHeight: 0,
   },
-  head: { display: "grid", gap: "6px", textWrap: "balance" },
-  ask: { display: "flex", flexDirection: "column", gap: "10px" },
+  head: { display: "grid", gap: "6px", textWrap: "pretty" },
+  headCentred: { textWrap: "balance" },
+  ask: { display: "flex", flexDirection: "column", gap: space["3"] },
 });
 
 /** Where the step's way on stands, at the card's foot. */
@@ -361,12 +370,30 @@ export const SetupCard = ({
   );
 };
 
+/** Whether the step's few words stand in the middle, and its ways on with them. */
+const CardCentred = createContext(false);
+
+/** A lesser way on a step, in words alone, under its button: never between what the step asks and the button (Ruben). */
+export const Under = ({ children }: { children: ReactNode }) => (
+  <span
+    {...stylex.props(styles.under, use(CardCentred) && styles.underCentred)}
+  >
+    {children}
+  </span>
+);
+
 /**
- * A step's ways on, at the card's foot: its one button, as wide as the
- * card, and under it a lesser way. The next step's stands in the same
+ * A step's ways on, at the card's foot: its one button, and under it a
+ * lesser way. The next step's stands in the same
  * place, so the second press of a double click does nothing.
  */
-const Ways = ({ children }: { children: ReactNode }) => {
+const Ways = ({
+  centred,
+  children,
+}: {
+  centred: boolean;
+  children: ReactNode;
+}) => {
   const foot = use(CardFoot);
   const ref = useEnterGoesOn();
   return foot === null
@@ -375,9 +402,9 @@ const Ways = ({ children }: { children: ReactNode }) => {
         <div
           ref={ref}
           onClickCapture={oncePerDoubleClick}
-          {...stylex.props(styles.ways)}
+          {...stylex.props(styles.ways, centred && styles.waysCentred)}
         >
-          {children}
+          <CardCentred value={centred}>{children}</CardCentred>
         </div>,
         foot
       );
@@ -427,7 +454,14 @@ export const CardStep = ({
       ref={step}
       {...stylex.props(styles.step, centred && styles.centred)}
     >
-      <div {...stylex.props(styles.part, back && styles.back, styles.head)}>
+      <div
+        {...stylex.props(
+          styles.part,
+          back && styles.back,
+          styles.head,
+          centred && styles.headCentred
+        )}
+      >
         <Heading level={1} size="xl">
           {title}
         </Heading>
@@ -446,7 +480,9 @@ export const CardStep = ({
           {children}
         </div>
       )}
-      {end === undefined || end === null ? null : <Ways>{end}</Ways>}
+      {end === undefined || end === null ? null : (
+        <Ways centred={centred}>{end}</Ways>
+      )}
     </section>
   );
 };

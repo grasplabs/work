@@ -156,7 +156,6 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
           onClick={() => {
             void onward();
           }}
-          size="lg"
           status={sending ? "loading" : "idle"}
         >
           {kept.length === 0 && coming.length === 0
@@ -164,7 +163,8 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
             : t`Continue`}
         </Button>
       }
-      spoken={t`This is a great moment to give me some context. A process doc, onboarding guide, or price list helps me understand your day-to-day. The more context I have upfront, the sharper my questions to your team will be.`}
+      spoken={t`Do you have anything on paper about how you work? A process, an onboarding guide or a price list, for example. Drop it here and I’ll read it before I talk to your people. Then I don’t have to ask them what’s already written down.`}
+      body={t`I read it before I talk to your people, so I don’t ask what’s already written down.`}
       title={t`What should I read first?`}
     >
       <TopError>{removeProblem}</TopError>

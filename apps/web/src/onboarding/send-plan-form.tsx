@@ -27,7 +27,7 @@ import type { SendChoice } from "./send-plan.ts";
 // Leads get theirs at that moment; everyone else once their lead talked.
 
 const styles = stylex.create({
-  stack: { display: "grid", gap: "10px" },
+  stack: { display: "grid", gap: space["2"] },
   week: { display: "flex", alignItems: "center", gap: space["1"] },
   month: { flexGrow: 1 },
   days: {
@@ -44,7 +44,7 @@ const styles = stylex.create({
     justifyItems: "center",
     gap: "1px",
     minHeight: 0,
-    paddingBlock: "11px 12px",
+    paddingBlock: space["2"],
     paddingInline: 0,
     textAlign: "center",
   },
@@ -57,11 +57,11 @@ const styles = stylex.create({
       [media.forcedColors]: "Highlight",
     },
   },
-  name: { color: "inherit", fontSize: "0.90625rem", opacity: 0.8 },
+  name: { color: "inherit", fontSize: font.textXs, opacity: 0.8 },
   number: {
-    fontFamily: font.serif,
-    fontSize: { default: "2rem", [fits.narrow]: "1.75rem" },
-    lineHeight: 1.1,
+    fontSize: font.textLg,
+    lineHeight: font.textLgLine,
+    fontVariantNumeric: "tabular-nums",
   },
   when: {
     display: "flex",
@@ -70,7 +70,7 @@ const styles = stylex.create({
     columnGap: "10px",
     rowGap: space["1"],
   },
-  hour: { width: "7rem" },
+  hour: { width: "6.5rem" },
   pills: {
     display: "flex",
     flexWrap: "wrap",
@@ -85,19 +85,19 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
     width: "auto",
-    minHeight: "44px",
+    minHeight: "36px",
     paddingBlock: space["1"],
-    paddingInline: "10px 16px",
+    paddingInline: "8px 14px",
     borderRadius: radius.full,
-    fontSize: "0.96875rem",
+    fontSize: font.textSm,
   },
   waits: { color: face.soft },
   tick: {
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    width: "24px",
-    height: "24px",
+    width: "20px",
+    height: "20px",
     borderRadius: "50%",
     color: { default: "#ffffff", [media.forcedColors]: "HighlightText" },
     backgroundColor: {
@@ -183,7 +183,7 @@ const Days = ({
           aria-label={t`A week earlier`}
           disabled={monday <= offered.first}
           onClick={turn(-1)}
-          size="icon-lg"
+          size="icon"
           variant="ghost"
         >
           <Icon icon={ChevronLeftIcon} />
@@ -192,7 +192,7 @@ const Days = ({
           aria-label={t`A week later`}
           disabled={monday >= offered.last}
           onClick={turn(1)}
-          size="icon-lg"
+          size="icon"
           variant="ghost"
         >
           <Icon icon={ChevronRightIcon} />
@@ -290,21 +290,19 @@ export const SendPlanForm = ({
   teams,
   choice,
   onChange,
-  summary,
+  byTeam,
 }: {
   today: string;
   teams: SendTeam[];
   choice: SendChoice;
   onChange: (choice: SendChoice) => void;
-  /** Who gets their link when, as the plan stands. */
-  summary: string;
+  /** The teams show, to take one out. */
+  byTeam: boolean;
 }) => {
   const { t, i18n } = useLingui();
   const words = useDayWords(today);
   // The time zone the time is read in: this device's (people asked whether it was UTC).
   const zone = deviceZone();
-  // All at once is the usual; taking a team out is a press away.
-  const [byTeam, setByTeam] = useState(choice.held.length > 0);
   return (
     <div {...stylex.props(styles.stack)}>
       <Days
@@ -340,24 +338,6 @@ export const SendPlanForm = ({
           }}
           teams={teams}
         />
-      ) : null}
-      <output aria-live="polite">
-        <Text as="span" color="muted" size="sm">
-          {summary}
-        </Text>
-      </output>
-      {teams.length > 1 && !byTeam ? (
-        <span {...stylex.props(pane.aside)}>
-          <Button
-            onClick={() => {
-              setByTeam(true);
-            }}
-            size="sm"
-            variant="link"
-          >
-            {t`Start with some of the teams`}
-          </Button>
-        </span>
       ) : null}
     </div>
   );

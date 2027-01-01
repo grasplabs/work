@@ -15,8 +15,9 @@ export const takingPart = (roster: OnboardingView["roster"]): string[] =>
   (roster?.teams ?? []).filter((team) => !team.off).map((team) => team.id);
 
 /**
- * Whether the plan's first day is fixed: a link went out, and that day has
- * passed, so core takes no plan from it (`onboarding.past`).
+ * Whether the plan's first day is fixed: it has passed, and a link went to
+ * someone on it. One that is out but reached nobody (its mail failed or
+ * never went, and the admin never sent it: `fresh`) holds no day.
  */
 export const firstDayFixed = (
   { links, view }: { links: readonly LinkToSend[]; view: OnboardingView },
@@ -24,7 +25,17 @@ export const firstDayFixed = (
 ): boolean =>
   view.plan !== null &&
   view.plan.start < today &&
-  links.some((link) => link.path !== null);
+  links.some((link) => link.path !== null && !link.fresh);
+
+/** Whether the plan's first day has passed with every link still unsent: another day is to be picked. */
+export const firstDayMissed = (
+  { links, view }: { links: readonly LinkToSend[]; view: OnboardingView },
+  today: string
+): boolean =>
+  view.plan !== null &&
+  view.plan.start < today &&
+  links.some((link) => link.path !== null) &&
+  !firstDayFixed({ links, view }, today);
 
 /** What a draft of the AI step was made from: whether a model answers, and on whose AI. */
 export const aiFrom = (ai: AiReadiness): string =>

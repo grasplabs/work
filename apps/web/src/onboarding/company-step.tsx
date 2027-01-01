@@ -18,7 +18,7 @@ import { Input } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
 import { CheckIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -35,9 +35,12 @@ import {
   connectionReturnOf,
   useConnectionReturn,
 } from "./connection-return.ts";
+import { useOpenTeam } from "./open-team.ts";
 import { pane } from "./pane.ts";
+import { noPicks } from "./people-picks.ts";
 import { readStaffList } from "./read-staff-list.ts";
-import { CardStep } from "./setup-card.tsx";
+import { CardStep, Under } from "./setup-card.tsx";
+import { useInnerBack } from "./setup-frame.tsx";
 import {
   directoryListOf,
   exampleList,
@@ -52,7 +55,7 @@ import {
 } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useLeaving } from "./step-voice.tsx";
-import { teamLight } from "./team-colours.ts";
+import { TeamIn, TeamsIn, teamTitle } from "./who-is-in.tsx";
 
 // Who works there: from the organization's Microsoft or Google sign-in,
 // connected here and read through Grasp's own read-only connection
@@ -63,12 +66,13 @@ import { teamLight } from "./team-colours.ts";
 // deployment signs in with, as a tile pressed to connect it. Once a list is
 // in, it shows on the step as read, Stephen says he has it, and the step
 // moves on by itself: no page in between to confirm it (Ruben). Coming back,
-// the step shows who he has, and the ways in are behind a press.
+// the step asks whether that is everyone: every team, opened with a press,
+// and the ways in behind "Add people".
 // Never forced: without a list the admin skips on, and Grasp's own people
 // sort the list out with them in their talks.
 
 const styles = stylex.create({
-  ways: { display: "grid", gap: "10px" },
+  ways: { display: "grid", gap: space[2] },
   // The company's name, on one line: the field and its Save.
   name: {
     display: "grid",
@@ -79,22 +83,6 @@ const styles = stylex.create({
   gone: { display: "none" },
   kind: { display: "grid", gap: space[1], alignContent: "start" },
   done: { marginInlineStart: "auto" },
-  // Who he has, as one sheet: how many, where from, and every team's share of them in its colour.
-  found: { display: "grid", gap: "14px", padding: "20px" },
-  count: {
-    fontFamily: font.serif,
-    fontSize: "1.625rem",
-    lineHeight: 1.15,
-    letterSpacing: "-0.02em",
-  },
-  bar: { display: "flex", gap: "3px", height: "34px" },
-  share: (people: number, bright: string, full: string) => ({
-    flexGrow: people,
-    flexBasis: 0,
-    minWidth: "4px",
-    borderRadius: "10px",
-    backgroundImage: `linear-gradient(150deg, ${bright}, ${full})`,
-  }),
 });
 
 /** Where connecting a directory comes back to: this step. */
@@ -232,98 +220,163 @@ export const WaitingNote = ({ waiting }: { waiting: number }) =>
     </Text>
   ) : null;
 
-/**
- * The step's title and line: just the ask, the same arriving or coming
- * back. It leads with the sign-in, named for what Grasp reads through it;
- * a staff list is the way in only where this deployment signs in with no
- * suite. What came in, Stephen says as the next step arrives.
- */
-const useWords = (
-  suites: DirectorySuite[]
-): { title: string; body: string | null; spoken: string } => {
+/** "1 person", "12 people": the count with its word, in the page's language. */
+const peopleWords = (count: number): string =>
+  plural(count, { one: "# person", other: "# people" });
+
+/** "1 team", "3 teams". */
+const teamWords = (count: number): string =>
+  plural(count, { one: "# team", other: "# teams" });
+
+/** What the card holds: the ways in, who he has, or one team of them. */
+interface Shows {
+  /** Who he has; null before anyone is in. */
+  roster: Roster | null;
+  /** They came in on this visit, and the step is about to move on. */
+  justIn: boolean;
+  /** More people are being added to those he has. */
+  adding: boolean;
+  /** The team looked into, by its name and how many are in it. */
+  team: { name: string; people: number } | null;
+}
+
+/** The step's title and line, by what the card holds: what is asked, and what happens with the answer. */
+const useWords = ({
+  roster,
+  justIn,
+  adding,
+  team,
+}: Shows): { title: string; body: string } => {
   const { t } = useLingui();
-  // Just the ask, no line under it (Ruben: what matters is that they connect their account).
-  // Both sign-ins are always on the screen, so the title names neither.
-  const [suite] = suites;
-  if (suite !== undefined) {
-    const signIn = suiteNames[suite];
+  if (roster === null) {
     return {
       title: t`Who works here?`,
-      body: null,
-      spoken:
-        suites.length > 1
-          ? t`Next, let’s bring in your company directory. Connect your work account so I can see who works where—that way I’ll know who to reach out to later.`
-          : t`Next, let’s bring in your company directory. Connect your ${signIn} account so I can see who works where—that way I’ll know who to reach out to later.`,
+      body: t`I’ll interview them about their work. Nobody hears from me until you’ve picked a day.`,
+    };
+  }
+  if (team !== null) {
+    return { title: team.name, body: peopleWords(team.people) };
+  }
+  const people = peopleWords(roster.people.length);
+  const teams = teamWords(
+    new Set(roster.people.map((person) => person.team)).size
+  );
+  if (justIn) {
+    return { title: t`Who works here?`, body: t`${people} in ${teams}` };
+  }
+  if (adding) {
+    return {
+      title: t`Add people`,
+      body: t`They join the ${people} I already have.`,
     };
   }
   return {
-    title: t`Who works here?`,
-    body: null,
-    spoken: t`Now let’s get to know your company. A staff list works fine for that, one row per person with their team and job. Don’t have one at hand? No problem, skip it and we’ll sort it out together.`,
+    title: t`Is this everyone?`,
+    body: t`${people} in ${teams}. Open a team to see who’s in it.`,
   };
 };
 
+/** What Stephen says as the step arrives: what he needs and why, or, come back to, who he has. */
+const useSpoken = (known: boolean, suites: DirectorySuite[]): string => {
+  const { t } = useLingui();
+  if (known) {
+    return t`These are the people I have. Open a team to see who’s in it. Is someone missing? Then add them here.`;
+  }
+  const why = t`Who works at your company? I need to know that, because I’m going to interview them about their work.`;
+  const when = t`Nobody hears from me until you’ve picked a day.`;
+  const [suite] = suites;
+  if (suite === undefined) {
+    return `${why} ${t`Drop in a staff list, with one row per person.`} ${when}`;
+  }
+  const signIn = suiteNames[suite];
+  const how =
+    suites.length > 1
+      ? t`Connect your work account and I’ll read the names, email addresses, teams, job titles and managers. Nothing else. A staff list works too.`
+      : t`Connect your ${signIn} account and I’ll read the names, email addresses, teams, job titles and managers. Nothing else. A staff list works too.`;
+  return `${why} ${how} ${when}`;
+};
+
+/** An example of a staff list, to copy. */
+const ExampleLink = () => {
+  const { t } = useLingui();
+  return (
+    <Under>
+      <Button asChild size="sm" variant="link">
+        <a
+          download="staff-list-example.csv"
+          href={`data:text/csv;charset=utf-8,${encodeURIComponent(exampleList)}`}
+        >
+          {t`See an example staff list`}
+        </a>
+      </Button>
+    </Under>
+  );
+};
+
 /**
- * The step's way on, in the bottom bar: Continue when a list is already
- * in (coming back), else a way past it. Never forced: Grasp's own people
- * sort the list out with them in their talks.
+ * The step's way on: back out of a team or of adding people, on with who
+ * is in, or past it. Never forced: Grasp's own people sort the list out
+ * with them in their talks.
  */
 const CompanyWay = ({
   known,
+  ways,
+  onDone,
+  onAdd,
   onward,
 }: {
   known: boolean;
+  /** The ways in are on the card. */
+  ways: boolean;
+  /** Closes what was opened on the card; null while nothing is. */
+  onDone: (() => void) | null;
+  /** Opens the ways in; null where they are on the card, or closed off. */
+  onAdd: (() => void) | null;
   onward: () => Promise<void>;
 }) => {
   const { t } = useLingui();
   return (
-    <Button
-      onClick={() => {
-        void onward();
-      }}
-      size="lg"
-      variant={known ? "default" : "outline"}
-    >
-      {known ? t`Continue` : t`Skip for now`}
-    </Button>
+    <>
+      {onDone === null ? (
+        <Button
+          onClick={() => {
+            void onward();
+          }}
+          variant={known ? "default" : "outline"}
+        >
+          {known ? t`Continue` : t`Skip for now`}
+        </Button>
+      ) : (
+        <Button onClick={onDone}>{t`Done`}</Button>
+      )}
+      {onAdd === null ? null : (
+        <Under>
+          <Button onClick={onAdd} size="sm" variant="link">
+            {t`Add people`}
+          </Button>
+        </Under>
+      )}
+      {ways ? <ExampleLink /> : null}
+    </>
   );
 };
 
-/** Where a staff list goes: dropped or chosen right here, with an example to copy. */
+/** Where a staff list goes: dropped or chosen right here. */
 const StaffListDrop = ({
   onUpload,
   disabled,
-  known,
 }: {
   onUpload: (file: File) => Promise<void>;
   disabled: boolean;
-  /** Coming back with a roster: another list adds to it. */
-  known: boolean;
 }) => {
   const { t } = useLingui();
   return (
-    <>
-      <FileUpload
-        accept={[".csv", ".tsv", ".txt", ".xlsx"]}
-        description={
-          known
-            ? t`Adds to the people I have.`
-            : t`A CSV or Excel file, one row per person`
-        }
-        disabled={disabled}
-        onUpload={onUpload}
-      />
-      <span {...stylex.props(pane.aside)}>
-        <Button asChild size="sm" variant="link">
-          <a
-            download="staff-list-example.csv"
-            href={`data:text/csv;charset=utf-8,${encodeURIComponent(exampleList)}`}
-          >
-            {t`See an example`}
-          </a>
-        </Button>
-      </span>
-    </>
+    <FileUpload
+      accept={[".csv", ".tsv", ".txt", ".xlsx"]}
+      description={t`A staff list, as a CSV or Excel file with one row per person`}
+      disabled={disabled}
+      onUpload={onUpload}
+    />
   );
 };
 
@@ -587,80 +640,6 @@ const CompanyError = ({
   );
 };
 
-/** What came in on this visit: from where, and how many in how many teams. */
-interface Kept {
-  from: DirectorySuite | "list";
-  people: number;
-  teams: number;
-  shares: { id: string; people: number }[];
-}
-
-/** "1 person", "12 people": the count with its word, in the page's language. */
-const peopleWords = (count: number): string =>
-  plural(count, { one: "# person", other: "# people" });
-
-/** "1 team", "3 teams". */
-const teamWords = (count: number): string =>
-  plural(count, { one: "# team", other: "# teams" });
-
-/** Who he has: how many in how many teams, where from, and the teams' shares of them as one bar. */
-const Found = ({
-  people,
-  teams,
-  source,
-  shares,
-}: {
-  people: number;
-  teams: number;
-  /** Where they came from, in words; null where the step can't say. */
-  source: string | null;
-  /** How many each team has. */
-  shares: readonly { id: string; people: number }[];
-}) => {
-  const { t } = useLingui();
-  const peopleText = peopleWords(people);
-  const teamsText = teamWords(teams);
-  return (
-    <section
-      aria-label={t`What came in`}
-      {...stylex.props(pane.sheet, styles.found)}
-    >
-      <div>
-        <div
-          {...stylex.props(styles.count)}
-        >{t`${peopleText} in ${teamsText}`}</div>
-        {source === null ? null : (
-          <Text color="muted" size="sm">
-            {source}
-          </Text>
-        )}
-      </div>
-      <div aria-hidden="true" {...stylex.props(styles.bar)}>
-        {shares.map((team, place) => {
-          const { bright, full } = teamLight(place);
-          return (
-            <span
-              key={team.id}
-              {...stylex.props(styles.share(team.people, bright, full))}
-            />
-          );
-        })}
-      </div>
-    </section>
-  );
-};
-
-/** How many people each team of a list has, the teams in its own order; a team nobody is in left out. */
-const sharesOf = (
-  list: Pick<Roster | RosterInput, "people" | "teams">
-): { id: string; people: number }[] =>
-  list.teams
-    .map(({ id }) => ({
-      id,
-      people: list.people.filter(({ team }) => team === id).length,
-    }))
-    .filter(({ people }) => people > 0);
-
 /** What Stephen says of the company: known by now, as the list comes in; or, as the next step arrives, left for later. */
 const companyLeft = {
   known: msg`Good, now I have a clear picture of who works where.`,
@@ -710,53 +689,12 @@ const CompanyName = ({ onSaved }: { onSaved: () => Promise<void> }) => {
   );
 };
 
-/** Who came in: as they come, or, come back to, who Grasp has. */
-const WhoIsIn = ({
-  kept,
-  roster,
-  connected,
-}: {
-  kept: Kept | null;
-  roster: Roster | null;
-  /** The sign-in the people came from, when one is connected. */
-  connected: DirectorySuite | null;
-}) => {
-  const { t } = useLingui();
-  const words = (from: DirectorySuite | "list"): string => {
-    if (from === "list") {
-      return t`Your staff list is in`;
-    }
-    const signIn = suiteNames[from];
-    return t`${signIn} is connected`;
-  };
-  if (kept !== null) {
-    return (
-      <Found
-        people={kept.people}
-        shares={kept.shares}
-        source={words(kept.from)}
-        teams={kept.teams}
-      />
-    );
-  }
-  return roster === null ? null : (
-    <Found
-      people={roster.people.length}
-      shares={sharesOf(roster)}
-      source={connected === null ? null : words(connected)}
-      teams={roster.teams.length}
-    />
-  );
-};
-
-/** The ways people come in: a sign-in, or a staff list. Coming back, who he has shows, and these only on a press, or while a sign-in needs them. */
+/** The ways people come in: a sign-in, or a staff list. */
 const WaysIn = ({
   accounts,
   suites,
   reading,
-  known,
-  kept,
-  needed,
+  hidden,
   onConnect,
   onUpload,
 }: {
@@ -764,55 +702,217 @@ const WaysIn = ({
   suites: DirectorySuite[];
   /** Where people are being read from now. */
   reading: DirectorySuite | "list" | null;
-  /** Grasp has people already. */
-  known: boolean;
-  /** Read on this visit, and shown as such. */
-  kept: boolean;
-  /** A sign-in didn't connect. */
-  needed: boolean;
+  /** Out of sight, while a list just in shows in their place. */
+  hidden: boolean;
   onConnect: (suite: DirectorySuite, way: SignInWay) => void;
   onUpload: (file: File) => Promise<void>;
+}) => (
+  <div {...stylex.props(hidden ? styles.gone : styles.ways)}>
+    {suites.length > 0 || accounts.length > 0 ? (
+      <SignIns
+        accounts={accounts}
+        onConnect={(suite, way) => {
+          if (reading === null) {
+            onConnect(suite, way);
+          }
+        }}
+        reading={reading}
+        suites={suites}
+      />
+    ) : null}
+    <StaffListDrop
+      disabled={reading !== null && reading !== "list"}
+      onUpload={onUpload}
+    />
+  </div>
+);
+
+/** What the step's card needs to know of what comes in. */
+interface Coming {
+  accounts: OnboardingDirectoryAccount[];
+  /** Where people are being read from now. */
+  reading: DirectorySuite | "list" | null;
+  /** Kept on this visit. */
+  kept: Roster | null;
+  /** Kept, and the step didn't move on. */
+  stayed: boolean;
+  notConnected: NotConnected | null;
+}
+
+/** What is on the card: the ways in (`ways`), who he has (`has`), or the team of them looked into, and how each is closed again. */
+const useCard = (
+  roster: Roster | null,
+  { accounts, reading, kept, stayed, notConnected }: Coming
+) => {
+  // The ways in, opened by an admin who has people already.
+  const [adding, setAdding] = useState(false);
+  const has = kept ?? roster;
+  const opened = useOpenTeam(has ?? noPicks);
+  // A sign-in that needs them, or a list being read, keeps the ways in on the card.
+  const needed =
+    kept === null &&
+    (reading !== null ||
+      notConnected !== null ||
+      accounts.some(({ status }) => status !== "active"));
+  const ways = has === null || needed || (adding && kept === null);
+  const team = ways ? undefined : opened.team;
+  let onDone: (() => void) | null = null;
+  if (team !== undefined) {
+    onDone = opened.close;
+  } else if (has !== null && adding && !needed && ways) {
+    onDone = () => {
+      setAdding(false);
+    };
+  }
+  useInnerBack(onDone);
+  return {
+    has,
+    ways,
+    team,
+    opened,
+    onDone,
+    // Just in, they show in the ways' place, and open only once the step stays.
+    justIn: kept !== null && !stayed,
+    add: () => {
+      setAdding(true);
+    },
+  };
+};
+
+/** Who he has: every team, or the people of the one looked into. */
+const PeopleIn = ({
+  has,
+  justIn,
+  noTeam,
+  opened: { team, shown, cameFrom, open },
+}: {
+  has: Roster;
+  justIn: boolean;
+  noTeam: string;
+  opened: ReturnType<typeof useOpenTeam>;
+}) =>
+  shown === null || justIn ? (
+    <TeamsIn
+      cameFrom={cameFrom}
+      noTeam={noTeam}
+      onOpen={justIn ? undefined : open}
+      roster={has}
+    />
+  ) : (
+    <TeamIn
+      focused={team !== undefined}
+      key={shown}
+      roster={has}
+      team={shown}
+    />
+  );
+
+/** The step on its card, with its way on. */
+const CompanyCard = ({
+  step,
+  coming,
+  comingIn,
+  noTeam,
+  problem,
+  silent,
+  onAgain,
+  onClose,
+  onConnect,
+  onUpload,
+}: {
+  step: StepProps;
+  coming: Coming;
+  comingIn: boolean;
+  noTeam: string;
+  problem: string | null;
+  silent: boolean;
+  /** Another list after the one kept on this visit. */
+  onAgain: () => void;
+  onClose: () => void;
+  onConnect: (suite: DirectorySuite, way: SignInWay) => Promise<void>;
+  onUpload: (file: File) => Promise<void>;
 }) => {
-  const { t } = useLingui();
-  const [another, setAnother] = useState(false);
-  const open =
-    !known ||
-    another ||
-    reading !== null ||
-    needed ||
-    accounts.some(({ status }) => status !== "active");
-  return open || kept ? (
-    <div {...stylex.props(kept ? styles.gone : styles.ways)}>
-      {suites.length > 0 || accounts.length > 0 ? (
-        <SignIns
-          accounts={accounts}
-          onConnect={(suite, way) => {
-            if (reading === null) {
-              onConnect(suite, way);
+  const refresh = useRefresh();
+  const { suites } = step.data;
+  const { roster } = step.data.view;
+  const { has, ways, team, opened, onDone, justIn, add } = useCard(
+    roster,
+    coming
+  );
+  const { title, body } = useWords({
+    roster: has,
+    justIn,
+    adding: ways,
+    team:
+      team === undefined || has === null
+        ? null
+        : {
+            name: teamTitle(team, noTeam),
+            people: has.people.filter((person) => person.team === team.id)
+              .length,
+          },
+  });
+  // By whether he had anyone as the step arrived: he says it once.
+  // oxlint-disable-next-line react/hook-use-state -- as it was when the step arrived, never set
+  const [known] = useState(roster !== null);
+  const spoken = useSpoken(known, suites);
+  return (
+    <CardStep
+      body={body}
+      end={
+        // While the list comes in, nothing to press: the step moves on as Stephen finishes.
+        !comingIn || coming.stayed ? (
+          <CompanyWay
+            known={has !== null}
+            onAdd={
+              ways || team !== undefined
+                ? null
+                : () => {
+                    onAgain();
+                    add();
+                  }
             }
+            onDone={onDone}
+            onward={step.onward}
+            ways={ways}
+          />
+        ) : null
+      }
+      fills={!ways}
+      silent={silent}
+      spoken={spoken}
+      title={title}
+    >
+      {/* No name of its own yet (only the one core made it with): asked first, as the team's
+          message and Stephen use it (a simulated setup never named the company). */}
+      {step.data.company === null && !justIn && onDone === null ? (
+        <CompanyName onSaved={refresh} />
+      ) : null}
+      {ways || has === null ? null : (
+        <PeopleIn has={has} justIn={justIn} noTeam={noTeam} opened={opened} />
+      )}
+      {/* Kept while the list shows in its place: the upload is still settling. */}
+      {ways || coming.kept !== null ? (
+        <WaysIn
+          accounts={coming.accounts}
+          hidden={coming.kept !== null}
+          onConnect={(suite, way) => {
+            void onConnect(suite, way);
           }}
-          reading={reading}
+          onUpload={onUpload}
+          reading={coming.reading}
           suites={suites}
         />
       ) : null}
-      <StaffListDrop
-        disabled={reading !== null && reading !== "list"}
-        known={known}
-        onUpload={onUpload}
-      />
-    </div>
-  ) : (
-    <span {...stylex.props(pane.aside)}>
-      <Button
-        onClick={() => {
-          setAnother(true);
+      <CompanyError
+        connect={async (suite) => {
+          await onConnect(suite, suites.includes(suite) ? "own" : "any");
         }}
-        size="sm"
-        variant="link"
-      >
-        {t`Add another list`}
-      </Button>
-    </span>
+        notConnected={coming.notConnected}
+        onClose={onClose}
+        problem={problem}
+      />
+    </CardStep>
   );
 };
 
@@ -829,8 +929,8 @@ export const CompanyStep = (props: StepProps) => {
   const [cameBack, setCameBack] = useState(false);
   const [reading, setReading] = useState<DirectorySuite | "list" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  // Kept on this visit, from where and how many: shown as read while Stephen says so, then the step moves on.
-  const [kept, setKept] = useState<Kept | null>(null);
+  // Kept on this visit: shown as read while Stephen says so, then the step moves on.
+  const [kept, setKept] = useState<Roster | null>(null);
   // A list on its way in, or in: from the moment it is read; over only if it can't be read or kept.
   const [comingIn, setComingIn] = useState(false);
   // Kept, and the step didn't move on: going on from the last screen didn't go through.
@@ -865,10 +965,7 @@ export const CompanyStep = (props: StepProps) => {
   const teamsMost = onboardingTeamsMax;
   // Kept in core and shown as read, Stephen says he has it, and on to the next step by itself:
   // nothing in between to confirm.
-  const keep = async (
-    found: RosterInput,
-    from: DirectorySuite | "list"
-  ): Promise<boolean> => {
+  const keep = async (found: RosterInput): Promise<boolean> => {
     // A ping waits behind a long list going out: that is no dead connection.
     const letGo = holdHeartbeat();
     const saved = await run(
@@ -882,12 +979,7 @@ export const CompanyStep = (props: StepProps) => {
       setComingIn(false);
       return false;
     }
-    setKept({
-      from,
-      people: found.people.length,
-      teams: found.teams.length,
-      shares: sharesOf(found),
-    });
+    setKept(saved.roster);
     await refresh();
     if (!here.current) {
       return true;
@@ -912,7 +1004,7 @@ export const CompanyStep = (props: StepProps) => {
     );
     setReading(null);
     if (typeof found !== "string") {
-      if (await keep(found, "list")) {
+      if (await keep(found)) {
         return;
       }
       throw new Error(t`I could not keep it. Try again in a moment.`);
@@ -966,7 +1058,7 @@ export const CompanyStep = (props: StepProps) => {
       account === undefined ? null : account.id
     );
     const signIn = suite === null ? "" : suiteNames[suite];
-    if (typeof found !== "string" && (await keep(found.roster, found.suite))) {
+    if (typeof found !== "string" && (await keep(found.roster))) {
       return;
     }
     if (found === "large") {
@@ -998,59 +1090,27 @@ export const CompanyStep = (props: StepProps) => {
       void readOnReturn();
     }
   });
-  const { title, body, spoken } = useWords(suites);
-  const connected = accounts.find(({ status }) => status === "active");
   return (
-    <CardStep
-      body={body}
-      end={
-        // While the list comes in, nothing to press: the step moves on as Stephen finishes.
-        !comingIn || stayed ? (
-          <CompanyWay
-            known={roster !== null || kept !== null}
-            onward={props.onward}
-          />
-        ) : null
-      }
+    <CompanyCard
+      coming={{ accounts, reading, kept, stayed, notConnected }}
+      comingIn={comingIn}
+      noTeam={noTeam}
+      onAgain={() => {
+        setKept(null);
+        setStayed(false);
+        setComingIn(false);
+      }}
+      onClose={() => {
+        setNotConnected(null);
+        setProblem(null);
+      }}
+      onConnect={connect}
+      onUpload={upload}
+      problem={problem}
       // Back from a sign-in, or a list on its way in: he says he has it or what went wrong, not what
       // the step asks.
       silent={returned || cameBack || reading !== null || comingIn}
-      spoken={spoken}
-      title={title}
-    >
-      <WhoIsIn
-        connected={connected?.suite ?? null}
-        kept={kept}
-        roster={roster}
-      />
-      {/* No name of its own yet (only the one core made it with): asked first, as the team's
-          message and Stephen use it (a simulated setup never named the company). */}
-      {props.data.company === null && kept === null ? (
-        <CompanyName onSaved={refresh} />
-      ) : null}
-      <WaysIn
-        accounts={accounts}
-        kept={kept !== null}
-        known={roster !== null}
-        needed={notConnected !== null}
-        onConnect={(suite, way) => {
-          void connect(suite, way);
-        }}
-        onUpload={upload}
-        reading={reading}
-        suites={suites}
-      />
-      <CompanyError
-        connect={async (suite) => {
-          await connect(suite, suites.includes(suite) ? "own" : "any");
-        }}
-        notConnected={notConnected}
-        onClose={() => {
-          setNotConnected(null);
-          setProblem(null);
-        }}
-        problem={problem}
-      />
-    </CardStep>
+      step={props}
+    />
   );
 };

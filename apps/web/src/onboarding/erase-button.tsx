@@ -20,6 +20,7 @@ import { useState } from "react";
 import type { Session } from "../core/core.ts";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { TopError } from "../frame/top-error.tsx";
+import { windowTitle } from "./room-windows.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 
 const styles = stylex.create({
@@ -87,7 +88,7 @@ export const EraseButton = ({
   if (held === "erasing") {
     return (
       <div {...stylex.props(styles.centred)}>
-        <Text size="lg">{words.erasing}</Text>
+        <Text size="sm">{words.erasing}</Text>
       </div>
     );
   }
@@ -95,7 +96,7 @@ export const EraseButton = ({
     // Said until core holds it again: then the erase is offered again.
     return erased ? (
       <div {...stylex.props(styles.centred)}>
-        <Text size="lg">{words.erased}</Text>
+        <Text size="sm">{words.erased}</Text>
       </div>
     ) : null;
   }
@@ -106,7 +107,7 @@ export const EraseButton = ({
         onClick={() => {
           setOpen(true);
         }}
-        size="lg"
+        size="sm"
         variant="link"
       >
         {words.offer}
@@ -115,7 +116,9 @@ export const EraseButton = ({
       <AlertDialog onOpenChange={setOpen} open={open}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{words.title}</AlertDialogTitle>
+            <AlertDialogTitle>
+              <span {...stylex.props(windowTitle.serif)}>{words.title}</span>
+            </AlertDialogTitle>
             <AlertDialogDescription>{words.body}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

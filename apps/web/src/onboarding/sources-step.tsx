@@ -28,8 +28,7 @@ import { face } from "../interview/face.stylex.ts";
 import { fits } from "../interview/talk.stylex.ts";
 import { useConnectionReturn } from "./connection-return.ts";
 import { ConnectorSearch } from "./connector-search.tsx";
-import { pane } from "./pane.ts";
-import { CardStep } from "./setup-card.tsx";
+import { CardStep, Under } from "./setup-card.tsx";
 import { sourcesFor } from "./setup.ts";
 import type { DocumentSource } from "./setup.ts";
 import { namedPlaces, sourceLogo } from "./source-logos.ts";
@@ -68,11 +67,11 @@ const styles = stylex.create({
     paddingBlock: "3px",
     paddingInline: 0,
     borderWidth: 0,
-    borderRadius: "24px",
+    borderRadius: "16px",
     backgroundColor: "transparent",
     color: face.ink,
     fontFamily: font.sans,
-    fontSize: { default: "0.90625rem", [fits.narrow]: "0.8125rem" },
+    fontSize: font.textXs,
     lineHeight: 1.3,
     textAlign: "center",
     overflowWrap: "anywhere",
@@ -82,14 +81,14 @@ const styles = stylex.create({
     position: "relative",
     display: "grid",
     placeItems: "center",
-    width: { default: "74px", [fits.narrow]: "62px" },
-    height: { default: "74px", [fits.narrow]: "62px" },
+    width: "52px",
+    height: "52px",
     borderRadius: "50%",
     backgroundColor: {
       default: "rgb(255 255 255 / 0.86)",
       [media.forcedColors]: "Canvas",
     },
-    fontSize: "26px",
+    fontSize: "20px",
     transform: {
       default: "none",
       [stylex.when.ancestor(":hover")]: {
@@ -109,8 +108,8 @@ const styles = stylex.create({
   // A logo whole, never cut to its round: Notion's corners went missing so.
   logo: {
     display: "block",
-    width: "34px",
-    height: "34px",
+    width: "26px",
+    height: "26px",
     objectFit: "contain",
   },
   tick: {
@@ -119,12 +118,12 @@ const styles = stylex.create({
     insetInlineEnd: "-3px",
     display: "grid",
     placeItems: "center",
-    width: "24px",
-    height: "24px",
+    width: "20px",
+    height: "20px",
     borderRadius: "50%",
     color: { default: "#ffffff", [media.forcedColors]: "HighlightText" },
     backgroundColor: { default: face.pill, [media.forcedColors]: "Highlight" },
-    fontSize: "15px",
+    fontSize: "13px",
   },
 });
 
@@ -477,20 +476,24 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
   };
   return (
     <CardStep
-      body={t`I only read what you share.`}
+      body={t`Pick what you use, so I can learn how you work. I only read what you share with me.`}
       end={
-        <Button
-          onClick={() => {
-            void onward();
-          }}
-          size="lg"
-        >
-          {noted.length === 0 && wanted.length === 0
-            ? t`Skip for now`
-            : t`Continue`}
-        </Button>
+        <>
+          <Button
+            onClick={() => {
+              void onward();
+            }}
+          >
+            {noted.length === 0 && wanted.length === 0
+              ? t`Skip for now`
+              : t`Continue`}
+          </Button>
+          <Under>
+            <SupportLink page="documents">{t`More about these connections`}</SupportLink>
+          </Under>
+        </>
       }
-      spoken={t`Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me.`}
+      spoken={t`Where do you keep your documents and notes? Pick what you use. If I can connect it now, its sign-in opens right away. The rest I note down, and we connect it later. I only read what you share with me.`}
       title={t`Where do you keep your files?`}
     >
       <ul
@@ -577,9 +580,6 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           <Icon icon={PlusIcon} />
         </Place>
       </ul>
-      <span {...stylex.props(pane.aside)}>
-        <SupportLink page="documents">{t`More about these connections`}</SupportLink>
-      </span>
       <TopError>{failure}</TopError>
       <TopError action={{ label: t`Try again`, run: retry }}>
         {notRead ?? null}

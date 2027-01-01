@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { rosterSchema } from "@grasp-os/shared/onboarding";
 import type { OnboardingView, RosterInput } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
 import { noContext } from "@grasp-os/shared/onboarding-context";
@@ -103,7 +104,8 @@ const shown = async (
       await Promise.reject(new Error("No directory here")),
     connect = async () => await Promise.reject(new Error("No sign-in here")),
     speechMs = 0,
-    saveRoster = async () => await Promise.resolve(view),
+    saveRoster = async (roster) =>
+      await Promise.resolve({ ...view, roster: rosterSchema.parse(roster) }),
   }: {
     /** Where the page opens: back from a sign-in, the connection in its address. */
     at?: string;
@@ -114,7 +116,7 @@ const shown = async (
     /** How long the voice takes to answer. */
     speechMs?: number;
     /** What core answers when asked to keep a staff list. */
-    saveRoster?: () => Promise<OnboardingView>;
+    saveRoster?: (roster: RosterInput) => Promise<OnboardingView>;
   } = {}
 ): Promise<{
   kept: RosterInput[];
@@ -163,7 +165,7 @@ const shown = async (
         onboarding: {
           saveRoster: async (roster) => {
             kept.push(roster);
-            return await saveRoster();
+            return await saveRoster(roster);
           },
           readDirectory,
           readDirectoryAccount: async () => await readDirectory(),
@@ -372,10 +374,10 @@ describe("the staff step's voice", () => {
 
     expect({ byItsTime, said, onward: step.onward() }).toStrictEqual({
       byItsTime: [
-        "Next, let’s bring in your company directory. Connect your Microsoft account so I can see who works where—that way I’ll know who to reach out to later.",
+        "Who works at your company? I need to know that, because I’m going to interview them about their work. Connect your Microsoft account and I’ll read the names, email addresses, teams, job titles and managers. Nothing else. A staff list works too. Nobody hears from me until you’ve picked a day.",
       ],
       said: [
-        "Next, let’s bring in your company directory. Connect your Microsoft account so I can see who works where—that way I’ll know who to reach out to later.",
+        "Who works at your company? I need to know that, because I’m going to interview them about their work. Connect your Microsoft account and I’ll read the names, email addresses, teams, job titles and managers. Nothing else. A staff list works too. Nobody hears from me until you’ve picked a day.",
       ],
       onward: 0,
     });
@@ -591,5 +593,74 @@ describe("the staff step's sign-in", () => {
         (each) => each.textContent?.trim() === "Try again"
       ),
     }).toStrictEqual({ said: true, tryAgain: false });
+  });
+});
+
+const title = () => document.querySelector("h1")?.textContent;
+const has = (words: string) => document.body.textContent?.includes(words);
+
+describe("the staff step with a list in", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+      stopSpeaking();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    said.length = 0;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks whether that is everyone, and opens a team to show who is in it", async () => {
+    const listed: SetupData = {
+      ...data,
+      view: {
+        ...view,
+        roster: rosterSchema.parse({
+          teams: [
+            { id: "sales", name: "Sales", lead: "lea" },
+            { id: "ops", name: "Ops", lead: null },
+          ],
+          people: [
+            {
+              id: "lea",
+              name: "Lea Bakker",
+              email: "lea@acme.test",
+              team: "sales",
+              title: "Head of sales",
+            },
+            {
+              id: "sam",
+              name: "Sam Visser",
+              email: "sam@acme.test",
+              team: "sales",
+              title: "",
+            },
+            {
+              id: "bo",
+              name: "Bo Smit",
+              email: "bo@acme.test",
+              team: "ops",
+              title: "",
+            },
+          ],
+        }),
+      },
+    };
+    await shown(listed);
+    await after(50);
+    const asked = { title: title(), sam: has("Sam Visser"), ways: ways() };
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>("[data-team]")?.click();
+      await Promise.resolve();
+    });
+    const opened = { title: title(), sam: has("Sam Visser") };
+    await pressWords("Done");
+    expect({ asked, opened, back: title() }).toStrictEqual({
+      asked: { title: "Is this everyone?", sam: false, ways: ["Continue"] },
+      opened: { title: "Sales", sam: true },
+      back: "Is this everyone?",
+    });
   });
 });

@@ -633,6 +633,17 @@ describe("a large company all in one team", () => {
     });
   });
 
+  it("stands everyone together above the search, as what is typed there narrows who that is", async () => {
+    await opened(withTeam, "leads", undefined, allInOne(30));
+    expect(
+      [
+        ...document.querySelectorAll(
+          '[aria-label="Everyone"], [aria-label="Search people"]'
+        ),
+      ].map((each) => each.getAttribute("aria-label"))
+    ).toStrictEqual(["Everyone", "Search people"]);
+  });
+
   it("finds someone by name, and offers to add an address that isn't there", async () => {
     const page = await opened(withTeam, "leads", undefined, allInOne(300));
     const lead = page.button("Person 0 leads the team") !== undefined;
