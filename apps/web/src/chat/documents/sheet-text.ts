@@ -73,7 +73,20 @@ export const cellText = (
 };
 
 /** What a program that opens the CSV file would take for a formula. */
-const formulaStart = /^[\t\r\n =+@-]/u;
+const formulaStart = /^(?:[\t\r\n]|\p{Zs}*[=+@\uFF0B\uFF0D\uFF1D\uFF20-])/u;
+
+/**
+ * Where a text would say a formula to a program that splits the file at
+ * another mark than ours, by ours. That one may not see the quotes round the
+ * text either, so a line's end in it starts a cell there too.
+ */
+const formulaWithin = {
+  ",": /(?<=[\t\r\n;])(?=[\p{Zs}"]*[=+@\uFF0B\uFF0D\uFF1D\uFF20-])/gu,
+  ";": /(?<=[\t\r\n,])(?=[\p{Zs}"]*[=+@\uFF0B\uFF0D\uFF1D\uFF20-])/gu,
+} as const;
+
+/** What stands between two cells. */
+type Between = keyof typeof formulaWithin;
 
 /** The mark `locale` writes before a number's decimals. */
 const decimalMark = (locale: string): string =>
@@ -84,7 +97,8 @@ const decimalMark = (locale: string): string =>
 const csvText = (
   value: SheetValue,
   { type }: SheetColumn,
-  decimal: string
+  decimal: string,
+  between: Between
 ): string => {
   if (value === null) {
     return "";
@@ -99,12 +113,14 @@ const csvText = (
     return String(value).replace(".", decimal);
   }
   // Only a text can say a formula: a number below zero is a number.
-  return typeof value === "string" && formulaStart.test(value)
-    ? `'${value}`
-    : String(value);
+  if (typeof value !== "string") {
+    return String(value);
+  }
+  const safe = value.replaceAll(formulaWithin[between], "'");
+  return formulaStart.test(safe) ? `'${safe}` : safe;
 };
 
-const csvField = (text: string, between: string): string =>
+const csvField = (text: string, between: Between): string =>
   /["\r\n]/u.test(text) || text.includes(between)
     ? `"${text.replaceAll('"', '""')}"`
     : text;
@@ -122,9 +138,11 @@ export const csvOf = (
   const decimal = decimalMark(locale);
   const between = decimal === "," ? ";" : ",";
   return `\uFEFF${[
-    columns.map(({ name }) => csvText(name, { name }, decimal)),
+    columns.map(({ name }) => csvText(name, { name }, decimal, between)),
     ...rows.map((row) =>
-      columns.map((column, at) => csvText(row[at] ?? null, column, decimal))
+      columns.map((column, at) =>
+        csvText(row[at] ?? null, column, decimal, between)
+      )
     ),
   ]
     .map(

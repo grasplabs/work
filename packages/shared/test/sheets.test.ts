@@ -35,6 +35,17 @@ const numbers: SheetTab = {
   ],
 };
 
+/** A tab of `times` rows whose formulas each join a long text to itself. */
+const repeats = (times: number): SheetTab => ({
+  name: "Repeat",
+  columns: Array.from({ length: 10 }, (_, at) => ({ name: `C${at}` })),
+  rows: Array.from({ length: times }, (_, row) =>
+    row === 0
+      ? ["x".repeat(2000)]
+      : Array.from({ length: 10 }, () => ({ formula: "$A$2&$A$2" }))
+  ),
+});
+
 /** What `formula` comes to, on a tab of its own beside `numbers`. */
 const comesTo = (formula: string) => {
   const { values, problems } = calculateSheet([
@@ -366,6 +377,11 @@ describe("a sheet's formulas", () => {
     const { values } = calculateSheet([tab]);
     expect(values[0]?.[13]?.[0]).toHaveLength(2 ** 14);
     expect(values[0]?.[14]?.[0]).toStrictEqual({ error: "#VALUE!" });
+  });
+
+  it("stops at a small sheet whose formulas repeat a long text", () => {
+    expect(calculateSheet([repeats(40)]).problems).toStrictEqual([]);
+    expect(() => calculateSheet([repeats(200)])).toThrow("too much text");
   });
 
   it("stops at conditions that take too long to compare", () => {

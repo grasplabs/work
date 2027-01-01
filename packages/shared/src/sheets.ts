@@ -31,6 +31,8 @@ export const sheetLimits = {
   textLength: 2000,
   /** Of the texts and formulas of all its tabs: a change keeps the whole sheet in one row of its chat's storage. */
   characters: 400_000,
+  /** Of the texts its formulas come to: a file holds each of them whole. */
+  formulaCharacters: 2_000_000,
 } as const;
 
 /** What a column holds, which decides how its cells are shown. */
@@ -156,12 +158,16 @@ export interface SheetResult {
   problems: SheetProblem[];
 }
 
-/** Thrown where a sheet's formulas read more cells than one sheet's may. */
+const tooHeavy = {
+  reads:
+    "Its formulas read too many cells together: use fewer of them, or smaller ranges.",
+  text: "Its formulas come to too much text together: use fewer of them that repeat or join long texts.",
+} as const;
+
+/** Thrown where a sheet's formulas read more cells, or come to more text, than one sheet's may. */
 export class SheetTooHeavyError extends Error {
-  constructor() {
-    super(
-      "Its formulas read too many cells together: use fewer of them, or smaller ranges."
-    );
+  constructor(what: keyof typeof tooHeavy) {
+    super(tooHeavy[what]);
     this.name = "SheetTooHeavyError";
   }
 }
@@ -221,7 +227,7 @@ const cameTo: Record<SheetErrorCode, string> = {
 /**
  * Works out every formula of `tabs`, each once, whatever order they stand
  * in. Row 1 of a tab is its columns' names, so its first row of cells is
- * row 2. Throws {@link SheetTooHeavyError} past what one sheet may read.
+ * row 2. Throws {@link SheetTooHeavyError} past what one sheet may read, or come to.
  */
 export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
   const names = tabs.map(({ name }) => name);
@@ -283,7 +289,7 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
   const count = (more: number) => {
     reads += more;
     if (reads > formulaLimits.reads) {
-      throw new SheetTooHeavyError();
+      throw new SheetTooHeavyError("reads");
     }
   };
   const read = ({ tab, row, column }: CellPlace): SheetValue => {
@@ -321,7 +327,14 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
     }
     return undefined;
   };
+  let characters = 0;
   const settle = (cell: FormulaCell, came: SheetValue) => {
+    if (typeof came === "string") {
+      characters += came.length;
+      if (characters > sheetLimits.formulaCharacters) {
+        throw new SheetTooHeavyError("text");
+      }
+    }
     // Nothing that is no number goes on into another formula or a file.
     const value: SheetValue =
       typeof came === "number" && !Number.isFinite(came)

@@ -35,6 +35,43 @@ const inside = (
 const blobInside = async (blob: Blob) =>
   inside(new Uint8Array(await blob.arrayBuffer()));
 
+/** The cells of `file` to a program that splits at `between` and sees quotes only from a cell's start. */
+const readAt = (file: string, between: string): string[] => {
+  const cells = [""];
+  let look: "closing" | "plain" | "quoted" | "start" = "start";
+  const add = (char: string) => cells.push(`${cells.pop() ?? ""}${char}`);
+  for (const char of file.slice(1)) {
+    if (look === "quoted") {
+      if (char === '"') {
+        look = "closing";
+      } else {
+        add(char);
+      }
+    } else if (look === "closing" && char === '"') {
+      // Two quotes in quoted words are one of them.
+      look = "quoted";
+      add(char);
+    } else if (look === "start" && char === '"') {
+      look = "quoted";
+    } else if ([between, "\r", "\n"].includes(char)) {
+      look = "start";
+      cells.push("");
+    } else {
+      look = "plain";
+      add(char);
+    }
+  }
+  return cells;
+};
+
+/** `count` lines, each what `line` makes of its number. */
+const many = (count: number, line: (at: number) => string): string =>
+  Array.from({ length: count }, (_, at) => line(at + 1)).join("\n");
+
+/** How often `pages` say `what`. */
+const timesIn = (pages: readonly string[], what: RegExp): number =>
+  pages.flatMap((page) => page.match(what) ?? []).length;
+
 const sheet: ChatSheet = {
   title: "Budget <2027> & \u0001more",
   tabs: [
@@ -151,6 +188,39 @@ describe("a CSV file of a tab", () => {
         "nl"
       )
     ).toBe('\uFEFFWhat;Amount\r\n"Desk; oak";1200,5\r\n');
+  });
+
+  it.each(["en", "nl"])(
+    "says no formula to a program that splits it in another way (%s)",
+    (locale) => {
+      const texts = [
+        "Meeting;=1+1",
+        "Meeting,=1+1",
+        "Meeting\t@SUM(1)",
+        'Notes; "=1+1", +2',
+        "First\n=1+1;-2\r\n ＝1",
+        '"=1+1;"=2',
+      ];
+      const file = csvOf(
+        [{ name: "A;=1" }, { name: "B,+1" }, { name: "C" }],
+        [
+          texts.slice(0, 3),
+          texts.slice(3),
+          ...texts.map((text) => ["x", text, text]),
+        ],
+        locale
+      );
+      const formulas = [",", ";", "\t"].map((between) =>
+        readAt(file, between).filter((cell) => /^[\p{Zs}]*[=+@＝-]/u.test(cell))
+      );
+      expect(formulas).toStrictEqual([[], [], []]);
+    }
+  );
+
+  it("leaves a dash after the mark it splits at itself", () => {
+    expect(csvOf([{ name: "A" }], [["Cold, -5 degrees"]], "en")).toBe(
+      '\uFEFFA\r\n"Cold, -5 degrees"\r\n'
+    );
   });
 
   it("reads as tables on a page, a total in bold", () => {
@@ -310,6 +380,86 @@ Notes: Say <why>.
     });
   });
 
+  it("has its parts in the format's own order, with notes and without", async () => {
+    const orders = await Promise.all(
+      [slides, "# One\n\n- a\n- b"].map(async (words) => {
+        const file = await blobInside(
+          await pptxOf({ title: "Deck", markdown: words, language: "en" })
+        );
+        return [
+          ...file
+            .text("ppt/presentation.xml")
+            .matchAll(/<p:(?<name>\w+(?:IdLst|Sz))\b/gu),
+        ].map(({ groups }) => groups?.name);
+      })
+    );
+    const order = [
+      "sldMasterIdLst",
+      "notesMasterIdLst",
+      "sldIdLst",
+      "sldSz",
+      "notesSz",
+    ];
+    expect(orders).toStrictEqual([order, order]);
+  });
+
+  it("keeps all it says inside the page, over as many as that takes", async () => {
+    const decks = {
+      bullets: `# Plan\n\n${many(24, (at) => `- Point ${at}`)}\n\nNotes: Say it.`,
+      numbers: `# Steps\n\n${many(40, (at) => `${at}. Step ${at}`)}`,
+      table: `# Prices\n\n| What | Price |\n| --- | --- |\n${many(60, (at) => `| Item ${at} | ${at} |`)}`,
+      highRow: `# Terms\n\n| What | Means |\n| --- | --- |\n| Notice | ${"a long word or two ".repeat(200)}|`,
+      longText: `# Story\n\n${"And then it went on. ".repeat(300)}`,
+      oneWord: `# Word\n\n${"x".repeat(5000)}`,
+      longTitle: `# ${"A title that goes on ".repeat(30)}\n\nShort.`,
+      opening: `# Open\n\n${many(40, () => "- a")}`,
+    };
+    const made = await Promise.all(
+      Object.values(decks).map(async (words) => {
+        const file = await blobInside(
+          await pptxOf({ title: "Deck", markdown: words, language: "en" })
+        );
+        return file.names
+          .filter((name) => /slides\/slide\d+\.xml$/u.test(name))
+          .map((name) => file.text(name));
+      })
+    );
+    const inch = 914_400;
+    const out = made
+      .flat()
+      .filter((page) =>
+        [
+          ...page.matchAll(
+            /<a:off x="\d+" y="(?<y>\d+)"\/><a:ext cx="\d+" cy="(?<high>\d+)"/gu
+          ),
+        ].some(
+          ({ groups }) => Number(groups?.y) + Number(groups?.high) > 7.26 * inch
+        )
+      );
+    const [bullets = [], numbers = [], table = []] = made;
+    expect({
+      out,
+      pages: made.map(({ length }) => length > 1),
+      points: timesIn(bullets, /Point \d+</gu),
+      titles: bullets.map((page) => /Plan \(\d\/\d\)/u.exec(page)?.[0]),
+      // Each page counts on where the one before it stopped.
+      counts: numbers.every((page) => {
+        const first = /Step (?<at>\d+)</u.exec(page)?.groups?.at ?? "";
+        return page.includes(`startAt="${first}"`);
+      }),
+      items: timesIn(table, /Item \d+</gu),
+      heads: table.every((page) => page.includes(">Price<")),
+    }).toStrictEqual({
+      out: [],
+      pages: [true, true, true, true, true, true, false, true],
+      points: 24,
+      titles: ["Plan (1/2)", "Plan (2/2)"],
+      counts: true,
+      items: 60,
+      heads: true,
+    });
+  });
+
   it("lists no part it doesn't have", async () => {
     const file = await blobInside(
       await pptxOf({ title: "Deck", markdown: slides, language: "en" })
@@ -320,6 +470,14 @@ Notes: Say <why>.
         .matchAll(/PartName="\/(?<name>[^"]+)"/gu),
     ].map((each) => each.groups?.name ?? "");
     expect(listed.length).toBeGreaterThan(0);
+    // The notes' master doesn't share the slides' theme.
+    expect(listed.filter((name) => name.includes("theme"))).toStrictEqual([
+      "ppt/theme/theme1.xml",
+      "ppt/theme/theme2.xml",
+    ]);
+    expect(file.text("ppt/notesMasters/_rels/notesMaster1.xml.rels")).toContain(
+      "theme2.xml"
+    );
     expect(listed.filter((name) => !file.names.includes(name))).toStrictEqual(
       []
     );
