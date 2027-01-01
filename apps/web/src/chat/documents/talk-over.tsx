@@ -34,7 +34,7 @@ import { TurningWords } from "../thread/working-words.tsx";
 // until it is opened. The box itself never moves: the card grows round it.
 
 /** How much of the document's foot the folded card covers, with a step over it, in CSS pixels. */
-export const talkCovers = 182;
+export const talkCovers = 186;
 
 /** How high the thread shows over the box: no higher than leaves the document its top. */
 const TALK = `min(23.5rem, calc(var(--visual-viewport-height, 100dvh) - 18rem))`;
@@ -89,10 +89,11 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: "100%",
     minWidth: 0,
-    height: "44px",
+    height: "48px",
     margin: 0,
     paddingBlock: 0,
-    paddingInlineStart: space["4"],
+    // Its face stands over the box's first button, its arrow over the last.
+    paddingInlineStart: "18px",
     paddingInlineEnd: space["5"],
     borderWidth: 0,
     backgroundColor: "transparent",
@@ -101,10 +102,9 @@ const styles = stylex.create({
       content: '""',
       position: "absolute",
       zIndex: -1,
-      insetInline: space["2"],
-      insetBlockStart: "6px",
-      insetBlockEnd: "3px",
-      borderRadius: "18px",
+      // As far from the card's edge as from the box, and as round as that.
+      inset: space["2"],
+      borderRadius: "16px",
       backgroundColor: "var(--talk-band)",
       transitionProperty: "background-color",
       transitionDuration: duration.hover,
@@ -122,7 +122,9 @@ const styles = stylex.create({
   },
   headOpen: {
     height: "52px",
-    paddingInline: space["5"],
+    // Its face and arrow stay where they were: the open card is 4px wider on each side.
+    paddingInlineStart: "22px",
+    paddingInlineEnd: space["6"],
     color: colors.foreground,
     boxShadow: `inset 0 calc(-1 * ${size.hairline}) 0 ${colors.border}`,
   },
@@ -145,16 +147,18 @@ const styles = stylex.create({
     justifyContent: "center",
     flexShrink: 0,
     boxSizing: "border-box",
-    minWidth: space["5"],
-    height: space["5"],
+    minWidth: "18px",
+    height: "18px",
     marginInlineEnd: `calc(-1 * ${space["1"]})`,
-    paddingInline: "6px",
+    paddingInline: "5px",
     borderRadius: radius.full,
-    backgroundColor: colors.info,
-    fontSize: font.textXs,
-    fontWeight: 500,
-    fontVariantNumeric: "tabular-nums",
+    backgroundColor: "light-dark(oklch(0.56 0.2 257), oklch(0.72 0.14 255))",
+    fontSize: "11px",
+    fontWeight: 600,
+    fontVariantNumeric: "proportional-nums",
     lineHeight: 1,
+    // Its figure stands in the middle, not its line.
+    textBox: "trim-both cap alphabetic",
     color: colors.card,
     animationName: counts,
     animationDuration: duration.mark,
@@ -246,7 +250,7 @@ const Who = ({ soul, withSoul, works }: Omit<TalkNow, "said">) => (
         beside={works}
         look={lookOf(soul)}
         mood={works === undefined ? "watching" : "working"}
-        size="sm"
+        size="xs"
       />
     )}
   </span>

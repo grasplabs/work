@@ -9,6 +9,7 @@ import {
   radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
@@ -80,7 +81,13 @@ const styles = stylex.create({
   // No line of its own for the way out: it is as high as the name.
   wayOut: {
     marginBlock: `calc(-1 * ${space["1"]})`,
-    marginInlineStart: 0,
+    marginInlineStart: "-3px",
+  },
+  // Lighter than the name it stands after.
+  cross: {
+    [iconVars.size]: "12px",
+    display: "flex",
+    color: colors.mutedForeground,
   },
 });
 
@@ -127,7 +134,9 @@ export const AboutInBox = ({
         style={styles.wayOut}
         variant="ghost"
       >
-        <Icon icon={XIcon} />
+        <span {...stylex.props(styles.cross)}>
+          <Icon icon={XIcon} />
+        </span>
       </Button>
     </div>
   );
