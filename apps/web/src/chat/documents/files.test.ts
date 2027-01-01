@@ -35,6 +35,34 @@ const inside = (
 const blobInside = async (blob: Blob) =>
   inside(new Uint8Array(await blob.arrayBuffer()));
 
+/** The slides of the PowerPoint file of `markdown`, each as its XML. */
+const slidesIn = async (markdown: string): Promise<string[]> => {
+  const file = await blobInside(
+    await pptxOf({ title: "Deck", markdown, language: "en" })
+  );
+  return file.names
+    .filter((name) => /slides\/slide\d+\.xml$/u.test(name))
+    .map((name) => file.text(name));
+};
+
+const inch = 914_400;
+
+/** How high each row of the tables on the slide `page` stands, in inches. */
+const rowsHigh = (page = ""): number[] =>
+  [...page.matchAll(/<a:tr h="(?<high>\d+)"/gu)].map(
+    ({ groups }) => Number(groups?.high) / inch
+  );
+
+/** Whether something on the slide `page` stands past its foot. */
+const runsOut = (page: string): boolean =>
+  [
+    ...page.matchAll(
+      /<a:off x="\d+" y="(?<y>\d+)"\/><a:ext cx="\d+" cy="(?<high>\d+)"/gu
+    ),
+  ].some(
+    ({ groups }) => Number(groups?.y) + Number(groups?.high) > 7.26 * inch
+  );
+
 /** The cells of `file` to a program that splits at `between` and sees quotes only from a cell's start. */
 const readAt = (file: string, between: string): string[] => {
   const cells = [""];
@@ -403,6 +431,65 @@ Notes: Say <why>.
     expect(orders).toStrictEqual([order, order]);
   });
 
+  it("reckons with wide letters, line breaks, narrow columns and headings as they stand", async () => {
+    const columns = many(20, (at) => `C${at}`).replaceAll("\n", " | ");
+    const rule = many(20, () => "---").replaceAll("\n", " | ");
+    const [
+      mixed = [],
+      breaks = [],
+      narrow = [],
+      header = [],
+      title = [],
+      heading = [],
+    ] = await Promise.all(
+      [
+        `# Mixed\n\n${"Thin words first. ".repeat(60)}${"漢".repeat(900)}`,
+        `# Breaks\n\n| What | Means |\n| --- | --- |\n| Terms | ${"a<br>".repeat(11)}a |`,
+        `# Narrow\n\n| ${columns} |\n| ${rule} |\n| ${columns.replaceAll("C", "v")} |`,
+        `# Header\n\n| ${columns} |\n| ${rule} |`,
+        `# ${"漢".repeat(190)}\n\n${many(24, (at) => `- Point ${at}`)}`,
+        `# Heading\n\n${many(12, (at) => `- Point ${at}`)}\n\n### Over it\n\n| What | Means |\n| --- | --- |\n| Terms | ${"a<br>".repeat(22)}a |`,
+      ].map(slidesIn)
+    );
+    expect({
+      // A letter of this kind is as wide as it is high: 16 points.
+      mixed: mixed.every(
+        (page) =>
+          Math.ceil((timesIn([page], /漢/gu) * 16) / 72 / 11.3) *
+            ((16 * 1.2) / 72) <=
+          5.05
+      ),
+      wide: timesIn(mixed, /漢/gu),
+      // Twelve lines of 18 points.
+      breaks: (rowsHigh(breaks[0])[1] ?? 0) > (12 * 18 * 1.2) / 72,
+      narrow: [
+        timesIn(narrow, /<a:tbl>/gu),
+        timesIn(narrow, />C\d+: </gu),
+        timesIn(narrow, />v\d+</gu),
+      ],
+      header: timesIn(header, />C\d+</gu),
+      // Cut with the page it is on after it, and whole as the first words.
+      title: [
+        timesIn(title, /漢+… \(\d\/\d\)</gu) === title.length,
+        title[0]?.includes("漢".repeat(190)),
+      ],
+      // The heading stays, as what it is of fills the next page.
+      heading: heading.map((page) => page.includes(">Over it<")),
+      out: [mixed, breaks, narrow, header, title, heading]
+        .flat()
+        .filter(runsOut),
+    }).toStrictEqual({
+      mixed: true,
+      wide: 900,
+      breaks: true,
+      narrow: [0, 20, 20],
+      header: 20,
+      title: [true, true],
+      heading: [true, false],
+      out: [],
+    });
+  });
+
   it("keeps all it says inside the page, over as many as that takes", async () => {
     const decks = {
       bullets: `# Plan\n\n${many(24, (at) => `- Point ${at}`)}\n\nNotes: Say it.`,
@@ -414,31 +501,10 @@ Notes: Say <why>.
       longTitle: `# ${"A title that goes on ".repeat(30)}\n\nShort.`,
       opening: `# Open\n\n${many(40, () => "- a")}`,
     };
-    const made = await Promise.all(
-      Object.values(decks).map(async (words) => {
-        const file = await blobInside(
-          await pptxOf({ title: "Deck", markdown: words, language: "en" })
-        );
-        return file.names
-          .filter((name) => /slides\/slide\d+\.xml$/u.test(name))
-          .map((name) => file.text(name));
-      })
-    );
-    const inch = 914_400;
-    const out = made
-      .flat()
-      .filter((page) =>
-        [
-          ...page.matchAll(
-            /<a:off x="\d+" y="(?<y>\d+)"\/><a:ext cx="\d+" cy="(?<high>\d+)"/gu
-          ),
-        ].some(
-          ({ groups }) => Number(groups?.y) + Number(groups?.high) > 7.26 * inch
-        )
-      );
+    const made = await Promise.all(Object.values(decks).map(slidesIn));
     const [bullets = [], numbers = [], table = []] = made;
     expect({
-      out,
+      out: made.flat().filter(runsOut),
       pages: made.map(({ length }) => length > 1),
       points: timesIn(bullets, /Point \d+</gu),
       titles: bullets.map((page) => /Plan \(\d\/\d\)/u.exec(page)?.[0]),
