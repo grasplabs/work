@@ -874,6 +874,19 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
     ? says(JSON.stringify({ "tally.count": "7 in the picture" }))
     : undefined;
 
+const setupSchema = requestSchema.omit({ tools: true });
+const saidSchema = z.looseObject({ said: z.string() });
+
+/** What somebody said while they make a Soul, in core's `input`, is their answer as it stands (core's teammates/playbook.ts). */
+const tookAsAnswer = (input: string): Answer =>
+  says(
+    JSON.stringify({
+      changes: { name: null, what: null, way: null, when: null },
+      answer: saidSchema.parse(JSON.parse(input)).said,
+      question: null,
+    })
+  );
+
 /**
  * The scripted answer to a provider request's `body`: the next of the
  * replies of the script its chat opened with, by the words its person
@@ -918,6 +931,16 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
         ].join("\n"),
       })
     );
+  }
+
+  const setup = setupSchema.safeParse(body);
+  if (setup.success) {
+    const { system, messages } = setup.data;
+    // A chat completion's instructions are its first message.
+    const told = textOf(system ?? messages[0]?.content);
+    if (told.startsWith("You are helping someone set up a Soul")) {
+      return tookAsAnswer(textOf(messages.at(-1)?.content));
+    }
   }
 
   const request = requestSchema.safeParse(body);

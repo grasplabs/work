@@ -32,7 +32,7 @@ export const WrittenBy = ({
     <SoulHead look={{ hue, shape }} size="sm" />
     <Text size="sm">
       <TextLink asChild variant="plain">
-        <Link search={{ item: teammateId }} to="/teammates">
+        <Link search={{ item: teammateId }} to="/souls">
           <Trans>Written by {name}</Trans>
         </Link>
       </TextLink>

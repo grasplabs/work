@@ -33,7 +33,7 @@ const styles = stylex.create({
 });
 
 const leadsTo = ({ id }: Ready) =>
-  ({ to: "/teammates", search: { view: "new", ready: id } }) as const;
+  ({ to: "/souls", search: { view: "new", ready: id } }) as const;
 
 /** The first of `ready`, and the way to the others; or, `whole`, all of them. */
 export const ReadySection = ({
@@ -59,10 +59,7 @@ export const ReadySection = ({
       count={ready.length}
       end={
         shown.length < ready.length ? (
-          <SeeAll
-            of={name}
-            to={{ to: "/teammates", search: { view: "ready" } }}
-          />
+          <SeeAll of={name} to={{ to: "/souls", search: { view: "ready" } }} />
         ) : undefined
       }
       name={name}
@@ -100,7 +97,7 @@ export const ReadyPage = ({
             <Link
               aria-label={t`Back to Souls`}
               search={fromMine === true ? {} : { view: "company" }}
-              to="/teammates"
+              to="/souls"
             >
               {words}
             </Link>

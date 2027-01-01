@@ -63,7 +63,7 @@ const teammateFor = async (
         key: randomUUID(),
       });
     }
-    return { id: teammateId, work: `/teammates?view=work&item=${teammateId}` };
+    return { id: teammateId, work: `/souls?view=work&item=${teammateId}` };
   } finally {
     core[Symbol.dispose]();
   }
@@ -110,7 +110,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   // slowly: there are still pictures instead, from the first page on.
   await page.emulateMedia({ reducedMotion: "reduce" });
   // Nobody yet but Stephen.
-  await page.goto("/teammates");
+  await page.goto("/souls");
   const line = main.getByRole("list", { name: "My Souls" });
   await main
     .getByRole("link", { name: "New Soul", exact: true })
@@ -163,7 +163,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await press("About Ada");
   await expect(page.getByText("When a date is asked for").last()).toBeVisible();
   await page.getByRole("link", { name: "Open Ada’s page" }).click();
-  await expect(page).toHaveURL(/teammates\?item=tm_/u);
+  await expect(page).toHaveURL(/souls\?item=tm_/u);
   // Its playbook is a whole one, written from those answers.
   await expect(main.getByText("Meanwhile answer the rest")).toBeVisible();
   // It is given work in its chat, by a press on it anywhere.
@@ -177,17 +177,21 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     to: "buyer@example.com",
     subject: "Subscription transfer",
   });
-  const ada = `/teammates?view=work&item=${item}`;
+  const ada = `/souls?view=work&item=${item}`;
   // Everyone sees everyone's, and another may be called Ada: a try before this one's.
   const hers = line.locator(`a[href*="${item}"]`);
   await page.goto(ada);
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
   // It names itself in the address, for a bookmark to find it again.
   await expect(page).toHaveURL(/draft=tmdraft_/u);
+  // A link from before the page moved leads on to the same work.
+  await page.goto(ada.replace("/souls", "/teammates"));
+  await expect(field("The reply")).toHaveValue(reply);
+  await expect(page).toHaveURL(new RegExp(`/souls\\?.*${item}`, "u"));
 
   // Home has the same draft, by its customer and subject. What is written
   // in it there is what is copied.
-  await page.goto("/teammates");
+  await page.goto("/souls");
   await expect(
     line.getByRole("link", { name: "Ada, 1 ready for you" }).and(hers)
   ).toBeVisible();
@@ -243,7 +247,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
   await press("Dismiss");
   await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
-  await page.goto("/teammates");
+  await page.goto("/souls");
   await expect(hers).toBeVisible();
   // Where the window is too low for the whole page, it scrolls.
   await page.setViewportSize({ width: 390, height: 400 });
@@ -264,7 +268,7 @@ test("an owner sends a reply from their own mailbox and takes it back, and a lin
 
   // Both replies are ready to check. The links to the first: its teammate's, and Home's.
   const line = main.getByRole("list", { name: "My Souls" });
-  await page.goto("/teammates");
+  await page.goto("/souls");
   await expect(
     line
       .getByRole("link", { name: "Bea, 2 ready for you" })

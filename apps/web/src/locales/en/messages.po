@@ -7719,7 +7719,7 @@ msgstr "Commerce"
 #: src/brain/brain.ts
 #: src/interview/role.tsx
 #: src/routes/_shell.settings.workspace.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/org-card.tsx
 #: src/settings/sections.ts
@@ -10084,6 +10084,10 @@ msgstr "Done in a run"
 msgid "Done right"
 msgstr "Done right"
 
+#: src/teammates/creator.tsx
+msgid "Done, it’s {name} now."
+msgstr "Done, it’s {name} now."
+
 #: src/home/mail/mail-body.tsx
 msgid "Done: {label}"
 msgstr "Done: {label}"
@@ -12060,6 +12064,10 @@ msgstr "Find, edit, and publish content for websites and apps"
 msgid "Finds what your company already knows."
 msgstr "Finds what your company already knows."
 
+#: src/teammates/creator.tsx
+msgid "Fine by me, I’m {name} now. Anything else?"
+msgstr "Fine by me, I’m {name} now. Anything else?"
+
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
 msgid "Finish"
@@ -12782,6 +12790,10 @@ msgstr "Got it, I’ll keep that in mind. Anything else?"
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
 msgstr "Got it, I’ll start with them."
+
+#: src/teammates/creator.tsx
+msgid "Got it, I’ve changed that."
+msgstr "Got it, I’ve changed that."
 
 #: src/interview/start.tsx
 msgid "Got it."
@@ -14315,6 +14327,10 @@ msgstr "I’m ready"
 #: src/teammates/creator.tsx
 msgid "I’m writing down how {name} will work. One moment."
 msgstr "I’m writing down how {name} will work. One moment."
+
+#: src/teammates/creator.tsx
+msgid "I’ve written that down for {name}. Anything else?"
+msgstr "I’ve written that down for {name}. Anything else?"
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -17121,11 +17137,11 @@ msgstr "More for this chat"
 msgid "More for this page"
 msgstr "More for this page"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "More from {ownerName}"
 msgstr "More from {ownerName}"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "More like {name}"
 msgstr "More like {name}"
 
@@ -17342,7 +17358,7 @@ msgstr "My apps"
 msgid "My own work"
 msgstr "My own work"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/overview.tsx
 msgid "My Souls"
 msgstr "My Souls"
@@ -17631,7 +17647,7 @@ msgstr "New routine"
 msgid "New skill"
 msgstr "New skill"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/round-souls.tsx
 msgid "New Soul"
@@ -18696,7 +18712,7 @@ msgstr "Not finished yet"
 
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$connector.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/routes/decisions.$decision.tsx
 msgid "Not found"
 msgstr "Not found"
@@ -24022,7 +24038,7 @@ msgstr "Sealed a release of an App"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/source-search.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search"
 msgstr "Search"
 
@@ -24231,7 +24247,7 @@ msgstr "Search results"
 msgid "Search skills"
 msgstr "Search skills"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search Souls or people"
 msgstr "Search Souls or people"
 
@@ -24304,7 +24320,7 @@ msgstr "Search your Apps again"
 msgid "Search your Apps…"
 msgstr "Search your Apps…"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search your Souls"
 msgstr "Search your Souls"
 
@@ -25223,7 +25239,7 @@ msgstr "Show contents"
 msgid "Show earlier"
 msgstr "Show earlier"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Show earlier requests"
 msgstr "Show earlier requests"
 
@@ -25979,6 +25995,10 @@ msgstr "Something you corrected, which you can no longer read"
 msgid "Something your export held was erased since, so the export was deleted with it. Make a new one."
 msgstr "Something your export held was erased since, so the export was deleted with it. Make a new one."
 
+#: src/teammates/creator.tsx
+msgid "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
+msgstr "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
+
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"
 msgstr "Sort by this next"
@@ -26020,7 +26040,7 @@ msgstr "soul teammate"
 #: src/activity/pending.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.settings.workspace.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/ready-page.tsx
 #: src/teammates/soul-page.tsx
 msgid "Souls"

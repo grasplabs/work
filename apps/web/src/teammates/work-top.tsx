@@ -44,7 +44,7 @@ export const WorkTop = ({
               <Link
                 aria-label={t`Back to ${name}`}
                 search={{ item: teammateId }}
-                to="/teammates"
+                to="/souls"
               >
                 {words}
               </Link>
