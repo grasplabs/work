@@ -238,23 +238,26 @@ describe(MessageResponse, () => {
     }
   );
 
-  it("starts with one word after a pause, not with a lump, on a device that was slow before it", async () => {
-    const pauseAt = 2000;
-    const pause = 2000;
-    const before = steadily(pauseAt);
-    const { brought } = await written(
-      () => 200,
-      (ms) =>
-        ms < pauseAt + pause
-          ? Math.min(steadily(ms), before)
-          : steadily(ms - pause)
-    );
-    const all = brought.map((_, at) =>
-      brought.slice(0, at).reduce((sum, words) => sum + words, 0)
-    );
+  // 900 ms resumes just after the last drawing's rest (within LATE); 2000 ms well past it.
+  it.each([900, 2000])(
+    "starts with one word after a pause of %d ms, not with a lump, on a device that was slow before it",
+    async (pause) => {
+      const pauseAt = 2000;
+      const before = steadily(pauseAt);
+      const { brought } = await written(
+        () => 200,
+        (ms) =>
+          ms < pauseAt + pause
+            ? Math.min(steadily(ms), before)
+            : steadily(ms - pause)
+      );
+      const all = brought.map((_, at) =>
+        brought.slice(0, at).reduce((sum, words) => sum + words, 0)
+      );
 
-    expect(brought[all.indexOf(before)]).toBe(1);
-  });
+      expect(brought[all.indexOf(before)]).toBe(1);
+    }
+  );
 
   it("asks for no more frames once it is gone while words come", async () => {
     const clock = pageClock();

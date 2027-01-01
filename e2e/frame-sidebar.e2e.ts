@@ -148,7 +148,10 @@ test("no style asks what holds the whole page what is in it", async ({
   const page = await pageOf(member);
   await page.goto("/");
   await expect(page.getByRole("main")).toBeVisible();
-  const asked = await askedRound(page, "main");
+  const probe = 'main [data-slot="app-shell-page"] > *';
+  await expect(page.locator(probe).first()).toBeAttached();
+  // `:is()` checks markers on `main`, its inner wrappers and the page scroller itself.
+  const asked = await askedRound(page, `:is(${probe})`);
   expect(asked).toStrictEqual({ found: true, round: [] });
 });
 

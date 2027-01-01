@@ -167,7 +167,7 @@ export const useWordBeat = (
       // waited through a freeze as well comes after it, quicker (CATCH_UP).
       let from = Math.min(now, Math.max(next.current, waiting.current));
       if (rest.current > 0 && now - due <= LATE) {
-        from = Math.max(next.current, now - 3 * pace.current);
+        from = Math.max(from, now - 3 * pace.current);
       } else if (now - due > LATE && now - since < CATCH_UP) {
         from = now;
       }
