@@ -11,12 +11,12 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
-## Load more works as soon as a list shows
+## Load more waits for a list's cached records, then loads
 
 Surface: 1b1c219ba1960a80
 
 - Existing pages need no edits.
-- Behaviour: `loadMore` called while a list shows its cached records (opened again within half a minute, or reconnecting) loads more once the server confirms them. Before, it waited and loaded nothing.
+- Behaviour: `loadMore` called while a list shows its cached records (opened again within half a minute, or reconnecting) adds one page once the server confirms the last of them. Before, it waited and loaded nothing. A call made while another still waits or loads joins it and adds no page of its own, as before.
 
 ## The SDK's own type files are in folders
 
