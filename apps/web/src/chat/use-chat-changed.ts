@@ -17,18 +17,19 @@ const pagesNamingChats: ReadonlySet<string> = new Set<
  * the archive: reads the page again where it names their chats, and on any
  * other only what the frame reads for itself (frame/frame-read.ts). Core
  * pushes the list of chats as it changes (list/chat-list.ts), so an App or
- * a workflow open beside it stays as it is. On the way to another page both
- * pages are read: the one on its way may have read the chats before.
+ * a workflow open beside it stays as it is. On the way to another page that
+ * page is read again: it may have read the chats before.
  */
 export const useChatChanged = (): (() => Promise<void>) => {
   const router = useRouter();
   return async () => {
     const { matches, status } = router.state;
     const named = matches.some(({ routeId }) => pagesNamingChats.has(routeId));
-    if (!named) {
+    const onTheWay = status === "pending";
+    if (!named || onTheWay) {
       frameChanged();
     }
-    if (named || status === "pending") {
+    if (named || onTheWay) {
       await router.invalidate();
     }
   };
