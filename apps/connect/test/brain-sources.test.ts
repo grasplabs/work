@@ -874,18 +874,30 @@ describe("the Brain's sources", () => {
       .catch((error: unknown) => connectErrors.codeOf(error));
     expect(skipped).toBe("connect.invalid");
     vi.setSystemTime(Date.now() + syncTimeMs);
-    await exports.default.syncBrainSources({
+    const late = await exports.default.syncBrainSources({
       connections: [],
       range: { after: personal, through: null, progress: next },
       syncs: [notes],
       dropped: [],
     });
+    expect(late.polledAll).toBeFalsy();
     await expect(sources()).resolves.toStrictEqual([
       `brain ${personal}:${notes}:`,
     ]);
-    await expect(exports.default.takeBrainPages()).resolves.toStrictEqual([]);
-    await syncBrain([personal], [notes]);
-    await expect(exports.default.takeBrainPages()).resolves.toHaveLength(1);
+    const whole = {
+      before: await exports.default.takeBrainPages(),
+      ...(await exports.default.syncBrainSources({
+        connections: [personal],
+        syncs: [notes],
+        dropped: [],
+      })),
+    };
+    const after = await exports.default.takeBrainPages();
+    expect({
+      before: whole.before.length,
+      polledAll: whole.polledAll,
+      after: after.length,
+    }).toStrictEqual({ before: 0, polledAll: true, after: 1 });
   });
 
   it("starts a source only of a sync core takes, on a personal connection or a shared one, and refuses a call that doesn't name the syncs", async () => {
@@ -2165,6 +2177,46 @@ describe("the Brain's sources", () => {
         parts: [["changes", false, ["n5"], []]],
         behind: [],
       },
+    });
+  });
+
+  it("reads on in a listing from the start when asked for listings alone, never in a relist's changes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    await clearOfRelists(personal);
+    const readOn = async () => {
+      const { polled, pages } = await exports.default.syncBrainDelta({
+        ownerUserId: owner.userId,
+        connections: [personal],
+        syncs: [notes],
+        listing: true,
+      });
+      await exports.default.ackBrainPages({
+        done: idsOf(pages),
+        failed: [],
+        triggered: [],
+        expired: [],
+        rejected: [],
+      });
+      return { polled, parts: partsOf(pages) };
+    };
+    const first = await runs(personal, 1);
+    const listing = await readOn();
+    await runs(personal, 2);
+    // The relist's first page, with one more to come.
+    notePages.first = { ids: ["n1", "n2", "n9"], next: "2" };
+    await pastRelistTime(personal);
+    const relist = await runs(personal, 1);
+    expect({
+      first,
+      listing,
+      relist,
+      besideRelist: await readOn(),
+    }).toStrictEqual({
+      first: [["listing", true, ["n1", "n2"], []]],
+      listing: { polled: 1, parts: [["listing", false, ["n3"], []]] },
+      relist: [["listing", true, ["n9"], []]],
+      besideRelist: { polled: 0, parts: [] },
     });
   });
 

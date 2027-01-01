@@ -678,11 +678,17 @@ const applyTaken = async (
   }
 };
 
+/** A page as the run that took it goes by it: where it was read, and whether it was applied with more to come (`goesOn`). */
+export type ReadPage = Pick<
+  BrainPage,
+  "connectionId" | "type" | "owner" | "stream"
+> & { goesOn: boolean };
+
 /**
  * Applies one batch of outboxed Brain pages (`outboxed`), settles them with
- * `ackBrainPages`, and reports how many events were settled, the pages
- * applied that have more to come (`more`), and the connections of which a
- * page wasn't applied (`behind`).
+ * `ackBrainPages`, and reports how many events were settled, every
+ * page taken whole (`read`), and the connections of which a page wasn't
+ * applied (`behind`).
  */
 export const applyOutboxedBrainPages = async (
   env: Env,
@@ -694,7 +700,7 @@ export const applyOutboxedBrainPages = async (
   marksHome: boolean
 ): Promise<{
   settled: number;
-  more: BrainPage[];
+  read: ReadPage[];
   behind: ReadonlySet<string>;
 }> => {
   const { pages, unreadable } = pagesOf(outboxed);
@@ -762,7 +768,15 @@ export const applyOutboxedBrainPages = async (
   }
   return {
     settled,
-    more: [...applied].filter((page) => page.more),
+    read: pages
+      .filter((page) => page.events.size >= page.parts)
+      .map((page) => ({
+        connectionId: page.connectionId,
+        type: page.type,
+        owner: page.owner,
+        stream: page.stream,
+        goesOn: page.more && applied.has(page),
+      })),
     behind: new Set(
       pages.flatMap((page) => (applied.has(page) ? [] : [page.connectionId]))
     ),
@@ -780,8 +794,8 @@ export const applyOutboxedBrainPages = async (
  * of a person's own connection at a place, of a shared connection as a
  * whole, or of a source connect replaced since, as rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, `budget` is spent or `applyMs` has
- * passed: what was applied is settled first. Answers the pages applied
- * that have more to come.
+ * passed: what was applied is settled first. Answers every page it
+ * took whole.
  */
 export const applyBrainPages = async (
   env: Env,
@@ -789,15 +803,15 @@ export const applyBrainPages = async (
   budget: Budget,
   leaseId: string,
   atConnect: AtConnect
-): Promise<BrainPage[]> => {
-  const following: BrainPage[] = [];
+): Promise<ReadPage[]> => {
+  const all: ReadPage[] = [];
   budget.until = Date.now() + applyMs;
   for (;;) {
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
     const outboxed = await env.CONNECT.takeBrainPages();
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
-    const { settled, more } = await applyOutboxedBrainPages(
+    const { settled, read } = await applyOutboxedBrainPages(
       env,
       db,
       budget,
@@ -806,9 +820,9 @@ export const applyBrainPages = async (
       outboxed,
       true
     );
-    following.push(...more);
+    all.push(...read);
     if (settled === 0 || outboxed.length < connectorEventsTakeMax) {
-      return following;
+      return all;
     }
   }
 };

@@ -2017,6 +2017,8 @@ const connectorOfType = (type: string): string =>
  * (`markIfRefusedForRights`); once a read finds its connection stopped,
  * the connection's other sources wait as an inactive connection's do
  * (`waitedForConnection`).
+ *
+ * Answers whether it polled every source due, none left for the next sync.
  */
 export const pollDue = async (
   env: Env,
@@ -2025,7 +2027,7 @@ export const pollDue = async (
   until: number,
   classesOn: readonly CompanyToolClass[],
   skipped: readonly string[]
-): Promise<void> => {
+): Promise<boolean> => {
   let room = outboxMax - (await outboxHeld(env.DB, consumer));
   let primes = primesPerSync;
   const refusals: Refusals = { classesOn, stopped: new Set() };
@@ -2141,6 +2143,7 @@ export const pollDue = async (
       timeMs: Math.max(until - Date.now(), 0),
     });
   }
+  return due.length === 0;
 };
 
 /** `ConnectApi.syncEventSources`. */

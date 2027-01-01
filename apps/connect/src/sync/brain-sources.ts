@@ -73,6 +73,7 @@ import {
   listBrainPlaces,
 } from "./brain-listings.ts";
 import { brainMayRead, effectivePick } from "./brain-places.ts";
+import { syncPositionOf } from "./declared-syncs.ts";
 
 // The Brain's sources (events/event-sources.ts says where they stand in the
 // whole). The Brain reads a release's syncs of Brain items as workflows'
@@ -462,10 +463,17 @@ export const syncBrainSources = async (
   }
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
-  if (unstopped !== null) {
-    await pollDue(env, "brain", budget, startedAt + syncTimeMs, [], unstopped);
-  }
-  return { picks, listed, held };
+  const polledAll =
+    unstopped !== null &&
+    (await pollDue(
+      env,
+      "brain",
+      budget,
+      startedAt + syncTimeMs,
+      [],
+      unstopped
+    ));
+  return { picks, listed, held, polledAll };
 };
 
 /** Tight bounds for an on-demand poll of a person's own sources (`syncBrainDelta`). */
@@ -474,6 +482,33 @@ const deltaRequestsMax = 60;
 const deltaTimeMs = 8000;
 
 const deltaSourcesMax = 12;
+
+/**
+ * Whether the next page of each of the Brain's sources of `syncTypes` on
+ * `connIds` is one of its listing from the start (`syncPositionOf`).
+ */
+const allListing = async (
+  env: Env,
+  connIds: readonly string[],
+  syncTypes: readonly string[],
+  now: number
+): Promise<boolean> => {
+  const named = await drizzle(env.DB)
+    .select()
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.consumer, "brain"),
+        among(eventSources.connectionId, connIds),
+        among(eventSources.type, syncTypes),
+        isSyncSql()
+      )
+    );
+  const positions = await Promise.all(
+    named.map(async (source) => await syncPositionOf(env, source, now))
+  );
+  return positions.every(({ stream }) => stream === "listing");
+};
 
 /**
  * `ConnectApi.syncBrainDelta`: bounded on-demand delta sync for one person's
@@ -487,6 +522,8 @@ const deltaSourcesMax = 12;
  * whose read failed or has more to come; and each of the person's that
  * needs them to sign in again, as nothing of it can be read. One read to its
  * end within the last `pollIntervalMs` is not behind, whoever read it.
+ * Asked for listings alone (`listing`), it reads, wakes and returns nothing
+ * unless each source named goes on with one.
  */
 export const syncBrainDelta = async (
   env: Env,
@@ -504,6 +541,12 @@ export const syncBrainDelta = async (
   }
   const db = drizzle(env.DB);
   const now = Date.now();
+  if (
+    named.listing === true &&
+    !(await allListing(env, connIds, syncTypes, now))
+  ) {
+    return { polled: 0, pages: [], behind: connIds };
+  }
   const activePersonalOwner = sql`EXISTS (SELECT 1 FROM ${connections}
     WHERE ${connections.id} = ${eventSources.connectionId}
       AND ${connections.status} = 'active'

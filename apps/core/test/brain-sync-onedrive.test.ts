@@ -16,6 +16,7 @@ import {
 } from "./brain-sync-libraries-world.ts";
 import {
   connectMicrosoft,
+  dueNow,
   finds,
   idp,
   markerOf,
@@ -34,8 +35,9 @@ mockIdpWith(idp);
 const pageOf = (
   type: string,
   owner: string | null,
-  stream: "listing" | "changes" = "listing"
-) => ({ connectionId: type, type, owner, stream });
+  stream: "listing" | "changes" = "listing",
+  goesOn = true
+) => ({ connectionId: type, type, owner, stream, goesOn });
 
 /** Someone whose new OneDrive holds `count` files. */
 const newDriveOf = async (count: number) => {
@@ -147,16 +149,48 @@ describe("personal OneDrive through Microsoft Graph", () => {
     "reads on in a new drive within a run, five pages of twelve at most, each drive in its turn",
     setUpTime,
     async () => {
-      const large = await newDriveOf(70);
-      const small = await newDriveOf(20);
-      await runOnce(large);
-      const first = [await heldOf(large), await heldOf(small)];
-      await runOnce(large);
-      const second = [await heldOf(large), await heldOf(small)];
+      const one = await newDriveOf(50);
+      const other = await newDriveOf(50);
+      await runOnce(one);
+      const first = [await heldOf(one), await heldOf(other)];
+      await dueNow();
+      await runOnce(one);
+      const second = [await heldOf(one), await heldOf(other)];
       expect({
-        first: first.map(({ length }) => length),
+        // Whichever connect read first has the fifth page.
+        first: first.map(({ length }) => length).toSorted((a, b) => a - b),
         second: second.map(({ length }) => length),
-      }).toStrictEqual({ first: [36, 20], second: [70, 20] });
+      }).toStrictEqual({ first: [24, 36], second: [50, 50] });
+    }
+  );
+
+  it(
+    "counts a small drive's only page among the run's five",
+    setUpTime,
+    async () => {
+      const large = await newDriveOf(70);
+      const small = await newDriveOf(2);
+      await runOnce(large);
+      const held = [await heldOf(large), await heldOf(small)];
+      expect(held.map(({ length }) => length)).toStrictEqual([48, 2]);
+    }
+  );
+
+  it(
+    "reads no drive on in a run that left sources due unread",
+    setUpTime,
+    async () => {
+      const drive = await newDriveOf(30);
+      await runOnce(
+        drive,
+        connectWith({
+          syncBrainSources: async (request) => ({
+            ...(await env.CONNECT.syncBrainSources(request)),
+            polledAll: false,
+          }),
+        })
+      );
+      await expect(heldOf(drive)).resolves.toHaveLength(12);
     }
   );
 
@@ -171,16 +205,27 @@ describe("personal OneDrive through Microsoft Graph", () => {
       pageOf("microsoft-365/drive", "bob", "changes"),
     ];
     const typesOf = (pages: typeof own) =>
-      drivesToReadOn(pages).map(({ type }) => type);
+      drivesToReadOn(pages).drives.map(({ type }) => type);
     expect({
       alone: typesOf([...own, ...others]),
       besideLibraries: typesOf([
         ...own,
         pageOf("microsoft-365/libraries", null),
       ]),
+      besideTheirEnd: typesOf([
+        ...own,
+        pageOf("microsoft-365/libraries", null, "listing", false),
+      ]),
+      left: drivesToReadOn([
+        ...own,
+        ...others,
+        pageOf("microsoft-365/drive", "cas", "listing", false),
+      ]).left,
     }).toStrictEqual({
       alone: ["google-workspace/drive", "microsoft-365/drive"],
       besideLibraries: ["google-workspace/drive"],
+      besideTheirEnd: ["google-workspace/drive"],
+      left: 2,
     });
   });
 

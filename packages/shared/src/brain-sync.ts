@@ -156,6 +156,12 @@ export const brainDeltaRequestSchema = z.strictObject({
   ownerUserId: z.string().min(1).max(128),
   connections: z.array(connectionIdSchema).max(brainDeltaConnectionsMax),
   syncs: z.array(eventTypeSchema).max(16),
+  /**
+   * Whether to read only while every source named is being listed from the
+   * start: never its changes, nor its daily relist, which takes turns with
+   * them and which a page tells as a listing too.
+   */
+  listing: z.boolean().optional(),
 });
 
 /** What core names for an on-demand personal Brain delta sync (`brainDeltaRequestSchema`). */
@@ -191,7 +197,9 @@ export interface BrainSyncPlaces {
  * last whole listing of them found them (`listed`, with that listing's
  * version; none before the first); and of the places core named as
  * dropped, those connect still reads (`held`: a stop that failed, tried
- * again at the next call).
+ * again at the next call); and whether it read every source that was due
+ * (`polledAll`, of the call that polls alone), or left some for the next
+ * run as its requests, its time or the outbox's room ran out.
  */
 export interface BrainSourcesHeld {
   /** Present until the whole ID space has been reconciled. */
@@ -199,6 +207,7 @@ export interface BrainSourcesHeld {
   picks: BrainSyncPlaces[];
   listed: BrainSyncPlaces[];
   held: { connectionId: string; feed: string; place: string }[];
+  polledAll?: boolean;
 }
 
 /**
