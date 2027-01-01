@@ -13,7 +13,7 @@ import {
   heldWhileOnboarding,
   onboardingIsBehind,
 } from "../onboarding-redirect.ts";
-import { CalmFrame } from "../onboarding/calm-frame.tsx";
+import { CalmFrame, CalmWide } from "../onboarding/calm-frame.tsx";
 import {
   returnPathFrom,
   signInErrorSearch,
@@ -34,14 +34,13 @@ const AloneFrame = ({ children }: { children: ReactNode }) => {
     <>
       <CalmFrame
         userId={identity.userId}
-        ways={{
-          onBack: () => {
-            void navigate({ to: "/setup" });
-          },
+        onBack={() => {
+          void navigate({ to: "/setup" });
         }}
-        wide
       >
-        <InterviewsFrame>{children}</InterviewsFrame>
+        <CalmWide>
+          <InterviewsFrame>{children}</InterviewsFrame>
+        </CalmWide>
       </CalmFrame>
       {/* Outside the shell, so with a Toaster of its own, beside the frame as the shell's is. */}
       <Toaster />

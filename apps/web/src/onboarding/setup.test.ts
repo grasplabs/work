@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  partOf,
   afterAi,
-  closesOn,
   finishedAt,
   heldAt,
   keptAt,
@@ -12,21 +10,12 @@ import {
   sourcesFor,
   stepIndex,
   stepShown,
-  waysFrom,
   suitesFor,
   steps,
 } from "./setup.ts";
 import type { Kept, SetupPath } from "./setup.ts";
 
 // From the prototype's `lib/onboarding.test.ts`, on what core keeps.
-
-const plan = { start: "2026-10-06", days: 14 };
-
-describe("the interviews", () => {
-  it("close on the plan's last day", () => {
-    expect(closesOn(plan)).toBe("2026-10-19");
-  });
-});
 
 describe("the places and sign-ins offered", () => {
   it("offers the places of the company's sign-in first", () => {
@@ -70,7 +59,7 @@ describe("the places and sign-ins offered", () => {
 describe("how far the admin went", () => {
   it("is past the team step once the interviews are planned", () => {
     expect(reachedOf(2, { plan: null })).toBe(2);
-    expect(reachedOf(2, { plan: { ...plan, start: "2026-10-06" } })).toBe(
+    expect(reachedOf(2, { plan: { start: "2026-10-06", days: 14 } })).toBe(
       stepIndex("about")
     );
     expect(reachedOf(99, { plan: null })).toBe(steps.length - 1);
@@ -209,18 +198,13 @@ describe("a company's own path of screens", () => {
     });
   });
 
-  it("goes back and on along the path, never to a screen the flow doesn't have", () => {
-    const { back, on } = waysFrom(2, 4, short);
+  it("shows no screen the flow doesn't have, whatever is asked for", () => {
     expect({
-      back,
-      on,
       // Asked for by its address, a screen off the path gives where they were.
       offPath: stepShown("about", 3, { ready: true }, short),
       onPath: stepShown("company", 3, { ready: true }, short),
       nothingKept: stepShown(undefined, 0, null, setup),
     }).toStrictEqual({
-      back: "ai",
-      on: "leads",
       offPath: "leads",
       onPath: "company",
       nothingKept: "welcome",
@@ -242,37 +226,6 @@ describe("a company's own path of screens", () => {
       next: "company",
       sentBack: "team",
       last: undefined,
-    });
-  });
-});
-
-describe("the parts the setup is told in", () => {
-  it("counts parts, not screens, and fills the line within one", () => {
-    expect(partOf("welcome")).toStrictEqual({
-      at: 0,
-      of: 3,
-      part: 0,
-      share: 1 / 6,
-    });
-    expect(partOf("documents")).toMatchObject({ at: 1, of: 3, part: 1 });
-    expect(partOf("team")).toMatchObject({ at: 2, of: 3, part: 2 });
-    // The story of what comes next closes the setup.
-    expect(partOf("about")).toStrictEqual({ at: 2, of: 3, part: 2, share: 1 });
-  });
-
-  it("leaves out a part the company's path has none of", () => {
-    const path: SetupPath = ["company", "documents", "team"];
-    expect(partOf("company", path)).toStrictEqual({
-      at: 0,
-      of: 2,
-      part: 1,
-      share: 1 / 4,
-    });
-    expect(partOf("team", path)).toStrictEqual({
-      at: 1,
-      of: 2,
-      part: 2,
-      share: 1,
     });
   });
 });

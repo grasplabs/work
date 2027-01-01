@@ -1,0 +1,445 @@
+import { Heading } from "@grasp-os/ui/components/heading";
+import { Text } from "@grasp-os/ui/components/text";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { PointerEvent, ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+import { face } from "../interview/face.stylex.ts";
+import { NARROW, paneWide, stephen } from "../interview/stage/stephen.ts";
+import { fits, room } from "../interview/talk.stylex.ts";
+import { oncePerDoubleClick, useEnterGoesOn } from "./step-keys.ts";
+import { spokenStep, useSayOnce } from "./step-say.ts";
+
+// The one card of the setup, a pane of glass before Stephen. It stands for
+// the whole setup: a step changes what is on it, and it glides to the new
+// place and size rather than being another card. At its foot one button
+// stays where it is from step to step; only its words change.
+
+/** Where the card stands: low in the middle, Stephen over it, or beside him (on a phone a sheet at the bottom). */
+export type CardPlace = "low" | "beside";
+
+const low = "@container interview (height < 36rem)";
+/** How long the card takes to its new place, in ms. */
+const glideMs = 300;
+
+const comes = stylex.keyframes({
+  from: { opacity: 0, transform: "translateY(10px)" },
+});
+const comesBack = stylex.keyframes({
+  from: { opacity: 0, transform: "translateY(-10px)" },
+});
+
+const styles = stylex.create({
+  card: {
+    position: "absolute",
+    display: "flex",
+    flexDirection: "column",
+    boxSizing: "border-box",
+    width: "var(--card-wide)",
+    height: "fit-content",
+    maxHeight: "var(--card-most)",
+    overflow: "hidden",
+    borderRadius: "38px",
+    color: face.ink,
+    backgroundColor: { default: face.glass, [media.forcedColors]: "Canvas" },
+    boxShadow: `${face.edge}, ${face.lift}`,
+    backdropFilter: face.blur,
+  },
+  low: {
+    "--card-wide": "min(40rem, calc(100cqw - 24px))",
+    "--card-most": "calc(100% - 12px)",
+    insetInlineStart: "calc((100cqw - var(--card-wide)) / 2)",
+    insetBlockEnd: {
+      default: "5cqh",
+      [fits.narrow]: "max(12px, env(safe-area-inset-bottom))",
+      [low]: "12px",
+    },
+  },
+  beside: {
+    "--card-wide": { default: room.paneWide, [fits.narrow]: "100cqw" },
+    "--card-most": {
+      default: "calc(100cqh - 102px)",
+      [fits.narrow]: { default: "67cqh", [low]: "calc(100cqh - 58px)" },
+    },
+    insetInlineEnd: { default: "34px", [fits.narrow]: 0 },
+    insetBlockStart: { default: 0, [fits.narrow]: "auto" },
+    insetBlockEnd: { default: "28px", [fits.narrow]: 0 },
+    marginBlock: { default: "auto", [fits.narrow]: 0 },
+    borderRadius: { default: "38px", [fits.narrow]: "34px 34px 0 0" },
+    backgroundColor: {
+      default: "rgb(255 255 255 / 0.72)",
+      [fits.narrow]: "rgb(255 255 255 / 0.84)",
+      [media.forcedColors]: "Canvas",
+    },
+  },
+  // What is more than the card may hold scrolls in it, over the foot, which stays.
+  scroller: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: "auto",
+    minHeight: 0,
+    overflowX: "hidden",
+    overflowY: "auto",
+    scrollbarWidth: "none",
+  },
+  // As wide as the card will be, so nothing on it wraps anew while the card glides.
+  inner: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    boxSizing: "border-box",
+    width: "var(--card-wide)",
+  },
+  // A list that scrolls in itself takes what the title and the foot leave it.
+  // A low window (a phone on its side) leaves it too little: there the whole card scrolls.
+  fills: (foot: number) => ({
+    maxHeight: {
+      default: `calc(var(--card-most) - ${foot}px)`,
+      [low]: "none",
+    },
+  }),
+  foot: {
+    flexShrink: 0,
+    boxSizing: "border-box",
+    width: "var(--card-wide)",
+    paddingInline: { default: "28px", [fits.narrow]: space["4"] },
+    paddingBlockStart: { default: "14px", ":empty": 0 },
+    paddingBlockEnd: {
+      default: "26px",
+      ":empty": 0,
+      [fits.narrow]: {
+        default: "max(14px, env(safe-area-inset-bottom))",
+        ":empty": 0,
+      },
+    },
+  },
+  // What there is to do is as large as it is plain: Damsko's buttons, a size up.
+  ways: {
+    "--damsko-control-lg": "3.375rem",
+    "--damsko-text-sm": "1.0625rem",
+    "--damsko-text-sm-line": "1.5rem",
+    display: "grid",
+    gap: space["1"],
+  },
+  step: {
+    display: "flex",
+    flexDirection: "column",
+    gap: { default: space["5"], [fits.narrow]: "14px" },
+    boxSizing: "border-box",
+    minHeight: 0,
+    paddingInline: { default: "28px", [fits.narrow]: space["4"] },
+    paddingBlockStart: { default: "30px", [fits.narrow]: "26px" },
+    paddingBlockEnd: "6px",
+  },
+  centred: { alignItems: "center", textAlign: "center" },
+  // One after the other, a breath apart; on the way back from above.
+  part: {
+    flexShrink: 0,
+    boxSizing: "border-box",
+    width: "100%",
+    animationName: { default: comes, [media.reducedMotion]: "none" },
+    animationDuration: "300ms",
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    animationFillMode: "backwards",
+  },
+  second: { animationDelay: "50ms" },
+  back: {
+    animationName: { default: comesBack, [media.reducedMotion]: "none" },
+  },
+  takes: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  head: { display: "grid", gap: "6px", textWrap: "balance" },
+  ask: { display: "flex", flexDirection: "column", gap: "10px" },
+});
+
+/** Where the step's way on stands, at the card's foot. */
+const CardFoot = createContext<HTMLElement | null>(null);
+
+/** The step was come back to: it arrives from the other side. */
+const CardBack = createContext(false);
+
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const rectIn = (card: HTMLElement): Rect => {
+  const { left, top, width, height } = card.getBoundingClientRect();
+  const from = card.offsetParent?.getBoundingClientRect();
+  return {
+    left: left - (from?.left ?? 0),
+    top: top - (from?.top ?? 0),
+    width,
+    height,
+  };
+};
+const px = ({ left, top, width, height }: Rect): Keyframe => ({
+  left: `${left}px`,
+  top: `${top}px`,
+  width: `${width}px`,
+  height: `${height}px`,
+  right: "auto",
+  bottom: "auto",
+  margin: "0",
+});
+const apart = (a: Rect, b: Rect): boolean =>
+  Math.abs(a.left - b.left) +
+    Math.abs(a.top - b.top) +
+    Math.abs(a.width - b.width) +
+    Math.abs(a.height - b.height) >
+  2;
+
+/**
+ * Has the card glide to its new place and size whenever what stands on it
+ * asks for another: from where it is seen now, even halfway there. Another
+ * window, or a keyboard over it, moves it at once.
+ */
+const glides = (
+  card: HTMLElement,
+  parts: readonly (Element | null)[]
+): (() => void) => {
+  let last: Rect | null = null;
+  let within = { width: 0, height: 0 };
+  let moving: Animation | null = null;
+  const look = () => {
+    const seen = moving === null ? last : rectIn(card);
+    moving?.cancel();
+    moving = null;
+    const to = rectIn(card);
+    const around = {
+      width: card.offsetParent?.clientWidth ?? 0,
+      height: card.offsetParent?.clientHeight ?? 0,
+    };
+    const resized =
+      around.width !== within.width || around.height !== within.height;
+    within = around;
+    last = to;
+    // He makes way for the card as it will be.
+    stephen.settles();
+    if (
+      seen === null ||
+      resized ||
+      !apart(seen, to) ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      // Not every browser a test runs in animates.
+      typeof card.animate !== "function"
+    ) {
+      return;
+    }
+    const move = card.animate([px(seen), px(to)], {
+      duration: glideMs,
+      easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    });
+    moving = move;
+    move.addEventListener("finish", () => {
+      if (moving === move) {
+        moving = null;
+      }
+    });
+  };
+  const sized = new ResizeObserver(look);
+  for (const part of [card.offsetParent, ...parts]) {
+    if (part !== null) {
+      sized.observe(part);
+    }
+  }
+  return () => {
+    sized.disconnect();
+    moving?.cancel();
+  };
+};
+
+const bound = (n: number): number => Math.max(-1, Math.min(1, n));
+
+/** His eyes go along with the pointer over the card, and back to whoever sits across from him. */
+const watches = (event: PointerEvent): void => {
+  if (event.pointerType !== "mouse") {
+    return;
+  }
+  const { innerWidth: width, innerHeight: height } = window;
+  const beside = width >= NARROW;
+  const his = beside ? (width - paneWide(width)) / 2 : width / 2;
+  stephen.watches({
+    x: bound((event.clientX - his) / (width / 2)),
+    y: bound((event.clientY - height * 0.42) / (height / 2)),
+    on: 0.42,
+  });
+};
+
+/** Something on the card chosen gets a nod from him, and keeps what he feels. */
+const nods = (target: EventTarget | null): void => {
+  if (
+    target instanceof Element &&
+    target.closest("[aria-pressed], [role=radio], [role=checkbox]") !== null
+  ) {
+    stephen.acts("nod");
+  }
+};
+
+/** The card, and on it the step (`children`), keyed by the step so each arrives anew. */
+export const SetupCard = ({
+  place,
+  back,
+  children,
+}: {
+  place: CardPlace;
+  /** The step on it was come back to. */
+  back: boolean;
+  children: ReactNode;
+}) => {
+  const card = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+  const [footHigh, setFootHigh] = useState(0);
+  useLayoutEffect(() => {
+    const at = card.current;
+    if (at === null || foot === null) {
+      return () => {
+        // Nothing stands yet.
+      };
+    }
+    const sized = new ResizeObserver(() => {
+      setFootHigh(foot.offsetHeight);
+    });
+    sized.observe(foot);
+    stephen.over(at);
+    const stop = glides(at, [inner.current, foot]);
+    return () => {
+      sized.disconnect();
+      stop();
+      stephen.over(null);
+      stephen.watches(null);
+    };
+  }, [foot]);
+  return (
+    <div
+      ref={card}
+      onClickCapture={(event) => {
+        nods(event.target);
+      }}
+      onPointerLeave={() => {
+        stephen.watches(null);
+      }}
+      onPointerMove={watches}
+      {...stylex.props(styles.card, styles[place])}
+    >
+      <div {...stylex.props(styles.scroller)}>
+        <div
+          ref={inner}
+          {...stylex.props(styles.inner, styles.fills(footHigh))}
+        >
+          <CardFoot value={foot}>
+            <CardBack value={back}>{children}</CardBack>
+          </CardFoot>
+        </div>
+      </div>
+      <div ref={setFoot} {...stylex.props(styles.foot)} />
+    </div>
+  );
+};
+
+/**
+ * A step's ways on, at the card's foot: its one button, as wide as the
+ * card, and under it a lesser way. The next step's stands in the same
+ * place, so the second press of a double click does nothing.
+ */
+const Ways = ({ children }: { children: ReactNode }) => {
+  const foot = use(CardFoot);
+  const ref = useEnterGoesOn();
+  return foot === null
+    ? null
+    : createPortal(
+        <div
+          ref={ref}
+          onClickCapture={oncePerDoubleClick}
+          {...stylex.props(styles.ways)}
+        >
+          {children}
+        </div>,
+        foot
+      );
+};
+
+/**
+ * One step on the card: the serif title in Stephen's voice (he says it, and
+ * its line, as the step first arrives), a line under it where it tells
+ * something the screen doesn't, what the step asks, and at the card's foot
+ * its way on.
+ */
+export const CardStep = ({
+  title,
+  body = null,
+  centred = false,
+  fills = false,
+  silent = false,
+  spoken,
+  children,
+  end,
+}: {
+  title: string;
+  body?: ReactNode;
+  /** Its few words in the middle: a greeting, or a wait. */
+  centred?: boolean;
+  /** What it asks holds a list that scrolls in itself: the title and the foot stay in sight. */
+  fills?: boolean;
+  /** Not said as it arrives: the step's own work began before he got to it, which he answers instead. */
+  silent?: boolean;
+  /** What Stephen says as the step arrives, in his own words; without it the title and its line. */
+  spoken?: string;
+  children?: ReactNode;
+  end?: ReactNode;
+}) => {
+  useSayOnce(spoken ?? spokenStep(title, body), 250, !silent);
+  const back = use(CardBack);
+  // Another step starts at its top, however far the one before was scrolled.
+  const step = useRef<HTMLElement>(null);
+  const toTop = useEffectEvent(() => {
+    step.current?.parentElement?.parentElement?.scrollTo({ top: 0 });
+  });
+  useEffect(() => {
+    toTop();
+  }, []);
+  return (
+    <section
+      ref={step}
+      {...stylex.props(styles.step, centred && styles.centred)}
+    >
+      <div {...stylex.props(styles.part, back && styles.back, styles.head)}>
+        <Heading level={1} size="xl">
+          {title}
+        </Heading>
+        {typeof body === "string" ? <Text color="muted">{body}</Text> : body}
+      </div>
+      {children === undefined || children === null ? null : (
+        <div
+          {...stylex.props(
+            styles.part,
+            styles.second,
+            back && styles.back,
+            styles.ask,
+            fills && styles.takes
+          )}
+        >
+          {children}
+        </div>
+      )}
+      {end === undefined || end === null ? null : <Ways>{end}</Ways>}
+    </section>
+  );
+};

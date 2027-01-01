@@ -16,6 +16,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { stopSpeaking } from "../voice/voice.ts";
+import { SetupCard } from "./setup-card.tsx";
 import { SetupStepBody } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
@@ -100,20 +101,22 @@ const shown = async (answers: Promise<unknown>[]) => {
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
-        <SetupStepBody
-          askedFor={0}
-          data={data}
-          go={() => {}}
-          message={null}
-          onMessage={() => {}}
-          onward={async () => {
-            onwards += 1;
-            await Promise.resolve();
-          }}
-          path={steps}
-          step="documents"
-          today="2026-11-23"
-        />
+        <SetupCard back={false} place="beside">
+          <SetupStepBody
+            askedFor={0}
+            data={data}
+            go={() => {}}
+            message={null}
+            onMessage={() => {}}
+            onward={async () => {
+              onwards += 1;
+              await Promise.resolve();
+            }}
+            path={steps}
+            step="documents"
+            today="2026-11-23"
+          />
+        </SetupCard>
       ),
     }),
     history: createMemoryHistory(),

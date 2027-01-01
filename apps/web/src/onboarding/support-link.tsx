@@ -31,7 +31,7 @@ export const SupportLink = ({
 }) => {
   const { t } = useLingui();
   return (
-    <Button asChild size="lg" variant="link">
+    <Button asChild size="sm" variant="link">
       <a
         aria-label={t`${label}, on Grasp’s support site, in a new tab`}
         href={`${supportUrl}/${connectionPages[page]}`}

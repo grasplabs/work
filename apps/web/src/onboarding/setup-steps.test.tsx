@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { directoryErrors } from "@grasp-os/shared/directory";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
@@ -13,16 +14,24 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router";
+import { act } from "react";
 import type { ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
+import { setVoiceOn } from "../voice/voice.ts";
+import { SetupCard } from "./setup-card.tsx";
 import { SetupStepBody, directoryProblemOf } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
 import type { AiReadiness, SetupStep } from "./setup.ts";
 
 // What the setup's steps tell the company's admin, from what they render.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// Stephen keeps quiet: nothing here asks core to say a line.
+setVoiceOn(false);
 
 const today = "2026-10-14";
 
@@ -45,11 +54,22 @@ await router.load();
 /** Drawn as the page draws it: in the page's language, on its route. */
 const page = (children: ReactElement): string => {
   onRoute.node = children;
-  return renderToStaticMarkup(
-    <I18nProvider i18n={i18n}>
-      <RouterProvider router={router} />
-    </I18nProvider>
-  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => {
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+  });
+  const markup = host.innerHTML;
+  act(() => {
+    root.unmount();
+  });
+  host.remove();
+  return markup;
 };
 
 const view = (
@@ -177,17 +197,19 @@ const drawn = (
     },
   };
   return page(
-    <SetupStepBody
-      data={data}
-      askedFor={0}
-      go={() => {}}
-      message={null}
-      onMessage={() => {}}
-      onward={async () => {}}
-      path={steps}
-      step={step}
-      today={today}
-    />
+    <SetupCard back={false} place="beside">
+      <SetupStepBody
+        data={data}
+        askedFor={0}
+        go={() => {}}
+        message={null}
+        onMessage={() => {}}
+        onward={async () => {}}
+        path={steps}
+        step={step}
+        today={today}
+      />
+    </SetupCard>
   );
 };
 
@@ -201,7 +223,7 @@ describe("a setup without a staff list", () => {
   it("asks who to talk to, by email or with a staff list, and lets the admin skip it for Grasp's staff", () => {
     const leads = said("leads", {});
     expect({
-      said: leads.includes("Nobody on the list yet"),
+      said: leads.includes("Add your people first."),
       add: leads.includes("Add people"),
       skip: leads.includes("Skip for now"),
     }).toStrictEqual({ said: true, add: true, skip: true });
@@ -210,10 +232,9 @@ describe("a setup without a staff list", () => {
   it("never holds the admin at the company step: they share a list, or skip it for Grasp's staff to sort out", () => {
     const company = said("company", {});
     expect({
-      share: company.includes("Upload your staff list"),
+      share: company.includes("See an example"),
       skip: company.includes("Skip for now"),
-      sortedOut: company.includes("No list? Skip this."),
-    }).toStrictEqual({ share: true, skip: true, sortedOut: true });
+    }).toStrictEqual({ share: true, skip: true });
   });
 
   it("asks for the message alone on the team step: Grasp's staff plan the day", () => {
@@ -282,7 +303,7 @@ describe("the AI step", () => {
     expect({
       offered: [
         shown.includes("Grasp AI"),
-        shown.includes("Company AI"),
+        shown.includes("Your own key"),
         shown.includes("Continue"),
       ],
       notOffered: notOffered.includes("Grasp AI"),

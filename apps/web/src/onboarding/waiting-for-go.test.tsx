@@ -84,7 +84,6 @@ const waiting = async (
           onBack={() => {
             looks.back += 1;
           }}
-          userId="one"
         />
       ),
     }),
@@ -156,7 +155,7 @@ describe("an admin waiting for Grasp's go", () => {
     }).toStrictEqual({ title: true, body: true, interviews: true });
   });
 
-  it("goes back to the setup's screens by the foot's Back, as on any of its screens", async () => {
+  it("goes back to the setup's screens by the header's Back, as on any of its screens", async () => {
     const page = await waiting([]);
     await act(async () => {
       page.button("Back")?.click();

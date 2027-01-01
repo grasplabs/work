@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
@@ -16,8 +17,14 @@ test.use({
   launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
 });
 
-const sourcesHeading = "Where does your company’s knowledge live?";
-const documentsHeading = "Upload documents about how you work";
+const sourcesHeading = "Where do you keep your files?";
+const documentsHeading = "What should I read first?";
+
+/** Turns his voice `to`, behind the header's More. */
+const turnVoice = async (page: Page, to: "off" | "on"): Promise<void> => {
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: `Turn my voice ${to}` }).click();
+};
 
 test("the admin goes through steps and back, with his voice on and off", async ({
   pageOf,
@@ -30,10 +37,8 @@ test("the admin goes through steps and back, with his voice on and off", async (
   await page.goto("/setup?step=welcome");
   await expect
     .poll(() =>
-      asked.find((line) =>
-        line.text.endsWith(
-          "I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
-        )
+      asked.find(
+        (line) => line.text === "Hi, I’m Stephen. Which language do you speak?"
       )
     )
     .toMatchObject({ language: "en" });
@@ -54,7 +59,7 @@ test("the admin goes through steps and back, with his voice on and off", async (
     .toBe(true);
 
   // On to the documents, and back.
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(
     page.getByRole("heading", { name: documentsHeading })
   ).toBeVisible();
@@ -64,17 +69,17 @@ test("the admin goes through steps and back, with his voice on and off", async (
   ).toBeVisible();
 
   // Voice off: kept in this browser, and nothing more is asked of the voice.
-  await page.getByRole("button", { name: "Turn my voice off" }).click();
+  await turnVoice(page, "off");
   await page.reload();
   await expect(
-    page.getByRole("button", { name: "Turn my voice on" })
+    page.getByRole("heading", { name: sourcesHeading })
   ).toBeVisible();
   const before = asked.length;
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(
     page.getByRole("heading", { name: documentsHeading })
   ).toBeVisible();
-  // The way back at the foot of the step goes back a step.
+  // The way back in the header goes back a step.
   await page
     .getByRole("navigation", { name: "Steps" })
     .getByRole("button", { name: "Back" })
@@ -144,11 +149,11 @@ test("the admin connects SharePoint and notes Confluence", async ({
     await expect(
       page.getByRole("heading", { name: documentsHeading })
     ).toBeVisible();
-    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Skip for now" }).click();
 
     // Who Stephen talks to comes next; the setup asks for no HR platform.
     await expect(
-      page.getByRole("heading", { name: "Choose who to interview" })
+      page.getByRole("heading", { name: "Who shall I talk to?" })
     ).toBeVisible();
 
     await expect(

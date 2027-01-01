@@ -1,21 +1,7 @@
-import {
-  leadsOfTeam,
-  noTeamId,
-  onboardingPeopleMax,
-} from "@grasp-os/shared/onboarding";
-import type { RosterPerson, RosterTeam } from "@grasp-os/shared/onboarding";
-import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
+import type { DirectorySuite } from "@grasp-os/shared/directory";
+import { noTeamId, onboardingPeopleMax } from "@grasp-os/shared/onboarding";
+import type { RosterTeam } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
-import { Card } from "@grasp-os/ui/components/card";
-import { Checkbox } from "@grasp-os/ui/components/checkbox";
-import type { CheckedState } from "@grasp-os/ui/components/checkbox";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import {
   InputGroup,
   InputGroupAddon,
@@ -23,406 +9,153 @@ import {
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
 import { Text } from "@grasp-os/ui/components/text";
-import { Toggle } from "@grasp-os/ui/components/toggle";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  Icon,
-  SearchIcon,
-  UserPlusIcon,
-} from "@grasp-os/ui/lib/icons";
-import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Icon, SearchIcon, UserPlusIcon } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList, formatNumber } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { CalmStep } from "./calm-frame.tsx";
 import { WaitingNote } from "./company-step.tsx";
-import { LeadStar } from "./lead-star.tsx";
+import { pane } from "./pane.ts";
 import { PeopleAdd } from "./people-add.tsx";
-import { personRowMarker } from "./people-list.stylex.ts";
 import {
   countsOf,
   found,
   leadIdsOf,
-  leads,
   noPicks,
   takesPart,
   teamRowsOf,
   TooManyPeopleError,
   unlisted,
   withAdded,
-  withLead,
   withTaking,
 } from "./people-picks.ts";
 import type { Picks } from "./people-picks.ts";
+import { PersonRows, RoundBox, TeamRow, tickedOf } from "./people-rows.tsx";
+import { CardStep } from "./setup-card.tsx";
 import { orgConfirmed, orgDraft } from "./setup-drafts.ts";
+import { useInnerBack } from "./setup-frame.tsx";
 import { refreshWhileBusy, suiteNames, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
 
 // Who Stephen talks to (Ruben: no HR platform; the people come from the
-// Microsoft or Google directory the company step connected). Everyone it
-// gave is on one list, by team: the admin unticks who doesn't take part,
-// a whole team at once if they like, and marks each team's leads, whom
-// Stephen talks to first. Someone missing, or no directory at all: they
-// add people by address or with a staff list. Nothing goes to core until
-// Continue, which confirms the organization as it stands (core checks it
-// is the admin, and every address).
+// Microsoft or Google directory the company step connected). The teams it
+// gave stand in one list: the admin takes a whole team out with its box,
+// or opens it to take out a person and mark its leads, whom Stephen talks
+// to first. In a larger company a search finds someone over every team.
+// Someone missing, or no directory at all: they add people by address or
+// with a staff list. Nothing goes to core until Continue, which confirms
+// the organization as it stands (core checks it is the admin, and every
+// address).
 
-/** More people than this, and each team opens on its own press. */
-const openUpTo = 30;
-/** The most rows one team shows before a press shows the rest. */
-const rowsShown = 150;
+/** More people than this, and there is a search and a box for everyone at once. */
+const manyPeople = 30;
 
-// The list takes the room the step leaves it (CalmStep's `fills`), so it alone scrolls: everything
-// between the step and the list may be as short as that leaves it.
 const styles = stylex.create({
-  stack: {
+  // The list takes the room the step leaves it (CardStep's `fills`), so it alone scrolls:
+  // everything between the step and the list may be as short as that leaves it.
+  sheet: {
     display: "flex",
     flexDirection: "column",
-    gap: space[4],
+    flexShrink: 1,
     minHeight: 0,
+    padding: "6px",
   },
-  card: { minHeight: 0 },
-  // The card's one child: the toolbar as tall as it is, the list what is left.
-  inside: { display: "flex", flexDirection: "column", minHeight: 0 },
-  toolbar: {
+  still: { display: "grid", flexShrink: 0 },
+  tools: {
     display: "grid",
-    gap: space[3],
-    padding: space[3],
+    gap: space["1"],
+    flexShrink: 0,
+    padding: "6px 6px 0",
   },
-  // Everyone at once, and how many take part.
-  all: {
-    display: "flex",
-    alignItems: "center",
-    gap: space[3],
-    paddingInline: space[1],
-  },
-  // It holds what is laid out absolutely in its rows (each checkbox's hidden input), so they scroll
-  // with it and end where it ends; placed by the room around, the rows far down stretched it.
+  all: { display: "flex", alignItems: "center", gap: space["1"] },
+  // It holds what is laid out absolutely in its rows, so they scroll with it and end where it ends.
   list: {
     position: "relative",
+    display: "grid",
+    alignContent: "start",
+    gap: "2px",
+    flexShrink: 1,
+    minHeight: "8rem",
     margin: 0,
     padding: 0,
     listStyle: "none",
-    maxHeight: "32rem",
     overflowY: "auto",
+    overscrollBehavior: "contain",
+    borderRadius: "24px",
   },
-  team: {
-    position: "sticky",
-    insetBlockStart: 0,
-    zIndex: 1,
-    display: "flex",
-    alignItems: "center",
-    gap: space[3],
-    minHeight: "2.75rem",
-    paddingInline: space[4],
-    backgroundColor: colors.muted,
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-  },
-  teamName: { flexGrow: 1, minWidth: 0 },
-  // A team's name is the press that opens it: no box drawn round it.
-  opener: {
-    display: "flex",
-    alignItems: "center",
-    gap: space[2],
-    flexGrow: 1,
-    minWidth: 0,
-    padding: 0,
-    border: "none",
-    background: "none",
-    color: "inherit",
-    font: "inherit",
-    textAlign: "start",
-    cursor: "pointer",
-    outline: { ":focus-visible": "none" },
-    textDecorationLine: { default: "none", ":focus-visible": "underline" },
-  },
-  person: {
-    display: "flex",
-    alignItems: "center",
-    gap: space[3],
-    minHeight: "3.25rem",
-    paddingInline: space[4],
-    borderBlockEndWidth: size.hairline,
-    borderBlockEndStyle: "solid",
-    borderBlockEndColor: colors.border,
-  },
-  // The whole row ticks the box: the name, the job, the space between.
-  pick: {
-    display: "flex",
-    alignItems: "center",
-    gap: space[3],
-    flexGrow: 1,
-    minWidth: 0,
-    cursor: "pointer",
-  },
-  words: { display: "grid", minWidth: 0 },
-  grow: { flexGrow: 1 },
-  out: { opacity: 0.55 },
-  // A lead's mark always shows in full; anyone else's rests quieter, so the list stays calm, and
-  // comes up to full as its row is pointed at or in focus. Never hidden: a team with no lead yet
-  // still shows where to mark one, with a pointer that hovers and without.
-  lead: {
-    opacity: {
-      default: 0.6,
-      [stylex.when.ancestor(":hover", personRowMarker)]: 1,
-      [stylex.when.ancestor(":focus-within", personRowMarker)]: 1,
-    },
-    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
-    transitionDuration: "200ms",
-    transitionTimingFunction: "cubic-bezier(0.32, 0.72, 0, 1)",
-  },
-  leadOn: { opacity: 1 },
-  more: { display: "flex", justifyContent: "center", padding: space[3] },
+  few: { minHeight: 0 },
   // The address searched for, not on the list: a row like a person's, offering to add them.
-  missingIcon: {
-    display: "grid",
-    placeItems: "center",
-    flexShrink: 0,
-    width: size.avatarSm,
-    height: size.avatarSm,
-    // Under the avatars: past where a person's box stands, and the gap after it.
-    marginInlineStart: `calc(${size.checkboxBox} + ${space[3]})`,
-    borderRadius: "50%",
-    color: colors.mutedForeground,
-    backgroundColor: colors.muted,
+  missing: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    minHeight: "56px",
+    paddingInline: "16px 8px",
   },
 });
 
-/** One person: ticked to take part, and marked as their team's lead. */
-const PersonRow = ({
-  person,
-  taking,
-  lead,
-  teamName,
-  onTaking,
-  onLead,
-}: {
-  person: RosterPerson;
-  taking: boolean;
-  lead: boolean;
-  /** Their team, while the list is searched and no longer by team. */
-  teamName: string | null;
-  onTaking: (on: boolean) => void;
-  onLead: (on: boolean) => void;
-}) => {
-  const { t } = useLingui();
-  const name = person.name === "" ? t`Erased` : person.name;
-  const about = [person.title || person.email, teamName]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <li {...stylex.props(personRowMarker, styles.person)}>
-      <label {...stylex.props(styles.pick, !taking && styles.out)}>
-        <Checkbox
-          checked={taking}
-          onCheckedChange={(on) => {
-            onTaking(on === true);
-          }}
-        />
-        <Avatar decorative name={name} size="sm">
-          <AvatarFallback />
-        </Avatar>
-        <span {...stylex.props(styles.words)}>
-          <Text as="span" color="default" truncate>
-            {name}
-          </Text>
-          {about === "" ? null : (
-            <Text as="span" color="muted" size="sm" truncate>
-              {about}
-            </Text>
-          )}
-        </span>
-      </label>
-      <span {...stylex.props(styles.lead, lead && styles.leadOn)}>
-        <Toggle
-          aria-label={t`${name} leads the team`}
-          onPressedChange={onLead}
-          pressed={lead}
-          size="xs"
-          variant="outline"
-        >
-          <LeadStar on={lead} />
-          {t`Lead`}
-        </Toggle>
-      </span>
-    </li>
-  );
-};
+/** What a team is called; `noTeam` for the people a list gave none. */
+const titleOf = (team: RosterTeam, noTeam: string): string =>
+  team.id === noTeamId ? noTeam : team.name;
 
-/** A team's box: ticked when everyone in it takes part, a dash when some do. */
-const checkedOf = (taking: number, all: number): CheckedState => {
-  if (taking === 0) {
-    return false;
-  }
-  return taking === all ? true : "indeterminate";
-};
-
-/** One team: its box ticks everyone in it, its name opens it. */
-const TeamRow = ({
-  team,
-  people,
-  picks,
-  open,
-  searching,
-  onOpen,
-  onPicks,
-}: {
-  team: RosterTeam;
-  people: RosterPerson[];
-  picks: Picks;
-  open: boolean;
-  searching: boolean;
-  onOpen: (open: boolean) => void;
-  onPicks: (picks: Picks) => void;
-}) => {
-  const { t } = useLingui();
-  const [all, setAll] = useState(false);
-  const count = people.length;
-  const taking = people.filter((person) => takesPart(picks, person)).length;
-  // Its leads by name, the first first: "Sales · led by Ann and Bob" while closed.
-  const leadNames = leadsOfTeam(team).flatMap((id) => {
-    const lead = people.find((person) => person.id === id);
-    return lead === undefined ? [] : [lead.name];
-  });
-  const { name } = team;
-  const ledBy = formatList(leadNames);
-  const counted = searching
-    ? plural(count, { one: "# found", other: "# found" })
-    : t`${taking} of ${count}`;
-  const shown = all ? people : people.slice(0, rowsShown);
-  return (
-    <>
-      <li {...stylex.props(styles.team)}>
-        <Checkbox
-          aria-label={t`Everyone in ${name}`}
-          checked={checkedOf(taking, people.length)}
-          onCheckedChange={(on) => {
-            onPicks(
-              withTaking(
-                picks,
-                new Set(people.map(({ id }) => id)),
-                on === true
-              )
-            );
-          }}
-        />
-        <button
-          aria-expanded={open}
-          onClick={() => {
-            onOpen(!open);
-          }}
-          type="button"
-          {...stylex.props(styles.opener)}
-        >
-          <span {...stylex.props(styles.teamName)}>
-            <Text as="span" color="default" truncate weight="medium">
-              {leadNames.length === 0 || open
-                ? name
-                : t`${name} · led by ${ledBy}`}
-            </Text>
-          </span>
-          <Text as="span" color="subtle" size="sm">
-            {counted}
-          </Text>
-          <Icon icon={open ? ChevronDownIcon : ChevronRightIcon} />
-        </button>
-      </li>
-      {open
-        ? shown.map((person) => (
-            <PersonRow
-              key={person.id}
-              lead={leads(picks, person)}
-              onLead={(on) => {
-                onPicks(withLead(picks, person.id, on));
-              }}
-              onTaking={(on) => {
-                onPicks(withTaking(picks, new Set([person.id]), on));
-              }}
-              person={person}
-              taking={takesPart(picks, person)}
-              teamName={null}
-            />
-          ))
-        : null}
-      {open && shown.length < people.length ? (
-        <li {...stylex.props(styles.more)}>
-          <Button
-            onClick={() => {
-              setAll(true);
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            {t`Show all ${count}`}
-          </Button>
-        </li>
-      ) : null}
-    </>
-  );
-};
-
-/** The list: searched, everyone at once, and by team. */
-const PeopleList = ({
+/** Every team, or, searched, whoever was found; and the way to everyone at once in a larger company. */
+const Teams = ({
   picks,
   onPicks,
   noTeam,
+  onOpen,
+  cameFrom,
   onAddTyped,
 }: {
   picks: Picks;
   onPicks: (picks: Picks) => void;
   noTeam: string;
+  onOpen: (team: string) => void;
+  /** The team closed just now, whose row the keyboard goes on from. */
+  cameFrom: string | null;
   /** Adds the addresses searched for that aren't on the list, picking their team. */
   onAddTyped: (text: string) => void;
 }) => {
   const { t } = useLingui();
   const [query, setQuery] = useState("");
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (cameFrom !== null) {
+      list.current
+        ?.querySelector<HTMLElement>(`[data-team="${CSS.escape(cameFrom)}"]`)
+        ?.focus();
+    }
+  }, [cameFrom]);
   const searching = query.trim() !== "";
   const shown = found(picks, query);
   const foundCount = shown.length;
   // An address searched for that isn't on the list: offered to be added, right where it was looked for.
   const missing = unlisted(picks, query);
   const missingCount = missing.length;
-  // The leads as a team was last opened stand first in it; marking another moves no row, so its
-  // star plays where it was pressed. Opening or closing a team brings the leads up again.
-  const leadsNow = (): ReadonlySet<string> => leadIdsOf(picks);
-  const [first, setFirst] = useState(leadsNow);
-  const rows = teamRowsOf(picks, shown, noTeamId, first);
-  // A small company opens every team; a large one opens a team on its press. A search opens all it found.
-  const openFirst = picks.people.length <= openUpTo || rows.length === 1;
-  const isOpen = (id: string) =>
-    searching || opened.has(id) || (openFirst && !closed.has(id));
+  const rows = teamRowsOf(picks, shown, noTeamId, leadIdsOf(picks)).map(
+    ({ team, people }) => ({
+      team: { ...team, name: titleOf(team, noTeam) },
+      people,
+    })
+  );
+  const placeOf = (id: string) =>
+    Math.max(
+      0,
+      picks.teams.findIndex((team) => team.id === id)
+    );
+  const nameOf = new Map(rows.map(({ team }) => [team.id, team.name]));
   const taking = shown.filter((person) => takesPart(picks, person)).length;
-  const { taking: allTaking, leads: allLeads, all } = countsOf(picks);
-  const summary = searching
-    ? plural(foundCount, {
-        0: "Nobody found by that name",
-        one: "# person found",
-        other: "# people found",
-      })
-    : `${plural(allTaking, {
-        one: `# of ${all} taking part`,
-        other: `# of ${all} taking part`,
-      })} · ${plural(allLeads, {
-        one: "# lead",
-        other: "# leads",
-      })}`;
   return (
-    <Card padding="none" style={styles.card}>
-      {/* One child: the card parts its children by a few pixels, which showed as a strip over the first team. */}
-      <div {...stylex.props(styles.inside)}>
-        <div {...stylex.props(styles.toolbar)}>
+    <div {...stylex.props(pane.sheet, styles.sheet)}>
+      {picks.people.length > manyPeople ? (
+        <div {...stylex.props(styles.tools)}>
           <InputGroup>
             <InputGroupAddon>
               <Icon icon={SearchIcon} />
@@ -437,128 +170,174 @@ const PeopleList = ({
             <InputGroupClear aria-label={t`Clear the search`} />
           </InputGroup>
           <div {...stylex.props(styles.all)}>
-            <Checkbox
-              aria-label={searching ? t`Everyone found` : t`Everyone`}
-              checked={checkedOf(taking, shown.length)}
-              disabled={shown.length === 0}
-              onCheckedChange={(on) => {
+            <RoundBox
+              label={searching ? t`Everyone found` : t`Everyone`}
+              onTicked={(on) => {
                 onPicks(
-                  withTaking(
-                    picks,
-                    new Set(shown.map(({ id }) => id)),
-                    on === true
-                  )
+                  withTaking(picks, new Set(shown.map(({ id }) => id)), on)
                 );
               }}
+              place={0}
+              ticked={tickedOf(taking, foundCount)}
             />
             <Text as="span" color="muted" size="sm">
-              {summary}
+              {searching
+                ? plural(foundCount, {
+                    0: "Nobody found by that name",
+                    one: "# person found",
+                    other: "# people found",
+                  })
+                : t`Everyone`}
             </Text>
           </div>
         </div>
-        <ul
-          aria-label={t`People`}
-          data-fills-room
-          {...stylex.props(styles.list)}
-        >
-          {missing.length === 0 ? null : (
-            <li {...stylex.props(styles.person)}>
-              <span {...stylex.props(styles.missingIcon)}>
-                <Icon icon={UserPlusIcon} />
+      ) : null}
+      <ul
+        aria-label={t`People`}
+        ref={list}
+        {...stylex.props(styles.list, rows.length < 3 && styles.few)}
+      >
+        {missing.length === 0 ? null : (
+          <li {...stylex.props(styles.missing)}>
+            <Icon icon={UserPlusIcon} />
+            <span {...stylex.props(pane.words, pane.grow)}>
+              <span {...stylex.props(pane.cut)}>
+                {formatList(missing.map(({ email }) => email))}
               </span>
-              <span {...stylex.props(styles.words, styles.grow)}>
-                <Text as="span" color="default" truncate>
-                  {missing.length === 1
-                    ? (missing[0]?.email ?? "")
-                    : formatList(missing.map(({ email }) => email))}
-                </Text>
-                <Text as="span" color="muted" size="sm">
-                  {plural(missingCount, {
-                    one: "Not on the list yet",
-                    other: "# addresses not on the list yet",
-                  })}
-                </Text>
+              <span {...stylex.props(pane.small)}>
+                {plural(missingCount, {
+                  one: "Not on the list yet",
+                  other: "# addresses not on the list yet",
+                })}
               </span>
-              <Button
-                onClick={() => {
-                  onAddTyped(query);
-                }}
-                size="xs"
-                variant="outline"
-              >
-                {t`Add`}
-              </Button>
-            </li>
-          )}
-          {rows.map(({ team, people }) => (
+            </span>
+            <Button
+              onClick={() => {
+                onAddTyped(query);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {t`Add`}
+            </Button>
+          </li>
+        )}
+        {searching ? (
+          <PersonRows
+            onPicks={onPicks}
+            people={rows.flatMap(({ people }) => people)}
+            picks={picks}
+            placeOf={placeOf}
+            teamNameOf={(person) => nameOf.get(person.team) ?? null}
+          />
+        ) : (
+          rows.map(({ team, people }) => (
             <TeamRow
               key={team.id}
-              onOpen={(open) => {
-                const without = (set: ReadonlySet<string>) =>
-                  new Set([...set].filter((id) => id !== team.id));
-                setFirst(leadsNow());
-                setOpened(
-                  open ? new Set([...opened, team.id]) : without(opened)
-                );
-                setClosed(
-                  open ? without(closed) : new Set([...closed, team.id])
-                );
+              onOpen={() => {
+                onOpen(team.id);
               }}
               onPicks={onPicks}
-              open={isOpen(team.id)}
               people={people}
               picks={picks}
-              searching={searching}
-              team={team.id === noTeamId ? { ...team, name: noTeam } : team}
+              place={placeOf(team.id)}
+              team={team}
             />
-          ))}
-        </ul>
-      </div>
-    </Card>
+          ))
+        )}
+      </ul>
+    </div>
   );
 };
 
-/** Nobody yet: no directory, and no list. The ways to add them stand in the middle. */
-const NobodyYet = ({ onAdd }: { onAdd: () => void }) => {
+/** One team opened: everyone in it. */
+const OpenTeam = ({
+  team,
+  picks,
+  onPicks,
+  focused,
+}: {
+  team: string;
+  picks: Picks;
+  onPicks: (picks: Picks) => void;
+  /** Opened by a press: the keyboard goes on in the list. */
+  focused: boolean;
+}) => {
   const { t } = useLingui();
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (focused) {
+      list.current?.focus({ preventScroll: true });
+    }
+  }, [focused]);
+  // The leads as it was opened stand first; marking another moves no row, so its star plays where it was pressed.
+  // oxlint-disable-next-line react/hook-use-state -- as it was when the team was opened, never set
+  const [first] = useState(() => leadIdsOf(picks));
+  const people =
+    teamRowsOf(
+      picks,
+      picks.people.filter((person) => person.team === team),
+      noTeamId,
+      first
+    )[0]?.people ?? [];
+  const place = Math.max(
+    0,
+    picks.teams.findIndex(({ id }) => id === team)
+  );
   return (
-    <Card padding="lg">
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>{t`Nobody on the list yet`}</EmptyTitle>
-          <EmptyDescription>
-            {t`Add people by email address, or share a staff list.`}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={onAdd} variant="outline">
-            <Icon icon={UserPlusIcon} />
-            {t`Add people`}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </Card>
+    <div {...stylex.props(pane.sheet, styles.sheet)}>
+      <ul
+        aria-label={t`People`}
+        ref={list}
+        tabIndex={-1}
+        {...stylex.props(styles.list, people.length < 3 && styles.few)}
+      >
+        <PersonRows
+          onPicks={onPicks}
+          people={people}
+          picks={picks}
+          placeOf={() => place}
+          teamNameOf={() => null}
+        />
+      </ul>
+    </div>
   );
 };
 
-/** What the step says, and what Stephen says as it arrives, by where the people came from. */
-const useWords = (from: "directory" | "list" | "nobody", signIn: string) => {
+/** What Stephen says as the step arrives, by where the people came from. */
+const useSpoken = (nobody: boolean, suite: DirectorySuite | null): string => {
   const { t } = useLingui();
-  if (from === "nobody") {
-    return {
-      title: t`Choose who to interview`,
-      body: t`Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first.`,
-      spoken: t`Now for the people I’ll be talking to. I don’t have anyone yet, so add them here by email, or drop in a staff list if you have one. Then mark who leads each team. I always start with the leads, so they hear about this before their team does.`,
-    };
+  if (nobody) {
+    return t`Now for the people I’ll be talking to. I don’t have anyone yet, so add them here by email, or drop in a staff list if you have one. Then mark who leads each team. I always start with the leads, so they hear about this before their team does.`;
   }
-  return {
-    title: t`Choose who to interview`,
-    body: t`Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first.`,
-    spoken:
-      from === "directory"
-        ? t`Now let’s decide who I’ll be talking to. Everyone from ${signIn} is already here—just untick anyone who shouldn’t be included, and mark each team’s leads, as many as it has. I always speak with leads first so they know what’s coming before their team does. Missing someone? Add them by email.`
-        : t`Now for the people I’ll be talking to. Everyone from your staff list is already here. Untick anyone who shouldn’t take part, and mark who leads each team. I always start with the leads, so they hear about this before their team does. Someone missing? Add them by email.`,
-  };
+  if (suite !== null) {
+    const signIn = suiteNames[suite];
+    return t`Now let’s decide who I’ll be talking to. Everyone from ${signIn} is already here—just untick anyone who shouldn’t be included, and mark each team’s leads, as many as it has. I always speak with leads first so they know what’s coming before their team does. Missing someone? Add them by email.`;
+  }
+  return t`Now for the people I’ll be talking to. Everyone from your staff list is already here. Untick anyone who shouldn’t take part, and mark who leads each team. I always start with the leads, so they hear about this before their team does. Someone missing? Add them by email.`;
+};
+
+/** How many take part and how many lead: of everyone, or in the team looked into (`team`). */
+const useCountWords = (picks: Picks, team: string | null): string => {
+  const { t } = useLingui();
+  const { taking, leads } = countsOf(picks);
+  if (team !== null) {
+    const people = picks.people.filter((person) => person.team === team);
+    const all = people.length;
+    const inTeam = people.filter((person) => takesPart(picks, person)).length;
+    return inTeam === all
+      ? plural(all, {
+          one: "# person takes part",
+          other: "# people take part",
+        })
+      : plural(all, {
+          one: `${inTeam} of # person takes part`,
+          other: `${inTeam} of # people take part`,
+        });
+  }
+  const people = plural(taking, { one: "# person", other: "# people" });
+  const first = plural(leads, { one: "# team lead", other: "# team leads" });
+  return leads === 0 ? people : t`${people}, starting with ${first}`;
 };
 
 /** What Stephen says of who he'll talk to, as the next step arrives. */
@@ -571,6 +350,83 @@ const leadsLeft = {
 
 /** What Stephen answers as a lead is marked. */
 const leadAnswer = msg`Got it, I’ll start with them.`;
+
+/** The step's way on: out of a team looked into, past a step with nobody on it, or on with who takes part. */
+const LeadsWay = ({
+  nobody,
+  inTeam,
+  busy,
+  onConfirm,
+  onDone,
+  onSkip,
+}: {
+  nobody: boolean;
+  inTeam: boolean;
+  busy: boolean;
+  onConfirm: () => void;
+  onDone: () => void;
+  onSkip: () => void;
+}) => {
+  const { t } = useLingui();
+  if (nobody) {
+    return (
+      <Button onClick={onSkip} size="lg" variant="outline">
+        {t`Skip for now`}
+      </Button>
+    );
+  }
+  if (inTeam) {
+    return <Button onClick={onDone} size="lg">{t`Done`}</Button>;
+  }
+  return (
+    <Button onClick={onConfirm} size="lg" status={busy ? "loading" : "idle"}>
+      {t`Continue`}
+    </Button>
+  );
+};
+
+/** What he says and answers as the list is gone through, and as the step is left. */
+const useLeadWords = (picks: Picks): ((next: Picks) => void) => {
+  const { leads: marked } = countsOf(picks);
+  const answer = useAnswer([leadAnswer]);
+  let left: MessageDescriptor | null = null;
+  if (picks.people.length === 0) {
+    left = leadsLeft.nobody;
+  } else if (marked > 0) {
+    left = leadsLeft.leads;
+  }
+  useLeaving(left);
+  return (next) => {
+    const now = countsOf(next);
+    if (now.leads > marked) {
+      answer(leadAnswer);
+    } else if (now.leads < marked) {
+      // A lead unmarked before he answered: nothing to answer.
+      answer(null);
+    }
+  };
+};
+
+/** The team looked into (`team`), the one whose people show (with one team alone, that one's at once), and the one closed last. */
+const useOpenTeam = (picks: Picks) => {
+  const [opened, setOpened] = useState<string | null>(null);
+  const [cameFrom, setCameFrom] = useState<string | null>(null);
+  const withPeople = picks.teams.filter(({ id }) =>
+    picks.people.some((person) => person.team === id)
+  );
+  const only = withPeople.length === 1 ? (withPeople[0]?.id ?? null) : null;
+  const team = withPeople.find(({ id }) => id === opened);
+  return {
+    team,
+    shown: team?.id ?? only,
+    cameFrom,
+    open: setOpened,
+    close: () => {
+      setCameFrom(opened);
+      setOpened(null);
+    },
+  };
+};
 
 export const LeadsStep = ({ data, onward }: StepProps) => {
   const { t } = useLingui();
@@ -594,17 +450,8 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
   });
   const directory =
     data.directory?.status === "active" ? data.directory.suite : null;
-  let source: "directory" | "list" | "nobody" = "directory";
-  if (roster === null) {
-    source = "nobody";
-  } else if (directory === null) {
-    source = "list";
-  }
   // By what core has, not by what the admin changes here: Stephen says the step once, as it arrives.
-  const words = useWords(
-    source,
-    directory === null ? "" : suiteNames[directory]
-  );
+  const spoken = useSpoken(roster === null, directory);
   const change = (next: Picks) => {
     setProblem(null);
     if (next.people.length > 0) {
@@ -612,26 +459,13 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
     }
     setPicks(next);
   };
-  const { taking, leads: marked } = countsOf(picks);
-  const answer = useAnswer([leadAnswer]);
+  const { taking } = countsOf(picks);
+  const answers = useLeadWords(picks);
   // A lead marked, or someone left out, as they do it in the list.
   const pick = (next: Picks) => {
-    const now = countsOf(next);
-    if (now.leads > marked) {
-      answer(leadAnswer);
-    } else if (now.leads < marked) {
-      // A lead unmarked before he answered: nothing to answer.
-      answer(null);
-    }
+    answers(next);
     change(next);
   };
-  let left: MessageDescriptor | null = null;
-  if (picks.people.length === 0) {
-    left = leadsLeft.nobody;
-  } else if (marked > 0) {
-    left = leadsLeft.leads;
-  }
-  useLeaving(left);
   const confirm = async () => {
     if (busy || refreshing) {
       return;
@@ -662,66 +496,70 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
     }
   };
   const nobody = picks.people.length === 0;
+  const { team, shown, cameFrom, open, close } = useOpenTeam(picks);
+  useInnerBack(team === undefined ? null : close);
+  const counts = useCountWords(picks, team?.id ?? null);
   return (
-    <CalmStep
-      body={words.body}
-      fills
+    <CardStep
+      body={nobody ? t`Add your people first.` : counts}
       end={
-        nobody ? (
-          <Button
-            onClick={() => {
-              void onward();
-            }}
-            size="lg"
-            variant="outline"
-          >
-            {t`Skip for now`}
-          </Button>
-        ) : (
-          <>
-            <Button
-              onClick={() => {
-                void confirm();
-              }}
-              size="lg"
-              status={busy || refreshing ? "loading" : "idle"}
-            >
-              {t`Continue`}
-            </Button>
+        <LeadsWay
+          busy={busy || refreshing}
+          inTeam={team !== undefined}
+          nobody={nobody}
+          onConfirm={() => {
+            void confirm();
+          }}
+          onDone={close}
+          onSkip={() => {
+            void onward();
+          }}
+        />
+      }
+      fills
+      spoken={spoken}
+      title={
+        team === undefined ? t`Who shall I talk to?` : titleOf(team, noTeam)
+      }
+    >
+      {nobody || shown !== null ? null : (
+        <Teams
+          cameFrom={cameFrom}
+          noTeam={noTeam}
+          onAddTyped={(text) => {
+            setSearched(text);
+            setAddKey(addKey + 1);
+            setAdding(true);
+          }}
+          onOpen={open}
+          onPicks={pick}
+          picks={picks}
+        />
+      )}
+      {shown === null ? null : (
+        <OpenTeam
+          focused={team !== undefined}
+          key={shown}
+          onPicks={pick}
+          picks={picks}
+          team={shown}
+        />
+      )}
+      <div {...stylex.props(styles.still)}>
+        {team === undefined ? (
+          <span {...stylex.props(nobody ? pane.start : pane.aside)}>
             <Button
               onClick={() => {
                 setAdding(true);
               }}
-              size="lg"
-              variant="outline"
+              size={nobody ? "default" : "sm"}
+              variant={nobody ? "default" : "link"}
             >
+              <Icon icon={UserPlusIcon} />
               {t`Add people`}
             </Button>
-          </>
-        )
-      }
-      spoken={words.spoken}
-      title={words.title}
-    >
-      <div {...stylex.props(styles.stack)}>
-        {nobody ? (
-          <NobodyYet
-            onAdd={() => {
-              setAdding(true);
-            }}
-          />
-        ) : (
-          <PeopleList
-            noTeam={noTeam}
-            onAddTyped={(text) => {
-              setSearched(text);
-              setAddKey(addKey + 1);
-              setAdding(true);
-            }}
-            onPicks={pick}
-            picks={picks}
-          />
-        )}
+          </span>
+        ) : null}
         <WaitingNote waiting={waiting} />
       </div>
       <PeopleAdd
@@ -749,6 +587,6 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
         picks={picks}
       />
       <TopError>{problem ?? failure}</TopError>
-    </CalmStep>
+    </CardStep>
   );
 };

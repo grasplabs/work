@@ -9,6 +9,7 @@ import { queuedMail } from "./onboarding-outbox.ts";
 import { apiOf, signInAs, signInStaff } from "./people.ts";
 import { installReadingClock, readInto, readOn } from "./speech.ts";
 import { origin } from "./stack.ts";
+import { giveStaffList } from "./staff-list.ts";
 
 // The admin's onboarding, end to end (GRA-339): they sign in, give their
 // staff list, confirm the organization as Stephen will interview it, plan
@@ -21,9 +22,7 @@ import { origin } from "./stack.ts";
 // (playwright.config.ts): sending a link tells the team, and nothing
 // undoes that.
 
-// Today as the page and core read it alike: core plans in UTC. The admin
-// is in the UK: their browser reads a typed day day first, as their own
-// date fields do.
+// Today as the page and core read it alike: core plans in UTC.
 test.use({ timezoneId: "UTC", locale: "en-GB" });
 
 /**
@@ -40,32 +39,18 @@ const pageToday = async (page: Page): Promise<string> =>
 const pageAhead = async (page: Page): Promise<number> =>
   Math.max(0, (await page.evaluate(() => Date.now())) - Date.now());
 
-/** A day ("2026-11-23") as a person in the UK types it ("23/11/2026"). */
-const typed = (day: string): string => {
-  const [year, month, date] = day.split("-");
-  return `${date}/${month}/${year}`;
-};
+/** A day as the page's English says it ("Monday, November 23"). */
+const said = (day: string): string =>
+  new Intl.DateTimeFormat("en", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T12:00:00Z`));
 
-const months = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-/** A day of this year as the page's English says it ("23 Nov"). */
-const said = (day: string): string => {
-  const [, month = 1, date = 1] = day.split("-").map(Number);
-  return `${date} ${months[month - 1] ?? ""}`;
-};
+/** Whether `day` is one the plan offers: a working day. */
+const isWorkingDay = (day: string): boolean =>
+  ![0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay());
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -158,12 +143,13 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await expect(
     page.getByRole("heading", { level: 1, name: "Pick your language" })
   ).toBeVisible();
-  // A language picked goes straight on.
+  // A language picked, he says hello in it.
   await page.getByRole("button", { name: "English" }).click();
+  await page.getByRole("button", { name: "Let’s start" }).click();
   // Which AI Grasp runs on comes first: the stack's providers are
   // connected and a model is chosen (e2e/people.ts), so it goes on.
   await expect(
-    page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
+    page.getByRole("heading", { name: "Which AI should I run on?" })
   ).toBeVisible();
   await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
@@ -174,12 +160,12 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: /^(?:Import your staff|Upload your staff list)$/u,
+      name: "Who works here?",
     })
   ).toBeVisible();
   const run = crypto.randomUUID().slice(0, 8);
   const email = (name: string) => `${name}.${run}@acme.test`;
-  await page.locator('input[type="file"]').setInputFiles({
+  await giveStaffList(page, {
     name: "staff.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(
@@ -197,24 +183,26 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await readInto(
     page,
     page.getByRole("heading", {
-      name: "Where does your company’s knowledge live?",
+      name: "Where do you keep your files?",
     })
   );
-  await readOn(page, page.getByRole("button", { name: "Continue" }));
-  await page.getByRole("button", { name: "Continue" }).click();
+  await readOn(page, page.getByRole("button", { name: "Skip for now" }));
+  await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Upload documents about how you work",
+      name: "What should I read first?",
     })
   ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "Continue" }));
-  await page.getByRole("button", { name: "Continue" }).click();
+  await readOn(page, page.getByRole("button", { name: "Skip for now" }));
+  await page.getByRole("button", { name: "Skip for now" }).click();
 
   // Who Stephen talks to: Ona leads Ops, and Legal doesn't take part.
   await expect(
-    page.getByRole("heading", { name: "Choose who to interview" })
+    page.getByRole("heading", { name: "Who shall I talk to?" })
   ).toBeVisible();
+  await page.getByRole("button", { name: /^Ops/u }).click();
   await page.getByRole("button", { name: "Ona Smit leads the team" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("checkbox", { name: "Everyone in Legal" }).click();
   await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
@@ -223,28 +211,36 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   // every team that takes part. Then on.
   await expect(
     page.getByRole("heading", {
-      name: "Schedule the interviews",
+      name: "When shall I start?",
     })
   ).toBeVisible();
-  // Typed, the day counts once it is committed (Enter), as a person does:
-  // day first, as the field shows.
-  await page.getByRole("button", { name: "Other day" }).click();
-  const day = page.locator('input[aria-label="Other day"]');
   const today = await pageToday(page);
-  await day.fill(typed(today));
-  await day.press("Enter");
-  await page.getByLabel("Time", { exact: true }).fill("00:00");
-  // What it says is the day it saves: the links due today go out below.
-  await expect(
-    page.getByText(
-      `Leads get their link on ${said(today)} at 0:00. Everyone else right after their lead has talked to me.`
-    )
-  ).toBeVisible();
+  const offered = isWorkingDay(today);
+  if (offered) {
+    const day = page.getByRole("button", { name: said(today), exact: true });
+    // A plan saved before opens on its own week, which can be the next.
+    if ((await day.count()) === 0) {
+      await page.getByRole("button", { name: "A week earlier" }).click();
+    }
+    await day.click();
+    await page.getByLabel("Time", { exact: true }).fill("00:00");
+    // What it says is the day it saves: the links due today go out below.
+    await expect(
+      page.getByText(
+        `Leads get their link on ${said(today)} at 00:00. Everyone else right after their lead has talked to me.`
+      )
+    ).toBeVisible();
+  }
   await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(
-    page.getByRole("heading", { name: "What happens next" })
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^All set/u })).toBeVisible();
+
+  const staff = await signInStaff();
+  const { core, api } = apiOf(staff);
+  // On a weekend the step offers no today: Grasp's staff move the day, as they can.
+  if (!offered) {
+    await api.onboarding.savePlan({ start: today, at: `${today}T00:00:00Z` });
+  }
 
   // What went out: a link to each lead, once, with the link itself left
   // to be filled in as it is sent. Nothing to Sam, who waits for Lea, nor
@@ -259,8 +255,6 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   ]);
 
   // The admin's own view of it: two links out, the rest by the plan.
-  const staff = await signInStaff();
-  const { core, api } = apiOf(staff);
   try {
     const { roster } = await api.onboarding.view();
     const { links } = await adminSnapshot();

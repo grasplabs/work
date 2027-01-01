@@ -356,16 +356,18 @@ export const likes = {
   drift: { hum: 2.4, follow: 1.6, doze: 2, yawn: 1.8, bounce: 0.3, nestle: 0.4 },
 };
 
-/** Which one comes now: not one he has just done, and rather what he likes. `head` leaves out what needs his arms. */
-export function nextMoment(name, rnd, { before = [], quiet = 0, head = false } = {}) {
+/** Which one comes now: not one he has just done, and rather what he likes. `head` leaves out what needs his arms, `polite` whatever
+ * you would not do across from somebody who talks to you. */
+export function nextMoment(name, rnd, { before = [], quiet = 0, head = false, polite = false } = {}) {
   const list = [];
   let all = 0;
   for (const [k, m] of Object.entries(moments)) {
-    if (before.includes(k) || quiet < (m.alone ?? 0) || (head && !HEAD.has(k))) continue;
+    if ((polite ? before.at(-1) === k || !POLITE.has(k) : before.includes(k)) || quiet < (m.alone ?? 0) || (head && !HEAD.has(k))) continue;
     const w = m.often * (likes[name]?.[k] ?? 1);
     if (w > 0) list.push([k, (all += w)]);
   }
   const x = rnd() * all;
   return list.find(([, w]) => x <= w)?.[0] ?? null;
 }
+const POLITE = new Set(["notice", "tilt"]);
 const HEAD = new Set(["notice", "tilt", "sigh", "follow", "hum", "doze", "yawn"]);

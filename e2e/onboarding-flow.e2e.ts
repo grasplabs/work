@@ -10,6 +10,7 @@ import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { apiOf, signInAs, signInConfiguredAdmin, signInTo } from "./people.ts";
 import { installReadingClock, lineOf, readInto, readOnto } from "./speech.ts";
+import { giveStaffList } from "./staff-list.ts";
 import { workbookOf } from "./staff-workbook.ts";
 
 // A company's own onboarding flow, end to end: a flow of the AI step
@@ -54,7 +55,7 @@ test("an admin whose company's flow is the AI step alone makes that one choice a
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/setup");
     await expect(
-      page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
+      page.getByRole("heading", { name: "Which AI should I run on?" })
     ).toBeVisible();
     await page.getByRole("button", { name: "Continue" }).click();
 
@@ -100,6 +101,7 @@ test("an admin whose company's Grasp opens only on Grasp's go finishes, waits si
       page.getByRole("heading", { name: "Pick your language" })
     ).toBeVisible();
     await page.getByRole("button", { name: "English" }).click();
+    await page.getByRole("button", { name: "Let’s start" }).click();
 
     // The last screen opens nothing: the admin waits, signed in.
     const waiting = page.getByRole("heading", {
@@ -244,24 +246,22 @@ test("an admin waiting for Grasp's go goes back to a screen, changes what they c
     });
     await readInto(page, waiting);
 
-    // The foot's Back leads to the last screen of the setup, the plan's
-    // story, which offers its own way straight back to the end.
+    // The header's Back leads to the last screen of the setup, which offers
+    // the way straight back to the end.
     const steps = page.getByRole("navigation", { name: "Steps" });
     await steps.getByRole("button", { name: "Back" }).click();
-    const story = page.locator("section", {
-      has: page.getByRole("heading", { name: "What happens next" }),
-    });
-    await readInto(page, story);
-    await story.getByRole("button", { name: "Skip to the end" }).click();
+    const last = page.getByRole("heading", { name: /^All set/u });
+    await readInto(page, last);
+    await steps.getByRole("button", { name: "Skip to the end" }).click();
     await readInto(page, waiting);
     await expect(page).toHaveURL((url) => url.search === "");
 
-    // Back again, and on back from the story, as before it was finished.
+    // Back again, and on back from there, as before it was finished.
     await steps.getByRole("button", { name: "Back" }).click();
-    await readInto(page, story);
-    await story.getByRole("button", { name: "Back" }).click();
+    await readInto(page, last);
+    await steps.getByRole("button", { name: "Back" }).click();
     const sources = page.getByRole("heading", {
-      name: "Where does your company’s knowledge live?",
+      name: "Where do you keep your files?",
     });
     await readInto(page, sources);
     // What they chose there changes as it did then.
@@ -303,7 +303,7 @@ test("an admin waiting for Grasp's go goes back to a screen, changes what they c
   }
 });
 
-test("an admin of a company that opened as they finished goes back to a screen, changes it, and skips to the plan's story, which offers no way past itself", async ({
+test("an admin of a company that opened as they finished goes back to a screen, changes it, and skips to the last screen, which offers no way past itself", async ({
   page,
 }) => {
   const admin = await signInConfiguredAdmin();
@@ -314,26 +314,24 @@ test("an admin of a company that opened as they finished goes back to a screen, 
     await api.onboarding.finishSteps(flowScreens(flow));
     await dropboxUnasked(api);
     await setupOf(page, admin);
-    // Finished, the setup opens on its last screen: the plan's story.
-    const story = page.locator("section", {
-      has: page.getByRole("heading", { name: "What happens next" }),
-    });
-    await readInto(page, story);
-    await story.getByRole("button", { name: "Back" }).click();
+    // Finished, the setup opens on its last screen.
+    const steps = page.getByRole("navigation", { name: "Steps" });
+    const last = page.getByRole("heading", { name: /^All set/u });
+    await readInto(page, last);
+    await steps.getByRole("button", { name: "Back" }).click();
     await readInto(
       page,
       page.getByRole("heading", {
-        name: "Where does your company’s knowledge live?",
+        name: "Where do you keep your files?",
       })
     );
     const dropbox = page.getByRole("button", { name: "Dropbox" });
     await dropbox.click();
     await expect(dropbox).toHaveAttribute("aria-pressed", "true");
-    const steps = page.getByRole("navigation", { name: "Steps" });
     await steps.getByRole("button", { name: "Skip to the end" }).click();
-    await readInto(page, story);
+    await readInto(page, last);
     await expect(
-      story.getByRole("button", { name: "Skip to the end" })
+      steps.getByRole("button", { name: "Skip to the end" })
     ).toHaveCount(0);
 
     const after = await api.onboarding.choices();
@@ -378,7 +376,7 @@ test("a company that goes through no onboarding is open at once, and its admin i
     await page.goto("/setup");
     await page.waitForURL((url) => url.pathname === "/");
     await expect(
-      page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
+      page.getByRole("heading", { name: "Which AI should I run on?" })
     ).toHaveCount(0);
   } finally {
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
@@ -438,16 +436,16 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
   // step goes on by itself (apps/web/src/onboarding/company-step.tsx).
   const counted = "170 people in 9 teams";
   const gotIt = "Good, now I have a clear picture of who works where.";
-  const next = "Where does your company’s knowledge live?";
+  const next = "Where do you keep your files?";
 
   // He says it in the time it takes to read, on the page's clock, which
   // the test goes on (`readInto`).
   await installReadingClock(page);
   await page.goto("/setup?step=company");
   await expect(
-    page.getByRole("heading", { name: "Import your staff" })
+    page.getByRole("heading", { name: "Who works here?" })
   ).toBeVisible();
-  await page.locator('input[type="file"]').setInputFiles(list);
+  await giveStaffList(page, list);
   await expect(page.getByText(counted)).toBeVisible();
   await readInto(page, page.getByRole("heading", { name: next }));
   expect(asked.some((line) => line.text === gotIt)).toBe(true);
@@ -468,36 +466,31 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
     // The same list again, on another visit: read and gone on from again, and nothing changes.
     await page.goto("/setup?step=company");
     await expect(
-      page.getByRole("heading", { name: "Import your staff" })
+      page.getByRole("heading", { name: "Who works here?" })
     ).toBeVisible();
-    await page.locator('input[type="file"]').setInputFiles(list);
+    await giveStaffList(page, list);
     await expect(page.getByText(counted)).toBeVisible();
     await readInto(page, page.getByRole("heading", { name: next }));
     const again = await api.onboarding.view();
     expect(again.roster).toStrictEqual(kept);
 
-    // All 170 on the leads step, every team open, scrolled to the end: the list scrolls in itself,
-    // and the page around it ends at the window, its title and foot in sight.
+    // One of the nine teams looked into on the leads step, scrolled to the end: its list scrolls
+    // in itself, and the page around it ends at the window, its title and way out in sight.
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/setup?step=leads");
+    await expect(
+      page.getByRole("heading", { name: "Who shall I talk to?" })
+    ).toBeVisible();
+    await page.getByRole("button", { name: /^Sales/u }).click();
     const people = page.getByRole("list", { name: "People" });
-    await expect(people).toBeVisible();
-    const closedTeam = people.locator('button[aria-expanded="false"]');
-    // One team at a time: each press draws the list anew.
-    const openAll = async (): Promise<void> => {
-      if ((await closedTeam.count()) > 0) {
-        await closedTeam.first().click();
-        await openAll();
-      }
-    };
-    await openAll();
     await people.evaluate((shown) => {
       shown.scrollTop = shown.scrollHeight;
     });
     const scrolled = await page.evaluate(() => {
       const shown = document.querySelector('ul[aria-label="People"]');
       const whole = document.scrollingElement;
-      // The frame's own room, between its header and its foot.
-      const room = document.querySelector("main")?.parentElement;
+      // The card's own room, which scrolls where a step is taller than it.
+      const room = shown?.closest("section")?.parentElement?.parentElement;
       return {
         listScrolls: shown !== null && shown.scrollHeight > shown.clientHeight,
         pageScrolls: whole !== null && whole.scrollHeight > whole.clientHeight,
@@ -512,12 +505,8 @@ test("a staff list of 170 people in 9 teams, from Excel, is kept; the same list 
       pageScrolls: false,
       roomScrolls: false,
     });
-    await expect(
-      page.getByRole("heading", { name: "Choose who to interview" })
-    ).toBeInViewport();
-    await expect(
-      page.getByRole("button", { name: "Continue" })
-    ).toBeInViewport();
+    await expect(page.getByRole("heading", { name: "Sales" })).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Done" })).toBeInViewport();
   } finally {
     core[Symbol.dispose]();
   }

@@ -15,19 +15,10 @@ import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import { FileUpload } from "@grasp-os/ui/components/file-upload";
 import { Input } from "@grasp-os/ui/components/input";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
-import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
-import { CircleCheckIcon, FileIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { colors, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { CheckIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -40,12 +31,13 @@ import { useHoldHeartbeat, useKeepAlive } from "../core/use-core-reach.ts";
 import { useCore } from "../core/use-core.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { prepare, say } from "../voice/voice.ts";
-import { CalmStep } from "./calm-frame.tsx";
 import {
   connectionReturnOf,
   useConnectionReturn,
 } from "./connection-return.ts";
+import { pane } from "./pane.ts";
 import { readStaffList } from "./read-staff-list.ts";
+import { CardStep } from "./setup-card.tsx";
 import {
   directoryListOf,
   exampleList,
@@ -60,6 +52,7 @@ import {
 } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useLeaving } from "./step-voice.tsx";
+import { teamLight } from "./team-colours.ts";
 
 // Who works there: from the organization's Microsoft or Google sign-in,
 // connected here and read through Grasp's own read-only connection
@@ -67,40 +60,41 @@ import { useLeaving } from "./step-voice.tsx";
 // staff list the admin shares, a CSV or Excel file with a row per person,
 // read in this browser. Either way only names, email addresses, teams and
 // jobs are kept, in core. A sign-in is offered for each suite this
-// deployment signs in with, as a row pressed to connect it. Once a list is
+// deployment signs in with, as a tile pressed to connect it. Once a list is
 // in, it shows on the step as read, Stephen says he has it, and the step
 // moves on by itself: no page in between to confirm it (Ruben). Coming back,
-// the sign-in in use is marked done, and a new list replaces the one kept.
+// the step shows who he has, and the ways in are behind a press.
 // Never forced: without a list the admin skips on, and Grasp's own people
 // sort the list out with them in their talks.
 
 const styles = stylex.create({
-  stack: { display: "grid", gap: space[4] },
+  ways: { display: "grid", gap: "10px" },
   // The company's name, on one line: the field and its Save.
   name: {
     display: "grid",
     gridTemplateColumns: "1fr auto",
     gap: space[2],
-    paddingBlockEnd: space[4],
   },
   // The ways in, kept mounted (the upload is still settling) but out of sight while the list comes in.
   gone: { display: "none" },
-  // Microsoft and Google side by side where they fit, one above the other where not.
-  signIns: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(15rem, 1fr))",
-    gap: space[3],
-    alignItems: "start",
+  kind: { display: "grid", gap: space[1], alignContent: "start" },
+  done: { marginInlineStart: "auto" },
+  // Who he has, as one sheet: how many, where from, and every team's share of them in its colour.
+  found: { display: "grid", gap: "14px", padding: "20px" },
+  count: {
+    fontFamily: font.serif,
+    fontSize: "1.625rem",
+    lineHeight: 1.15,
+    letterSpacing: "-0.02em",
   },
-  kind: { display: "grid", gap: space[2] },
-  // A row's own ground under it, so nothing behind the step shows through its fill.
-  solid: { backgroundColor: colors.background, borderRadius: radius.xl },
-  another: { justifySelf: "center" },
-  drop: { display: "grid", gap: space[2] },
-  example: { justifySelf: "center" },
-  // "Or use a staff list", through the middle of a line either side.
-  or: { display: "flex", alignItems: "center", gap: space[3] },
-  orLine: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
+  bar: { display: "flex", gap: "3px", height: "34px" },
+  share: (people: number, bright: string, full: string) => ({
+    flexGrow: people,
+    flexBasis: 0,
+    minWidth: "4px",
+    borderRadius: "10px",
+    backgroundImage: `linear-gradient(150deg, ${bright}, ${full})`,
+  }),
 });
 
 /** Where connecting a directory comes back to: this step. */
@@ -254,8 +248,8 @@ const useWords = (
   if (suite !== undefined) {
     const signIn = suiteNames[suite];
     return {
-      title: t`Import your staff`,
-      body: t`Connect your work account, or upload a staff list.`,
+      title: t`Who works here?`,
+      body: null,
       spoken:
         suites.length > 1
           ? t`Next, let’s bring in your company directory. Connect your work account so I can see who works where—that way I’ll know who to reach out to later.`
@@ -263,8 +257,8 @@ const useWords = (
     };
   }
   return {
-    title: t`Upload your staff list`,
-    body: t`A CSV or Excel file, one row per person. No list? Skip this.`,
+    title: t`Who works here?`,
+    body: null,
     spoken: t`Now let’s get to know your company. A staff list works fine for that, one row per person with their team and job. Don’t have one at hand? No problem, skip it and we’ll sort it out together.`,
   };
 };
@@ -308,7 +302,7 @@ const StaffListDrop = ({
 }) => {
   const { t } = useLingui();
   return (
-    <div {...stylex.props(styles.drop)}>
+    <>
       <FileUpload
         accept={[".csv", ".tsv", ".txt", ".xlsx"]}
         description={
@@ -319,24 +313,26 @@ const StaffListDrop = ({
         disabled={disabled}
         onUpload={onUpload}
       />
-      <Button asChild size="sm" style={styles.example} variant="link">
-        <a
-          download="staff-list-example.csv"
-          href={`data:text/csv;charset=utf-8,${encodeURIComponent(exampleList)}`}
-        >
-          {t`See an example`}
-        </a>
-      </Button>
-    </div>
+      <span {...stylex.props(pane.aside)}>
+        <Button asChild size="sm" variant="link">
+          <a
+            download="staff-list-example.csv"
+            href={`data:text/csv;charset=utf-8,${encodeURIComponent(exampleList)}`}
+          >
+            {t`See an example`}
+          </a>
+        </Button>
+      </span>
+    </>
   );
 };
 
 /**
- * A sign-in, as a row pressed to connect it: the company's own account
+ * A sign-in, as a tile pressed to connect it: the company's own account
  * at a suite, or, once connected, any of its accounts, marked done, and
  * pressed again to connect it anew.
  */
-const SignInRow = ({
+const SignInTile = ({
   suite,
   label,
   done,
@@ -347,24 +343,22 @@ const SignInRow = ({
   done: boolean;
   onConnect: () => void;
 }) => (
-  <Item onClick={onConnect} variant="outline">
-    <ItemMedia>
+  <button
+    onClick={onConnect}
+    type="button"
+    {...stylex.props(pane.tile, pane.lifts, focusRing)}
+  >
+    <span {...stylex.props(pane.mark)}>
       <BrandIcon
         decorative
         logo={suiteLogos[suite]}
         name={suiteNames[suite]}
         size="sm"
       />
-    </ItemMedia>
-    <ItemContent>
-      <ItemTitle>{label}</ItemTitle>
-    </ItemContent>
-    {done ? (
-      <ItemActions>
-        <Icon icon={CircleCheckIcon} />
-      </ItemActions>
-    ) : null}
-  </Item>
+    </span>
+    <span {...stylex.props(pane.grow)}>{label}</span>
+    {done ? <Icon icon={CheckIcon} style={styles.done} /> : null}
+  </button>
 );
 
 /** An account connected, as its row names it: the company's own by its suite, another by its domain where Google says it. */
@@ -420,57 +414,55 @@ const SignIns = ({
     ...directorySuiteSchema.options.filter((each) => !suites.includes(each)),
   ];
   return (
-    <div {...stylex.props(styles.signIns)}>
+    <div {...stylex.props(pane.two)}>
       {kinds.map((suite) => {
         const connected = accounts.filter((each) => each.suite === suite);
         const signIn = suiteNames[suite];
         return (
           <div key={suite} {...stylex.props(styles.kind)}>
             {connected.map((account) => (
-              <div key={account.id} {...stylex.props(styles.solid)}>
-                <SignInRow
-                  done={account.status === "active"}
-                  label={labelOf(account)}
-                  onConnect={() => {
-                    onConnect(
-                      suite,
-                      account.own ? "own" : { again: account.tenant }
-                    );
-                  }}
-                  suite={suite}
-                />
-              </div>
+              <SignInTile
+                done={account.status === "active"}
+                key={account.id}
+                label={labelOf(account)}
+                onConnect={() => {
+                  onConnect(
+                    suite,
+                    account.own ? "own" : { again: account.tenant }
+                  );
+                }}
+                suite={suite}
+              />
             ))}
             {connected.length === 0 ? (
-              <div {...stylex.props(styles.solid)}>
-                <SignInRow
-                  done={false}
-                  label={
-                    reading === suite
-                      ? t`Waiting for ${signIn}`
-                      : t`Continue with ${signIn}`
-                  }
-                  onConnect={() => {
-                    onConnect(suite, suites.includes(suite) ? "own" : "any");
-                  }}
-                  suite={suite}
-                />
-              </div>
-            ) : (
-              <Button
-                disabled={reading !== null}
-                onClick={() => {
-                  onConnect(suite, "any");
+              <SignInTile
+                done={false}
+                label={
+                  reading === suite
+                    ? t`Waiting for ${signIn}`
+                    : t`Continue with ${signIn}`
+                }
+                onConnect={() => {
+                  onConnect(suite, suites.includes(suite) ? "own" : "any");
                 }}
-                size="sm"
-                style={styles.another}
-                type="button"
-                variant="link"
-              >
-                {suite === "microsoft"
-                  ? t`Add another Microsoft account`
-                  : t`Add another Google account`}
-              </Button>
+                suite={suite}
+              />
+            ) : (
+              <span {...stylex.props(pane.aside)}>
+                <Button
+                  disabled={reading !== null}
+                  onClick={() => {
+                    onConnect(suite, "any");
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="link"
+                >
+                  {suite === "microsoft"
+                    ? t`Add another Microsoft account`
+                    : t`Add another Google account`}
+                </Button>
+              </span>
             )}
           </div>
         );
@@ -600,6 +592,7 @@ interface Kept {
   from: DirectorySuite | "list";
   people: number;
   teams: number;
+  shares: { id: string; people: number }[];
 }
 
 /** "1 person", "12 people": the count with its word, in the page's language. */
@@ -610,47 +603,63 @@ const peopleWords = (count: number): string =>
 const teamWords = (count: number): string =>
   plural(count, { one: "# team", other: "# teams" });
 
-/**
- * The list as it comes in, in place of the ways in, for the moment
- * Stephen says he has it: where from, done, and how many. Not a page of
- * its own: the step moves on as he finishes.
- */
-const ReadRow = ({ kept }: { kept: Kept }) => {
+/** Who he has: how many in how many teams, where from, and the teams' shares of them as one bar. */
+const Found = ({
+  people,
+  teams,
+  source,
+  shares,
+}: {
+  people: number;
+  teams: number;
+  /** Where they came from, in words; null where the step can't say. */
+  source: string | null;
+  /** How many each team has. */
+  shares: readonly { id: string; people: number }[];
+}) => {
   const { t } = useLingui();
-  const { from } = kept;
-  const people = peopleWords(kept.people);
-  const teams = teamWords(kept.teams);
-  const signIn = from === "list" ? null : suiteNames[from];
+  const peopleText = peopleWords(people);
+  const teamsText = teamWords(teams);
   return (
-    <ItemGroup aria-label={t`What came in`}>
-      <Item variant="outline">
-        <ItemMedia>
-          {from === "list" ? (
-            <Icon icon={FileIcon} />
-          ) : (
-            <BrandIcon
-              decorative
-              logo={suiteLogos[from]}
-              name={suiteNames[from]}
-              size="sm"
+    <section
+      aria-label={t`What came in`}
+      {...stylex.props(pane.sheet, styles.found)}
+    >
+      <div>
+        <div
+          {...stylex.props(styles.count)}
+        >{t`${peopleText} in ${teamsText}`}</div>
+        {source === null ? null : (
+          <Text color="muted" size="sm">
+            {source}
+          </Text>
+        )}
+      </div>
+      <div aria-hidden="true" {...stylex.props(styles.bar)}>
+        {shares.map((team, place) => {
+          const { bright, full } = teamLight(place);
+          return (
+            <span
+              key={team.id}
+              {...stylex.props(styles.share(team.people, bright, full))}
             />
-          )}
-        </ItemMedia>
-        <ItemContent>
-          <ItemTitle>
-            {signIn === null
-              ? t`Your staff list is in`
-              : t`${signIn} is connected`}
-          </ItemTitle>
-          <ItemDescription>{t`${people} in ${teams}`}</ItemDescription>
-        </ItemContent>
-        <ItemActions>
-          <Icon icon={CircleCheckIcon} />
-        </ItemActions>
-      </Item>
-    </ItemGroup>
+          );
+        })}
+      </div>
+    </section>
   );
 };
+
+/** How many people each team of a list has, the teams in its own order; a team nobody is in left out. */
+const sharesOf = (
+  list: Pick<Roster | RosterInput, "people" | "teams">
+): { id: string; people: number }[] =>
+  list.teams
+    .map(({ id }) => ({
+      id,
+      people: list.people.filter(({ team }) => team === id).length,
+    }))
+    .filter(({ people }) => people > 0);
 
 /** What Stephen says of the company: known by now, as the list comes in; or, as the next step arrives, left for later. */
 const companyLeft = {
@@ -698,6 +707,112 @@ const CompanyName = ({ onSaved }: { onSaved: () => Promise<void> }) => {
       </Button>
       {failure === undefined ? null : <TopError>{failure}</TopError>}
     </form>
+  );
+};
+
+/** Who came in: as they come, or, come back to, who Grasp has. */
+const WhoIsIn = ({
+  kept,
+  roster,
+  connected,
+}: {
+  kept: Kept | null;
+  roster: Roster | null;
+  /** The sign-in the people came from, when one is connected. */
+  connected: DirectorySuite | null;
+}) => {
+  const { t } = useLingui();
+  const words = (from: DirectorySuite | "list"): string => {
+    if (from === "list") {
+      return t`Your staff list is in`;
+    }
+    const signIn = suiteNames[from];
+    return t`${signIn} is connected`;
+  };
+  if (kept !== null) {
+    return (
+      <Found
+        people={kept.people}
+        shares={kept.shares}
+        source={words(kept.from)}
+        teams={kept.teams}
+      />
+    );
+  }
+  return roster === null ? null : (
+    <Found
+      people={roster.people.length}
+      shares={sharesOf(roster)}
+      source={connected === null ? null : words(connected)}
+      teams={roster.teams.length}
+    />
+  );
+};
+
+/** The ways people come in: a sign-in, or a staff list. Coming back, who he has shows, and these only on a press, or while a sign-in needs them. */
+const WaysIn = ({
+  accounts,
+  suites,
+  reading,
+  known,
+  kept,
+  needed,
+  onConnect,
+  onUpload,
+}: {
+  accounts: OnboardingDirectoryAccount[];
+  suites: DirectorySuite[];
+  /** Where people are being read from now. */
+  reading: DirectorySuite | "list" | null;
+  /** Grasp has people already. */
+  known: boolean;
+  /** Read on this visit, and shown as such. */
+  kept: boolean;
+  /** A sign-in didn't connect. */
+  needed: boolean;
+  onConnect: (suite: DirectorySuite, way: SignInWay) => void;
+  onUpload: (file: File) => Promise<void>;
+}) => {
+  const { t } = useLingui();
+  const [another, setAnother] = useState(false);
+  const open =
+    !known ||
+    another ||
+    reading !== null ||
+    needed ||
+    accounts.some(({ status }) => status !== "active");
+  return open || kept ? (
+    <div {...stylex.props(kept ? styles.gone : styles.ways)}>
+      {suites.length > 0 || accounts.length > 0 ? (
+        <SignIns
+          accounts={accounts}
+          onConnect={(suite, way) => {
+            if (reading === null) {
+              onConnect(suite, way);
+            }
+          }}
+          reading={reading}
+          suites={suites}
+        />
+      ) : null}
+      <StaffListDrop
+        disabled={reading !== null && reading !== "list"}
+        known={known}
+        onUpload={onUpload}
+      />
+    </div>
+  ) : (
+    <span {...stylex.props(pane.aside)}>
+      <Button
+        onClick={() => {
+          setAnother(true);
+        }}
+        size="sm"
+        variant="link"
+      >
+        {t`Add another list`}
+      </Button>
+    </span>
   );
 };
 
@@ -767,7 +882,12 @@ export const CompanyStep = (props: StepProps) => {
       setComingIn(false);
       return false;
     }
-    setKept({ from, people: found.people.length, teams: found.teams.length });
+    setKept({
+      from,
+      people: found.people.length,
+      teams: found.teams.length,
+      shares: sharesOf(found),
+    });
     await refresh();
     if (!here.current) {
       return true;
@@ -879,8 +999,9 @@ export const CompanyStep = (props: StepProps) => {
     }
   });
   const { title, body, spoken } = useWords(suites);
+  const connected = accounts.find(({ status }) => status === "active");
   return (
-    <CalmStep
+    <CardStep
       body={body}
       end={
         // While the list comes in, nothing to press: the step moves on as Stephen finishes.
@@ -897,41 +1018,28 @@ export const CompanyStep = (props: StepProps) => {
       spoken={spoken}
       title={title}
     >
-      {kept === null ? null : <ReadRow kept={kept} />}
+      <WhoIsIn
+        connected={connected?.suite ?? null}
+        kept={kept}
+        roster={roster}
+      />
       {/* No name of its own yet (only the one core made it with): asked first, as the team's
           message and Stephen use it (a simulated setup never named the company). */}
       {props.data.company === null && kept === null ? (
         <CompanyName onSaved={refresh} />
       ) : null}
-      <div {...stylex.props(kept === null ? styles.stack : styles.gone)}>
-        {/* "Or" only after a sign-in to choose instead: without one, the staff list is the way. */}
-        {suites.length > 0 || accounts.length > 0 ? (
-          <>
-            <SignIns
-              accounts={accounts}
-              onConnect={(suite, way) => {
-                if (reading === null) {
-                  void connect(suite, way);
-                }
-              }}
-              reading={reading}
-              suites={suites}
-            />
-            <div {...stylex.props(styles.or)}>
-              <Separator decorative style={styles.orLine} />
-              <Text color="muted" size="sm">
-                {t`Or use a staff list`}
-              </Text>
-              <Separator decorative style={styles.orLine} />
-            </div>
-          </>
-        ) : null}
-        <StaffListDrop
-          disabled={reading !== null && reading !== "list"}
-          known={roster !== null}
-          onUpload={upload}
-        />
-      </div>
+      <WaysIn
+        accounts={accounts}
+        kept={kept !== null}
+        known={roster !== null}
+        needed={notConnected !== null}
+        onConnect={(suite, way) => {
+          void connect(suite, way);
+        }}
+        onUpload={upload}
+        reading={reading}
+        suites={suites}
+      />
       <CompanyError
         connect={async (suite) => {
           await connect(suite, suites.includes(suite) ? "own" : "any");
@@ -943,6 +1051,6 @@ export const CompanyStep = (props: StepProps) => {
         }}
         problem={problem}
       />
-    </CalmStep>
+    </CardStep>
   );
 };

@@ -379,15 +379,15 @@ export function createSoul(name = "cairn", { seed = 1 } = {}) {
     ripple(0.5 * much, [0, 0.1, 0.6], 4.5, 0.4);
     splash(0.7 * much);
   };
-  /** own: he feels it, but keeps the colours he has. */
-  function feel(to, much = 1, { own = false } = {}) {
+  /** own: he feels it, but keeps the colours he has. quiet: it only colours him, without what he does as it comes. */
+  function feel(to, much = 1, { own = false, quiet = false } = {}) {
     if (!feelings[to]) throw new RangeError(`Unknown feeling ${to}`);
     const now = told.at(-1);
     if (now.name === to && now.much === much) return;
     told.push({ at: time, name: to, much });
     if (told.length > 8) told.shift();
     if (now.name !== to) {
-      take = takes[to] ? { run: takes[to][1], long: takes[to][0], from: time, much, done: new Set() } : null;
+      take = takes[to] && !quiet ? { run: takes[to][1], long: takes[to][0], from: time, much, done: new Set() } : null;
       const [speed, rise] = paces[to];
       if (!own) turnInto(to, much, speed, { rise: rise * mix(0.4, 1, much), light: to === "sad" ? 0.35 : 1 });
       for (const [late, fast, high, wide] of bursts[to]) ripple(high * much, null, fast, wide, late);
@@ -688,7 +688,7 @@ export function createSoul(name = "cairn", { seed = 1 } = {}) {
     const free = f.name === "calm" && eye.on < 0.5 && !calling && !playing && !becoming && !air;
     if (!free) asked = time;
     if (time > momentAt && !busy && free && since > 1.2) {
-      const next = nextMoment(rig.form.name, rnd, { before: lately, quiet: time - asked, head: s.only > 0.5 });
+      const next = nextMoment(rig.form.name, rnd, { before: lately, quiet: time - asked, head: s.only > 0.5, polite: s.polite });
       if (next) {
         lately.push(next);
         if (lately.length > 3) lately.shift();

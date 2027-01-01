@@ -7,7 +7,7 @@ import {
   heldWhileOnboarding,
   onboardingIsBehind,
 } from "../onboarding-redirect.ts";
-import { CalmFrame, CalmStep } from "../onboarding/calm-frame.tsx";
+import { CalmFrame, CalmWords } from "../onboarding/calm-frame.tsx";
 
 // Where a member waits while their company's admins set Grasp up
 // (onboarding-redirect.ts), in the setup's calm frame: nothing of the platform
@@ -34,7 +34,7 @@ const WaitingPage = () => {
   }, [router]);
   return (
     <CalmFrame userId={identity.userId}>
-      <CalmStep
+      <CalmWords
         body={t`Your admins are setting up Grasp. This page opens it for you once they’re done.`}
         spoken={t`Hi, I’m Stephen. Your admins are still setting things up for you. As soon as they’re done, this page opens Grasp by itself, so you can just leave it open.`}
         title={t`I’m almost ready for you`}

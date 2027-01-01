@@ -34,25 +34,21 @@ import type { Session } from "../core/core.ts";
 import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { PageError } from "../frame/page-states.tsx";
-import { CalmFrame } from "../onboarding/calm-frame.tsx";
-import type { Ways } from "../onboarding/calm-frame.tsx";
-import { poses } from "../onboarding/field/poses.ts";
 import { finishKept, skipsToEnd, waitsForGo } from "../onboarding/go.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
 import { NotKept, useFinish } from "../onboarding/last-screen.tsx";
-import { smoothly } from "../onboarding/screen-transition.ts";
 import { todayInUtc } from "../onboarding/send-plan.ts";
 import { draftsChanged } from "../onboarding/setup-drafts.ts";
+import { SetupFrame } from "../onboarding/setup-frame.tsx";
+import type { SetupProgress, Ways } from "../onboarding/setup-frame.tsx";
 import { SetupStepBody } from "../onboarding/setup-steps.tsx";
 import {
   finishedAt,
-  waysFrom,
   isStep,
   keptAt,
   reachedByPlace,
   reachedOf,
   stepIndex,
-  partOf,
   stepShown,
   steps,
   suitesFor,
@@ -66,6 +62,7 @@ import type {
 import { StepVoice } from "../onboarding/step-voice.tsx";
 import { unsavedIn } from "../onboarding/unsaved.ts";
 import { WaitingForGo } from "../onboarding/waiting-for-go.tsx";
+import { useLanguagePicked } from "../onboarding/welcome-step.tsx";
 import {
   returnPathFrom,
   signInErrorSearch,
@@ -109,8 +106,7 @@ const notePlace = async (
 
 /**
  * How far the admin went on this path, and the message they wrote: the
- * furthest step is remembered as they go, so going back never lowers it
- * and StepperNav's Next goes on as far as they went.
+ * furthest step is remembered as they go, and going back never lowers it.
  */
 const useKept = (userId: string, index: number, path: SetupPath) => {
   const [kept, setKept] = useState(() => readKept(userId));
@@ -135,18 +131,14 @@ const useKept = (userId: string, index: number, path: SetupPath) => {
   };
 };
 
-/**
- * The frame's ways on a step: back a step, on as far as they went, and,
- * once the setup is finished, to its last screen (`toEnd`).
- */
+/** The frame's ways on a step: back a step, and, once the setup is finished, to its last screen (`toEnd`). */
 const waysOf = (
   index: number,
-  reached: number,
   path: SetupPath,
   go: (step: SetupStep) => void,
   toEnd: (() => void) | undefined
 ): Ways => {
-  const { back, on } = waysFrom(index, reached, path);
+  const back = path[index - 1];
   return {
     onEnd: toEnd,
     onBack:
@@ -155,28 +147,18 @@ const waysOf = (
         : () => {
             go(back);
           },
-    onNext:
-      on === undefined
-        ? undefined
-        : () => {
-            go(on);
-          },
   };
 };
 
-/** The track's progress on a screen: its part, named; none on a screen in no part. */
+/** How far along a screen is, the welcome not counted; none on the welcome. */
 const progressOf = (
-  part: ReturnType<typeof partOf>,
-  names: readonly string[]
-) =>
-  part === null
-    ? undefined
-    : {
-        at: part.at,
-        of: part.of,
-        name: names[part.part] ?? "",
-        share: part.share,
-      };
+  step: SetupStep,
+  path: SetupPath
+): SetupProgress | undefined => {
+  const counted: SetupPath = path.filter((each) => each !== "welcome");
+  const at = counted.indexOf(step);
+  return at === -1 ? undefined : { at: at + 1, of: counted.length };
+};
 
 /**
  * Whether the admin holds a change on a step that core doesn't have, from
@@ -227,9 +209,7 @@ const useEnd = ({
     !unsaved &&
     skipsToEnd(seen, path, { on: step, landing, finishedNow })
       ? () => {
-          void smoothly(async () => {
-            await navigate({ to: "/setup" });
-          });
+          void navigate({ to: "/setup" });
         }
       : undefined;
   const lastScreen = path.at(-1);
@@ -252,9 +232,8 @@ const useEnd = ({
 };
 
 const Setup = () => {
-  const { i18n, t } = useLingui();
-  // The parts the setup is told in, named on the track along the page's foot.
-  const partNames = [t`Getting started`, t`Your company`, t`Your team`];
+  const { i18n } = useLingui();
+  const languagePicked = useLanguagePicked();
   const navigate = useNavigate();
   const { identity, signIn, suites } = Route.useRouteContext();
   const loaded = Route.useLoaderData();
@@ -286,17 +265,14 @@ const Setup = () => {
       void notePlace(core, finishedAt(kept.reached, path));
     }
   }, [core, kept.reached, placed, path]);
-  const furthest = reachedOf(kept.reached, { plan }, path);
   // Where they were going: past this screen when the setup held them here on the way.
   const askedFor = Math.max(
     index,
     asked === undefined ? -1 : stepIndex(asked, path)
   );
-  // Every screen settles into the next in one quiet fade; over once the screen is there.
+  // Over once the screen is there.
   const turnTo = async (next: SetupStep): Promise<void> => {
-    await smoothly(async () => {
-      await navigate({ to: "/setup", search: { step: next } });
-    });
+    await navigate({ to: "/setup", search: { step: next } });
   };
   const go = (next: SetupStep) => {
     void turnTo(next);
@@ -350,20 +326,17 @@ const Setup = () => {
         onBack={() => {
           end.toLast();
         }}
-        userId={identity.userId}
       />
     );
   }
   return (
-    <CalmFrame
-      userId={identity.userId}
-      ways={waysOf(index, furthest, path, go, end.toEnd)}
-      progress={progressOf(partOf(step, path), partNames)}
+    <SetupFrame
+      index={index}
+      // The first screen asks for it itself.
+      language={step !== "welcome" || languagePicked}
+      progress={progressOf(step, path)}
       screen={step}
-      // The story covers the frame and has its own bar.
-      covered={step === "about"}
-      language={step !== "welcome"}
-      pose={poses[step]}
+      ways={waysOf(index, path, go, end.toEnd)}
     >
       <NotKept last={last} />
       {/* The next step's lines fetched ahead, this one's remembered for the next time through, and Stephen answering what was done. */}
@@ -397,7 +370,7 @@ const Setup = () => {
           today={today}
         />
       </StepVoice>
-    </CalmFrame>
+    </SetupFrame>
   );
 };
 

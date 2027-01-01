@@ -12,7 +12,6 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { datePattern, parseDate } from "@ui-sdk/react/date";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -27,18 +26,19 @@ import {
 
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
-import { dateLocale } from "./date-locale.ts";
 import { firstChoice, todayInUtc } from "./send-plan.ts";
+import { SetupCard } from "./setup-card.tsx";
 import { planDraft } from "./setup-drafts.ts";
 import { SetupStepBody } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
 import type { SetupStep } from "./setup.ts";
 
-// The team step's plan, as a person in a region of their own types its
-// day: read in their order, or refused in words, and what "What happens
-// next" says is what core is asked to save, on any clock; and the leads
-// and team steps' confirmations, pressed once. Core's answer is faked.
+// The team step's plan: the day is picked from a week's tiles, none of them
+// a day core refuses, and what the step says comes of it is what core is
+// asked to save, on any clock; the message to the team names that day; and
+// the leads and team steps' confirmations, pressed once. Core's answer is
+// faked.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -109,14 +109,6 @@ const data: SetupData = {
 
 let root: Root | undefined;
 
-/** The browser's own languages, as the page reads them. */
-const browserIn = (languages: string[]): void => {
-  Object.defineProperty(navigator, "languages", {
-    configurable: true,
-    get: () => languages,
-  });
-};
-
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -129,14 +121,12 @@ const settled = async (): Promise<void> => {
 };
 
 /**
- * The team step (or `step`), on a page in `language` in a browser set to
- * `browser`, showing `given`; what core is asked to save, and how often the
+ * The team step (or `step`), on a page in `language`, showing `given`; what core is asked to save, and how often the
  * leads are confirmed. Read again after a change, core answers once
  * `reread` settles.
  */
 const shown = async (
   language: string,
-  browser: string[],
   {
     step = "team",
     given = data,
@@ -157,7 +147,6 @@ const shown = async (
   wentOn: () => number;
 }> => {
   i18n.loadAndActivate({ locale: language, messages });
-  browserIn(browser);
   const saved: PlanInput[] = [];
   let confirms = 0;
   let onwards = 0;
@@ -193,20 +182,22 @@ const shown = async (
         }
       },
       component: () => (
-        <SetupStepBody
-          data={given}
-          askedFor={0}
-          go={() => {}}
-          message={null}
-          onMessage={() => {}}
-          onward={async () => {
-            onwards += 1;
-            await Promise.resolve();
-          }}
-          path={steps}
-          step={step}
-          today={on}
-        />
+        <SetupCard back={false} place="beside">
+          <SetupStepBody
+            data={given}
+            askedFor={0}
+            go={() => {}}
+            message={null}
+            onMessage={() => {}}
+            onward={async () => {
+              onwards += 1;
+              await Promise.resolve();
+            }}
+            path={steps}
+            step={step}
+            today={on}
+          />
+        </SetupCard>
       ),
     }),
     history: createMemoryHistory(),
@@ -228,50 +219,21 @@ const shown = async (
   return { saved, confirmed: () => confirms, wentOn: () => onwards };
 };
 
-/** The field named `name`. */
-const field = (name: string): HTMLInputElement => {
-  const found = document.querySelector(`input[aria-label="${name}"]`);
-  if (!(found instanceof HTMLInputElement)) {
-    throw new TypeError(`No field ${name}`);
-  }
-  return found;
-};
-
-/** Presses "Other day" under the day's tiles, so the field to type a day in shows. */
-const otherDay = async (): Promise<void> => {
-  if (document.querySelector('input[aria-label="Other day"]') !== null) {
-    return;
-  }
-  const button = [...document.querySelectorAll("button")].find(
-    (each) => each.textContent?.trim() === "Other day"
+/** Every day the week shows, by its name, and whether it can be picked. */
+const days = (): Record<string, boolean> =>
+  Object.fromEntries(
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "fieldset button[aria-label]"
+      ),
+    ].map((each) => [each.getAttribute("aria-label") ?? "", !each.disabled])
   );
-  await act(async () => {
-    button?.click();
-    await Promise.resolve();
-  });
-  await settled();
-};
 
-/** Types `typed` into the first day's field and leaves it, as a person does. */
-const typeDay = async (typed: string): Promise<void> => {
-  await otherDay();
-  const day = field("Other day");
-  await act(async () => {
-    day.focus();
-    Reflect.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value"
-    )?.set?.call(day, typed);
-    day.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-  });
-  await act(async () => {
-    day.blur();
-    day.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    await Promise.resolve();
-  });
-  await settled();
-};
+/** The day that is picked, by its name. */
+const picked = (): string | null =>
+  document
+    .querySelector("fieldset button[aria-label][aria-pressed=true]")
+    ?.getAttribute("aria-label") ?? null;
 
 const sendButton = (): HTMLButtonElement => {
   const found = [...document.querySelectorAll("button")].find(
@@ -307,264 +269,12 @@ const error = (): string | undefined =>
     )
     ?.textContent?.trim();
 
-// Browsers whose first language counts in another calendar. Safari writes
-// "en-SA" in the Islamic one ("22/07/1448 AH"), which the picker reads as no day.
-const calendars = [["ar-SA"], ["fa-IR"], ["th-TH"], ["ja-JP-u-ca-japanese"]];
-const languages = ["en", "nl", "de", "fr", "es"];
-
-describe("the locale a day is typed in", () => {
-  // The picker's example is in the year of the device's clock.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${today}T09:00:00Z`) });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("is the page's language in the browser's region, else its first language's", () => {
-    expect({
-      uk: dateLocale("en", ["en-GB", "en"]),
-      us: dateLocale("en", ["en-US"]),
-      onlyEnglish: dateLocale("en", ["en"]),
-      dutchFirst: dateLocale("en", ["nl-NL", "en-US"]),
-      dutchOnly: dateLocale("en", ["nl-NL"]),
-      regionless: dateLocale("en", ["nl"]),
-      dutch: dateLocale("nl", ["en-GB", "nl-BE"]),
-      german: dateLocale("de", ["de-AT"]),
-      nothing: dateLocale("fr", []),
-      broken: dateLocale("es", ["not a tag", "es-MX"]),
-    }).toStrictEqual({
-      uk: "en-GB-u-ca-gregory-nu-latn",
-      us: "en-US-u-ca-gregory-nu-latn",
-      onlyEnglish: "en-US-u-ca-gregory-nu-latn",
-      dutchFirst: "en-US-u-ca-gregory-nu-latn",
-      dutchOnly: "en-NL-u-ca-gregory-nu-latn",
-      regionless: "en-NL-u-ca-gregory-nu-latn",
-      dutch: "nl-BE-u-ca-gregory-nu-latn",
-      german: "de-AT-u-ca-gregory-nu-latn",
-      nothing: "fr-u-ca-gregory-nu-latn",
-      broken: "es-MX-u-ca-gregory-nu-latn",
-    });
-  });
-
-  it.each(calendars)(
-    "is Gregorian in Latin digits with %s first, and its example is read as the day it shows",
-    (first) => {
-      const read = languages.map((language) => {
-        const locale = dateLocale(language, [first, "en-US"]);
-        // Named in the locale itself: Node's own data writes "en-SA" in the Gregorian calendar, Safari's doesn't.
-        const { calendar, numberingSystem } = new Intl.Locale(locale);
-        const { example } = datePattern(locale);
-        return { calendar, numberingSystem, day: parseDate(example, locale) };
-      });
-      expect(read).toStrictEqual(
-        languages.map(() => ({
-          calendar: "gregory",
-          numberingSystem: "latn",
-          day: `2026-12-31`,
-        }))
-      );
-    }
-  );
-});
-
-// Each region's own order, day first or month first, as typed and as the field writes it back.
-const regions = [
-  {
-    language: "en",
-    browser: "en-GB",
-    dayFirst: "12/01/2027",
-    monthFirst: "01/12/2027",
-    reads: "dayFirst",
-    hint: `For example 31/12/2026`,
-    // As "What happens next" says it, in the page's language.
-    said: "12 Jan 2027",
-  },
-  {
-    language: "en",
-    browser: "en-US",
-    dayFirst: "12/01/2027",
-    monthFirst: "01/12/2027",
-    reads: "monthFirst",
-    hint: `For example 12/31/2026`,
-    // As "What happens next" says it, in the page's language.
-    said: "12 Jan 2027",
-  },
-  {
-    language: "nl",
-    browser: "nl-NL",
-    dayFirst: "12-01-2027",
-    monthFirst: "01-12-2027",
-    reads: "dayFirst",
-    hint: `For example 31-12-2026`,
-    // As "What happens next" says it, in the page's language.
-    said: "12 jan 2027",
-  },
-  {
-    language: "de",
-    browser: "de-DE",
-    dayFirst: "12.01.2027",
-    monthFirst: "01.12.2027",
-    reads: "dayFirst",
-    hint: `For example 31.12.2026`,
-    // As "What happens next" says it, in the page's language.
-    said: "12. Jan. 2027",
-  },
-  {
-    language: "fr",
-    browser: "fr-FR",
-    dayFirst: "12/01/2027",
-    monthFirst: "01/12/2027",
-    reads: "dayFirst",
-    hint: `For example 31/12/2026`,
-    // As "What happens next" says it, in the page's language.
-    said: "12 janv. 2027",
-  },
-  {
-    language: "es",
-    browser: "es-ES",
-    dayFirst: "12/01/2027",
-    monthFirst: "01/12/2027",
-    reads: "dayFirst",
-    hint: `For example 31/12/2026`,
-    // As "What happens next" says it, in the page's language.
-    said: "12 ene 2027",
-  },
-] as const;
-
-describe("the team step's day, typed", () => {
-  // The picker's example is in the year of the device's clock.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${today}T09:00:00Z`) });
-  });
-
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    vi.useRealTimers();
-    document.body.replaceChildren();
-    i18n.loadAndActivate({ locale: "en", messages: {} });
-    // What one test chose is no draft of the next one's.
-    planDraft.keep("forgotten", firstChoice(today));
-  });
-
-  it.each(regions)(
-    "reads $browser's order, says the format, and saves what it says",
-    async (region) => {
-      const { saved } = await shown(region.language, [region.browser]);
-      // Typed in a form it can't read, it says the form it reads.
-      await typeDay("soon");
-      expect(error()).toContain(region.hint.replace(/^For example /u, ""));
-      // 12 January 2027 in this region's order; the other order is 1 December.
-      await typeDay(region[region.reads]);
-      const said = nextSaid();
-      await send();
-      expect({
-        field: field("Other day").value,
-        saved: saved.map((plan) => plan.start),
-        said: said.includes(region.said),
-      }).toStrictEqual({
-        field: region[region.reads],
-        saved: ["2027-01-12"],
-        said: true,
-      });
-    }
-  );
-
-  it("takes the other order only where it is a day too: 01/12 in the UK is 1 December", async () => {
-    const { saved } = await shown("en", ["en-GB"]);
-    await typeDay("01/12/2026");
-    expect(nextSaid()).toContain("on 1 Dec at 9:00");
-    await send();
-    expect(saved.map((plan) => plan.start)).toStrictEqual(["2026-12-01"]);
-  });
-
-  it("says the day it saves, its year only when it isn't this one", async () => {
-    await shown("en", ["en-GB"]);
-    expect(nextSaid()).toContain("on 24 Nov at 9:00");
-    await typeDay("04/01/2027");
-    expect(nextSaid()).toContain("on 4 Jan 2027 at 9:00");
-  });
-
-  it("refuses a day typed in another order, says why, and sends nothing until it is put right", async () => {
-    const { saved } = await shown("en", ["en-US"]);
-    await typeDay("31/12/2026");
-    expect({
-      error: error(),
-      marked: field("Other day").getAttribute("aria-invalid"),
-      disabled: sendButton().disabled,
-      // What it would have said is still the day before, so it can't be sent with it.
-      next: nextSaid().includes("on 24 Nov at 9:00"),
-    }).toStrictEqual({
-      error: `I can’t plan that day. Type one like 12/31/2026, from 23 Nov to 23 Nov 2028.`,
-      marked: "true",
-      disabled: true,
-      next: true,
-    });
-    // Said too: the bar at the top is an alert, which a screen reader says as it appears.
-    expect(
-      document.querySelector('[data-slot="alert"]')?.getAttribute("role")
-    ).toBe("alert");
-    await send();
-    expect(saved).toStrictEqual([]);
-
-    await typeDay("12/31/2026");
-    expect({ error: error(), disabled: sendButton().disabled }).toStrictEqual({
-      error: undefined,
-      disabled: false,
-    });
-    await send();
-    expect(saved.map((plan) => plan.start)).toStrictEqual(["2026-12-31"]);
-  });
-
-  it.each(calendars)(
-    "with %s first, shows an example that is taken as typed",
-    async (first) => {
-      const { saved } = await shown("en", [first]);
-      await typeDay("soon");
-      const hint = /like (?<example>\S+),/u.exec(error() ?? "")?.groups
-        ?.example;
-      await typeDay(hint ?? "");
-      expect(error()).toBeUndefined();
-      await send();
-      expect(saved.map((plan) => plan.start)).toStrictEqual([`2026-12-31`]);
-    }
-  );
-
-  it("refuses a day more than two years ahead, and says which days it takes", async () => {
-    const { saved } = await shown("en", ["en-GB"]);
-    await typeDay("24/11/2028");
-    expect({
-      error: error(),
-      disabled: sendButton().disabled,
-    }).toStrictEqual({
-      error: `I can’t plan that day. Type one like 31/12/2026, from 23 Nov to 23 Nov 2028.`,
-      disabled: true,
-    });
-    await typeDay("23/11/2028");
-    expect(error()).toBeUndefined();
-    await send();
-    expect(saved.map((plan) => plan.start)).toStrictEqual(["2028-11-23"]);
-  });
-
-  it("refuses a day before today, and text that is no day at all", async () => {
-    await shown("en", ["en-GB"]);
-    await typeDay("20/11/2026");
-    expect(sendButton().disabled).toBeTruthy();
-    await typeDay("soon");
-    expect(sendButton().disabled).toBeTruthy();
-    await typeDay("25/11/2026");
-    expect(sendButton().disabled).toBeFalsy();
-  });
-});
-
-/** The step's main button, by its words (busy, it holds them for each state it can show). */
+/** A button, by its name or the words it starts with (busy, it holds them for each state it can show). */
 const button = (words: string): HTMLButtonElement | undefined =>
-  [...document.querySelectorAll("button")].find((each) =>
-    each.textContent?.trim().startsWith(words)
+  [...document.querySelectorAll("button")].find(
+    (each) =>
+      each.getAttribute("aria-label") === words ||
+      each.textContent?.trim().startsWith(words)
   );
 
 const press = async (words: string): Promise<void> => {
@@ -579,6 +289,99 @@ const press = async (words: string): Promise<void> => {
   await settled();
 };
 
+/** The message to the team, as it stands in its field. */
+const note = (): string => document.querySelector("textarea")?.value ?? "";
+
+describe("the team step's day", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    // What one test chose is no draft of the next one's.
+    planDraft.keep("forgotten", firstChoice(today));
+  });
+
+  it("starts on the next working day, and saves and says the one picked instead", async () => {
+    const { saved } = await shown("en");
+    const before = { picked: picked(), said: nextSaid(), note: note() };
+    await press("Thursday, November 26");
+    const said = nextSaid();
+    await send();
+    expect({
+      before: {
+        picked: before.picked,
+        said: before.said.includes("on Tuesday, November 24 at 09:00"),
+        note: before.note.includes("on Tuesday, November 24 the first of you"),
+      },
+      said: said.includes("on Thursday, November 26 at 09:00"),
+      // The message to the team names the day as it is picked.
+      note: note().includes("on Thursday, November 26 the first of you"),
+      saved: saved.map((plan) => plan.start),
+    }).toStrictEqual({
+      before: { picked: "Tuesday, November 24", said: true, note: true },
+      said: true,
+      note: true,
+      saved: ["2026-11-26"],
+    });
+  });
+
+  it("offers a later week, its year only when it isn't this one, and never a week gone", async () => {
+    const { saved } = await shown("en");
+    const first = button("A week earlier")?.disabled;
+    for (const _ of [1, 2, 3, 4, 5, 6]) {
+      // oxlint-disable-next-line no-await-in-loop -- one press after another, as a person does
+      await press("A week later");
+    }
+    const week = days();
+    await press("Monday, January 4, 2027");
+    await send();
+    expect({
+      first,
+      week,
+      back: button("A week earlier")?.disabled,
+      saved: saved.map((plan) => plan.start),
+    }).toStrictEqual({
+      first: true,
+      week: {
+        "Monday, January 4, 2027": true,
+        "Tuesday, January 5, 2027": true,
+        "Wednesday, January 6, 2027": true,
+        "Thursday, January 7, 2027": true,
+        "Friday, January 8, 2027": true,
+      },
+      back: false,
+      saved: ["2027-01-04"],
+    });
+  });
+
+  it("opens on the week of the day picked before", async () => {
+    await shown("en", {
+      given: {
+        ...data,
+        view: { ...view, plan: { start: "2026-12-16", days: 14 } },
+      },
+    });
+    expect({
+      picked: picked(),
+      back: button("A week earlier")?.disabled,
+    }).toStrictEqual({ picked: "Wednesday, December 16", back: false });
+  });
+
+  it("shows the days that have passed, out of reach", async () => {
+    await shown("en", { on: "2026-11-25" });
+    expect(days()).toStrictEqual({
+      "Monday, November 23": false,
+      "Tuesday, November 24": false,
+      "Wednesday, November 25": true,
+      "Thursday, November 26": true,
+      "Friday, November 27": true,
+    });
+  });
+});
+
 describe("the leads step's confirmation", () => {
   afterEach(() => {
     act(() => {
@@ -591,7 +394,7 @@ describe("the leads step's confirmation", () => {
   it("stays busy until every step reads what core now has, so a second press confirms nothing more", async () => {
     const { promise: reread, resolve: answered } =
       Promise.withResolvers<boolean>();
-    const { confirmed } = await shown("en", ["en-GB"], {
+    const { confirmed } = await shown("en", {
       step: "leads",
       given: data,
       reread,
@@ -630,9 +433,7 @@ const toldFrom = (start: string): SetupData => ({
 });
 
 /** Whether the step offers a day to pick. */
-const dayOffered = () =>
-  button("Other day") !== undefined ||
-  document.querySelector('input[aria-label="Other day"]') !== null;
+const dayOffered = () => Object.keys(days()).length > 0;
 
 describe("the team step's confirmation", () => {
   afterEach(() => {
@@ -669,7 +470,8 @@ describe("the team step's confirmation", () => {
         },
       },
     };
-    const { saved } = await shown("en", ["en-GB"], { given: withLegal });
+    const { saved } = await shown("en", { given: withLegal });
+    await press("Start with some of the teams");
     const offered = ["Sales", "Ops", "Legal"].map(
       (name) => button(name) !== undefined
     );
@@ -694,7 +496,7 @@ describe("the team step's confirmation", () => {
       ...data,
       view: { ...view, plan: { start: "2026-11-16", days: 14 } },
     };
-    const { saved, wentOn } = await shown("en", ["en-GB"], {
+    const { saved, wentOn } = await shown("en", {
       given: planned,
     });
     await press("Continue");
@@ -706,7 +508,7 @@ describe("the team step's confirmation", () => {
   });
 
   it("says the day can't change once a link went out and the day passed, that a team held back gets its day with Grasp, offers none to pick, and goes on saving nothing", async () => {
-    const { saved, wentOn } = await shown("en", ["en-GB"], {
+    const { saved, wentOn } = await shown("en", {
       given: toldFrom("2026-11-16"),
     });
     const says = document.body.textContent?.includes(
@@ -723,7 +525,7 @@ describe("the team step's confirmation", () => {
   });
 
   it("still offers the day on the first day itself, links out, as core takes a plan from today", async () => {
-    await shown("en", ["en-GB"], { given: toldFrom(today) });
+    await shown("en", { given: toldFrom(today) });
     expect({
       offered: dayOffered(),
       fixed: document.body.textContent?.includes("can’t be changed anymore"),
@@ -733,7 +535,7 @@ describe("the team step's confirmation", () => {
   it("stays busy until every step reads what core now has, so a second press sends nothing more", async () => {
     const { promise: reread, resolve: answered } =
       Promise.withResolvers<boolean>();
-    const { saved } = await shown("en", ["en-GB"], { reread });
+    const { saved } = await shown("en", { reread });
     await press("Continue");
     expect({
       busy: button("Continue")?.getAttribute("aria-busy"),
@@ -754,40 +556,19 @@ describe("the team step's confirmation", () => {
 });
 
 // Where it is already another day than in UTC, or the same one: the first
-// day the field takes is one core takes, and "What happens next" says the
-// day that is sent.
+// day offered is one core takes, and the step says the day that is sent.
+// Either side of the UTC day's ends, and of midnight where the device is.
 const clocks = [
-  {
-    zone: "America/Los_Angeles",
-    // 17:21 on Monday 23 November there; the 24th in UTC.
-    at: "2026-11-24T01:21:00Z",
-    browser: "en-US",
-    before: "11/23/2026",
-    earliest: "11/24/2026",
-    day: "2026-11-24",
-    said: "on 24 Nov at 9:00",
-  },
-  {
-    zone: "Pacific/Auckland",
-    // 9:00 on Wednesday 25 November there; still the 24th in UTC.
-    at: "2026-11-24T20:00:00Z",
-    browser: "en-NZ",
-    before: "23/11/2026",
-    earliest: "24/11/2026",
-    day: "2026-11-24",
-    said: "on 24 Nov at 9:00",
-  },
-  {
-    zone: "Europe/Amsterdam",
-    // Midday on Monday 23 November there and in UTC.
-    at: "2026-11-23T11:00:00Z",
-    browser: "nl-NL",
-    before: "22-11-2026",
-    earliest: "23-11-2026",
-    day: "2026-11-23",
-    said: "on 23 Nov at 9:00",
-  },
-] as const;
+  { where: "UTC", at: [0, 3, 23] },
+  { where: "Europe/Amsterdam", at: [0, 3, 23] },
+  { where: "America/Los_Angeles", at: [0, 3, 7, 8, 23] },
+  { where: "Pacific/Auckland", at: [0, 3, 10, 11, 23] },
+].flatMap(({ where, at }) =>
+  at.map((hour) => ({
+    zone: where,
+    at: `2026-11-24T${String(hour).padStart(2, "0")}:08:00Z`,
+  }))
+);
 
 describe("the team step's first day, on the device's clock", () => {
   const zone = process.env.TZ;
@@ -808,79 +589,29 @@ describe("the team step's first day, on the device's clock", () => {
   });
 
   it.each(clocks)(
-    "in $zone, is one core takes, and is said as the day sent",
+    "in $zone at $at, is one core takes, and is said as the day sent",
     async (clock) => {
       process.env.TZ = clock.zone;
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(clock.at));
-      const { saved } = await shown("en", [clock.browser], {
-        on: todayInUtc(),
-      });
-      await typeDay(clock.before);
-      const refused = sendButton().disabled;
-      await typeDay(clock.earliest);
+      const { saved } = await shown("en", { on: todayInUtc() });
+      const offered = days();
+      await press("Tuesday, November 24");
       const said = nextSaid();
       await send();
       expect({
-        refused,
-        error: error(),
-        said: said.includes(clock.said),
+        before: offered["Monday, November 23"],
+        said: said.includes("on Tuesday, November 24 at 09:00"),
         saved: saved.map((plan) => plan.start),
         // Core's own rule (onboarding/rpc.ts, savePlan): no start before today in UTC.
         taken: saved.every(
           (plan) => plan.start >= dayOf(new Date().toISOString())
         ),
       }).toStrictEqual({
-        refused: true,
-        error: undefined,
-        said: true,
-        saved: [clock.day],
-        taken: true,
-      });
-    }
-  );
-
-  // As the admin's journey types it (e2e/admin-journey.e2e.ts): a person in
-  // the UK types the page's today, day first. Taken on either side of the
-  // UTC day's ends and of midnight where the device is, and at the merge
-  // queue's 03:08: the field's first day and the day typed are both the UTC
-  // day.
-  const hours = [
-    { where: "UTC", at: [0, 3, 23] },
-    { where: "Europe/London", at: [0, 3, 23] },
-    { where: "America/Los_Angeles", at: [0, 3, 7, 8, 23] },
-    { where: "Pacific/Auckland", at: [0, 3, 10, 11, 23] },
-  ].flatMap(({ where, at }) =>
-    at.map((hour) => ({
-      zone: where,
-      at: `2026-11-24T${String(hour).padStart(2, "0")}:08:00Z`,
-    }))
-  );
-
-  it.each(hours)(
-    "in $zone at $at, takes today typed as in the UK",
-    async (clock) => {
-      process.env.TZ = clock.zone;
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date(clock.at));
-      const on = todayInUtc();
-      const { saved } = await shown("en", ["en-GB"], { on });
-      const [year, month, date] = on.split("-");
-      await typeDay(`${date}/${month}/${year}`);
-      const said = nextSaid();
-      await send();
-      expect({
-        on,
-        error: error(),
-        marked: field("Other day").getAttribute("aria-invalid"),
-        said: said.includes("on 24 Nov at 9:00"),
-        saved: saved.map((plan) => plan.start),
-      }).toStrictEqual({
-        on: "2026-11-24",
-        error: undefined,
-        marked: null,
+        before: false,
         said: true,
         saved: ["2026-11-24"],
+        taken: true,
       });
     }
   );
@@ -935,20 +666,22 @@ describe("the team step's next, with no lead marked", () => {
   });
 
   it("says everyone taking part gets their link on the day, never that leads go first", async () => {
-    await shown("en", ["en-GB"], { given: leaderless(data) });
+    await shown("en", { given: leaderless(data) });
     const everyone = summary();
+    await press("Start with some of the teams");
     await press("Ops");
     const held = summary();
     expect({ everyone, held }).toStrictEqual({
-      everyone: "Everyone taking part gets their link on 24 Nov at 9:00.",
-      held: "Everyone taking part in 1 team gets their link on 24 Nov at 9:00. Ops gets no link yet.",
+      everyone:
+        "Everyone taking part gets their link on Tuesday, November 24 at 09:00.",
+      held: "Everyone taking part in 1 team gets their link on Tuesday, November 24 at 09:00. Ops gets no link yet.",
     });
   });
 
   it("still says the leads go first where a team that goes has one", async () => {
-    await shown("en", ["en-GB"]);
+    await shown("en");
     expect(summary()).toBe(
-      "Leads get their link on 24 Nov at 9:00. Everyone else right after their lead has talked to me."
+      "Leads get their link on Tuesday, November 24 at 09:00. Everyone else right after their lead has talked to me."
     );
   });
 });
@@ -978,25 +711,19 @@ describe("the leads step's list", () => {
     vi.unstubAllGlobals();
   });
 
-  it("counts who takes part in Dutch as one person or many, and calls a lead a teamleider throughout", async () => {
-    await shown("nl", ["nl-NL"], {
-      step: "leads",
-      given: justAna,
-      messages: dutch,
+  it("counts who it talks to in Dutch as one person or many, and calls a lead a teamleider", async () => {
+    await shown("nl", { step: "leads", given: justAna, messages: dutch });
+    const one = document.body.textContent?.includes("1 persoon");
+    act(() => {
+      root?.unmount();
     });
-    const text = document.body.textContent ?? "";
+    document.body.replaceChildren();
+    await shown("nl", { step: "leads", given: data, messages: dutch });
     expect({
-      one: text.includes("1 van 1 doet mee"),
-      many: text.includes("1 van 1 doen mee"),
-      teamleider: text.includes(
-        "Markeer per team de teamleider: teamleiders worden eerst geïnterviewd."
+      one,
+      many: document.body.textContent?.includes(
+        "2 mensen, en ik begin bij 2 teamleiders"
       ),
-      leidinggevende: text.includes("leidinggevende"),
-    }).toStrictEqual({
-      one: true,
-      many: false,
-      teamleider: true,
-      leidinggevende: false,
-    });
+    }).toStrictEqual({ one: true, many: true });
   });
 });

@@ -6,7 +6,7 @@ import { peopleIn } from "./people.ts";
 import { answerSpeech } from "./speech.ts";
 
 // The documents step of the admin's onboarding: three documents dropped
-// are each read at once and kept as a chip each, with nothing asked
+// are each read at once and kept as a row each, with nothing asked
 // about them, and the way on leads to who Stephen talks to. Core's reading is the model's,
 // which the local stack doesn't reach, so it is given here
 // (e2e/document-readings.ts), as is his voice (e2e/speech.ts).
@@ -53,7 +53,7 @@ test("the admin drops three documents and goes on to who is interviewed", async 
   await page.goto("/setup?step=documents");
   await expect(
     page.getByRole("heading", {
-      name: "Upload documents about how you work",
+      name: "What should I read first?",
     })
   ).toBeVisible();
 
@@ -61,10 +61,10 @@ test("the admin drops three documents and goes on to who is interviewed", async 
     .locator('input[type="file"]')
     .setInputFiles(Object.keys(readings).map(pdf));
 
-  // Each, once read, is kept as a chip of what was shared.
+  // Each, once read, is kept as a row of what was shared.
   const shared = page.getByRole("list", { name: "Documents you shared" });
   for (const name of Object.keys(readings)) {
-    // oxlint-disable-next-line no-await-in-loop -- one chip at a time
+    // oxlint-disable-next-line no-await-in-loop -- one row at a time
     await expect(
       shared.getByRole("button", { name: `Remove ${name}` })
     ).toBeVisible();
@@ -73,7 +73,7 @@ test("the admin drops three documents and goes on to who is interviewed", async 
   // The way on: who Stephen talks to.
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(
-    page.getByRole("heading", { name: "Choose who to interview" })
+    page.getByRole("heading", { name: "Who shall I talk to?" })
   ).toBeVisible();
 });
 

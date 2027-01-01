@@ -2,10 +2,8 @@ import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import { documentErrors } from "@grasp-os/shared/onboarding-documents";
 import { Button } from "@grasp-os/ui/components/button";
 import { FileUpload } from "@grasp-os/ui/components/file-upload";
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 
 import { CoreTimeoutError } from "../core/core.ts";
@@ -14,35 +12,21 @@ import { useHoldAlive, useHoldHeartbeat } from "../core/use-core-reach.ts";
 import { useCore } from "../core/use-core.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
-import { CalmStep } from "./calm-frame.tsx";
 import { readable } from "./document-files.ts";
-import { DocumentPages } from "./document-pages.tsx";
 import { DocumentShelf } from "./document-shelf.tsx";
 import type { Sending } from "./document-shelf.tsx";
-import { DocumentVisitors } from "./document-visitors.tsx";
+import { CardStep } from "./setup-card.tsx";
 import { kindsOf, useContextWords } from "./sources-step.tsx";
 import { useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useLeaving } from "./step-voice.tsx";
 
-// Documents that explain how they work, on Damsko's File upload, the kinds
-// of file Grasp reads lying over its drop zone as pages (document-pages.tsx):
-// they are sent to core one at a time as they are added, and read there for real.
-// Over the zone, from its start edge, one shelf of what was shared, on this
-// visit or an earlier one (document-shelf.tsx): a small chip each, its own
-// pixel page filling in as it is sent, then ticked, with Remove; a refusal
-// said on its chip with Try again. The step's words and the way on stand centred.
-// The zone is the step's one way in and takes
-// the room: where documents live (SharePoint and OneDrive) is connected
-// on the step before, so it is not offered again here.
-// Now and then a visitor's cursor drifts in beside the zone, asks for a
-// kind of document, and tosses one in (document-visitors.tsx).
-
-const styles = stylex.create({
-  stack: { display: "grid", gap: space[4] },
-  // The drop zone: the step's one place to act, no taller than its pictures need (Ruben: cards a bit too big).
-  zone: { minHeight: { default: "12rem", [media.maxSm]: "9rem" } },
-});
+// Documents that explain how they work, on Damsko's File upload: they are
+// sent to core one at a time as they are added, and read there for real.
+// Over the zone one list of what was shared, on this visit or an earlier
+// one (document-shelf.tsx), each with Remove; a refusal said on its row
+// with Try again. Where documents live (SharePoint and OneDrive) is
+// connected on the step before, so it is not offered again here.
 
 /** Every kind of file core reads, as the upload takes them. */
 const accepted = readable.map((extension) => `.${extension}`);
@@ -126,12 +110,9 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
             bytes,
           })
       );
-      change(file, { done: true });
       await refresh();
-      // Its page fills to the end before it becomes one of the documents shared.
-      window.setTimeout(() => {
-        change(file, null);
-      }, 420);
+      // One of the documents shared from here on.
+      change(file, null);
     } catch (error) {
       change(file, { problem: problemOf(error) });
     }
@@ -148,7 +129,7 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
   const send = (files: File[]) => {
     setComing((now) => [
       ...now,
-      ...files.map((file) => ({ file, done: false, problem: null })),
+      ...files.map((file) => ({ file, problem: null })),
     ]);
     for (const file of files) {
       inTurn(file);
@@ -169,12 +150,7 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     }
   };
   return (
-    <CalmStep
-      body={
-        kinds === null
-          ? t`Policies, procedures, work instructions.`
-          : t`${kinds}, and whatever explains how you work.`
-      }
+    <CardStep
       end={
         <Button
           onClick={() => {
@@ -183,41 +159,35 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
           size="lg"
           status={sending ? "loading" : "idle"}
         >
-          {t`Continue`}
+          {kept.length === 0 && coming.length === 0
+            ? t`Skip for now`
+            : t`Continue`}
         </Button>
       }
       spoken={t`This is a great moment to give me some context. A process doc, onboarding guide, or price list helps me understand your day-to-day. The more context I have upfront, the sharper my questions to your team will be.`}
-      title={t`Upload documents about how you work`}
+      title={t`What should I read first?`}
     >
-      <div {...stylex.props(styles.stack)}>
-        <TopError>{removeProblem}</TopError>
-        <DocumentShelf
-          busy={busy}
-          coming={coming}
-          kept={kept}
-          onDismiss={(file) => {
-            change(file, null);
-          }}
-          onRemove={(id) => {
-            void remove(id);
-          }}
-          onRetry={retry}
-        />
-        <DocumentPages shared={kept.map(({ name }) => name)}>
-          <FileUpload
-            accept={accepted}
-            // The one way in on this step, so it takes the room: SharePoint and OneDrive were connected a step before.
-            style={styles.zone}
-            // What it takes is said in the step's own words, not in a smaller line under the zone.
-            description=""
-            multiple
-            // Its own list stays empty: the files show on the shelf under it, as pixel pages.
-            onValueChange={send}
-            value={[]}
-          />
-        </DocumentPages>
-      </div>
-      <DocumentVisitors />
-    </CalmStep>
+      <TopError>{removeProblem}</TopError>
+      <DocumentShelf
+        busy={busy}
+        coming={coming}
+        kept={kept}
+        onDismiss={(file) => {
+          change(file, null);
+        }}
+        onRemove={(id) => {
+          void remove(id);
+        }}
+        onRetry={retry}
+      />
+      <FileUpload
+        accept={accepted}
+        description={kinds ?? t`Procedures, price lists, work instructions`}
+        multiple
+        // Its own list stays empty: the files show in the list over it.
+        onValueChange={send}
+        value={[]}
+      />
+    </CardStep>
   );
 };

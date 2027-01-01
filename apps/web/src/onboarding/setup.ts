@@ -1,4 +1,3 @@
-import { addDays } from "@grasp-os/shared/admin/org-record";
 import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
 import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import type { Plan } from "@grasp-os/shared/onboarding";
@@ -128,10 +127,6 @@ export const sourcesFor = (
   return offered.toSorted((one, other) => rank(one) - rank(other));
 };
 
-/** The last day of the interviews. */
-export const closesOn = (plan: Pick<Plan, "start" | "days">): string =>
-  addDays(plan.start, plan.days - 1);
-
 /**
  * How long a line takes to say at the pace of speech, in seconds: a steady
  * pace per character, a breath after a comma and a longer one after a full
@@ -189,20 +184,6 @@ export const finishedAt = (
   reached: number,
   path: SetupPath = steps
 ): SetupStep[] => path.slice(0, Math.max(reached, 0));
-
-/**
- * Where the admin can go from step `index`, having been as far as
- * `reached`: back a step always, and on a step only as far as they have
- * been. The frame's two arrows go by it.
- */
-export const waysFrom = (
-  index: number,
-  reached: number,
-  path: SetupPath = steps
-) => ({
-  back: path[index - 1],
-  on: index < reached ? path[index + 1] : undefined,
-});
 
 /**
  * What Grasp's AI has to call, as the AI step reads it: the providers an
@@ -278,46 +259,3 @@ export interface Kept {
  */
 export const keptAt = (kept: Kept, index: number): Kept =>
   index > kept.reached ? { ...kept, reached: index } : kept;
-
-/**
- * The few parts the setup is told in, so it feels like a few steps, not a
- * dozen screens: getting to know each other, the company, the team. The
- * story of what happens next closes the team's part, and the setup.
- */
-export const setupParts = [
-  ["welcome", "ai"],
-  ["company", "sources", "documents"],
-  ["leads", "team", "about"],
-] as const satisfies readonly (readonly SetupStep[])[];
-
-/**
- * Where `step` is in the parts this `path` has: which part of how many,
- * and how much of the whole is behind them (each part an equal share,
- * the screens within it filling it); null for a screen in no part.
- */
-export const partOf = (
-  step: SetupStep,
-  path: SetupPath = steps
-): { at: number; of: number; part: number; share: number } | null => {
-  const parts = setupParts
-    .map((screens, part) => ({
-      part,
-      screens: screens.filter((screen) => path.includes(screen)),
-    }))
-    .filter(({ screens }) => screens.length > 0);
-  const at = parts.findIndex(({ screens }) =>
-    screens.some((screen) => screen === step)
-  );
-  const found = parts[at];
-  if (found === undefined) {
-    return null;
-  }
-  const screens: readonly SetupStep[] = found.screens;
-  const within = screens.indexOf(step) + 1;
-  return {
-    at,
-    of: parts.length,
-    part: found.part,
-    share: (at + within / found.screens.length) / parts.length,
-  };
-};

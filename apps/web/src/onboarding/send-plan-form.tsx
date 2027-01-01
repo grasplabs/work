@@ -1,526 +1,364 @@
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@grasp-os/ui/components/card";
-import { DatePicker } from "@grasp-os/ui/components/date-picker";
-import { Field } from "@grasp-os/ui/components/field";
+import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
-import { CheckIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { colors, font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  Icon,
+} from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import { font, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { addYears, datePattern } from "@ui-sdk/react/date";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { useId, useState } from "react";
 
-import { TopError } from "../frame/top-error.tsx";
-import { dateLocale } from "./date-locale.ts";
-import { dayTiles } from "./send-plan.ts";
+import { face } from "../interview/face.stylex.ts";
+import { fits } from "../interview/talk.stylex.ts";
+import { pane } from "./pane.ts";
+import { dayAt } from "./plan.ts";
+import { mondayOf, weeksFrom, weeksOffered, workingWeek } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
 
+// When the links go out, and to whom: the working days of one week as
+// tiles, the weeks turned with an arrow, and under them the chosen day in
+// words with its hour. Every team goes unless the admin takes one out,
+// behind a quiet press of its own: a team taken out waits, unplanned.
+// Leads get theirs at that moment; everyone else once their lead talked.
+
 const styles = stylex.create({
-  // What is set, each on a row with its name on the start edge; on a phone the name over it.
-  // The card's own width decides (beside the message on a wide screen, under it on a laptop).
-  frame: { containerType: "inline-size" },
-  rows: {
+  stack: { display: "grid", gap: "10px" },
+  week: { display: "flex", alignItems: "center", gap: space["1"] },
+  month: { flexGrow: 1 },
+  days: {
     display: "grid",
-    gridTemplateColumns: {
-      default: "4.5rem minmax(0, 1fr)",
-      "@container (width < 32rem)": "minmax(0, 1fr)",
-    },
-    columnGap: space[4],
-    rowGap: { default: space[5], "@container (width < 32rem)": space[1] },
-    alignItems: "center",
+    gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+    gap: { default: space["2"], [fits.narrow]: "5px" },
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
   },
-  // The name of a row, small and quiet.
-  label: {
-    color: colors.mutedForeground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    marginBlockStart: { default: 0, "@container (width < 32rem)": space[2] },
-  },
-  dayPart: { display: "grid", gap: space[3], minWidth: 0 },
-  // The next working days as tiles, a little calendar, and another day after them.
-  strip: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "repeat(6, minmax(0, 1fr))",
-      "@container (width < 24rem)": "repeat(3, minmax(0, 1fr))",
-    },
-    gap: space[2],
-  },
-  tile: {
+  day: {
     display: "grid",
     justifyItems: "center",
-    alignContent: "center",
-    gap: 2,
-    minHeight: "4rem",
-    paddingBlock: space[2],
-    paddingInline: space[1],
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: { default: colors.border, ":hover": colors.mutedForeground },
-    borderRadius: radius.lg,
-    backgroundColor: colors.card,
-    color: colors.foreground,
-    fontFamily: font.sans,
-    cursor: "pointer",
-    outlineStyle: { default: "none", ":focus-visible": "solid" },
-    outlineWidth: 2,
-    outlineOffset: 2,
-    outlineColor: colors.ring,
-    transitionProperty: "background-color, border-color, color",
-    transitionDuration: "150ms",
-  },
-  // Chosen, its edge takes the tone that reads on the page: the fill alone is faint on white.
-  tileOn: {
-    borderColor: { default: colors.progressBg, ":hover": colors.progressBg },
-    backgroundColor: colors.primary,
-    color: colors.primaryForeground,
-  },
-  tileOther: {
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
+    gap: "1px",
+    minHeight: 0,
+    paddingBlock: "11px 12px",
+    paddingInline: 0,
     textAlign: "center",
   },
-  tileSmall: {
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    opacity: 0.7,
+  // A day that is over can't be picked, and steps back.
+  over: { opacity: 0.45 },
+  on: {
+    color: { default: "#ffffff", [media.forcedColors]: "HighlightText" },
+    backgroundColor: {
+      default: face.pill,
+      [media.forcedColors]: "Highlight",
+    },
   },
-  tileDay: {
-    fontSize: font.textLg,
+  name: { color: "inherit", fontSize: "0.90625rem", opacity: 0.8 },
+  number: {
+    fontFamily: font.serif,
+    fontSize: { default: "2rem", [fits.narrow]: "1.75rem" },
     lineHeight: 1.1,
-    fontWeight: font.weightSemibold,
-    fontVariantNumeric: "tabular-nums",
   },
-  day: { width: "11rem" },
+  when: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: "10px",
+    rowGap: space["1"],
+  },
   hour: { width: "7rem" },
-  // The hour and, under it, whose clock it is on: a little air between them.
-  hourPart: {
-    display: "grid",
-    justifyItems: "start",
-    gap: space[1],
+  pills: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: space["2"],
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
     minWidth: 0,
   },
-  // The teams as pills, each with its tick: on, it gets links on the day; off, it waits.
-  pills: { display: "flex", flexWrap: "wrap", gap: space[2] },
   pill: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space[2],
-    paddingBlock: space[1],
-    paddingInlineStart: space[2],
-    paddingInlineEnd: space[3],
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: { default: colors.border, ":hover": colors.mutedForeground },
+    gap: space["2"],
+    width: "auto",
+    minHeight: "44px",
+    paddingBlock: space["1"],
+    paddingInline: "10px 16px",
     borderRadius: radius.full,
-    backgroundColor: colors.card,
-    color: colors.mutedForeground,
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
-    cursor: "pointer",
-    outlineStyle: { default: "none", ":focus-visible": "solid" },
-    outlineWidth: 2,
-    outlineOffset: 2,
-    outlineColor: colors.ring,
-    transitionProperty: "background-color, border-color, color",
-    transitionDuration: "150ms",
+    fontSize: "0.96875rem",
   },
-  pillOn: {
-    borderColor: { default: colors.progressBg, ":hover": colors.progressBg },
-    color: colors.foreground,
-  },
-  // The tick's round: empty while off, filled while on.
+  waits: { color: face.soft },
   tick: {
     display: "grid",
     placeItems: "center",
-    width: "1.125rem",
-    height: "1.125rem",
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: colors.border,
+    flexShrink: 0,
+    width: "24px",
+    height: "24px",
+    borderRadius: "50%",
+    color: { default: "#ffffff", [media.forcedColors]: "HighlightText" },
+    backgroundColor: {
+      default: face.pill,
+      [media.forcedColors]: "Highlight",
+    },
+  },
+  tickOff: {
     color: "transparent",
+    backgroundColor: "transparent",
+    boxShadow: "inset 0 0 0 1.5px rgb(30 30 110 / 0.3)",
   },
-  tickIcon: { width: "0.75rem", height: "0.75rem" },
-  tickOn: {
-    borderColor: colors.progressBg,
-    backgroundColor: colors.primary,
-    color: colors.primaryForeground,
-  },
-  // A set of choices with none of a fieldset's own frame.
-  set: { margin: 0, padding: 0, borderWidth: 0, minWidth: 0 },
 });
-
-// When the links go out, and to whom (prototype
-// `components/onboarding/send-plan.tsx`): set by the one person who sends
-// them, on one card under its own title, a part of the step as clear as
-// the message over it. Each thing set on a row with its name at the start:
-// the day, as tiles for today and the next working days, a little calendar, with
-// another day after them; the hour; the teams, as pills with their tick,
-// all of them unless one is taken out: a team taken out waits, unplanned,
-// and the card's foot says so, with what happens next. Leads get theirs at
-// that moment; everyone else once their lead has talked.
 
 /** A team as the choice lists it. */
 interface SendTeam {
   id: string;
   name: string;
-  people: number;
 }
 
-const isoMonths = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-/** "6 Oct", or "6 Oct 2027" in a year other than `thisYear`: an ISO day in the page's language. */
-const formatDay = (iso: string, locale: string, thisYear: number): string => {
-  const [year = 0, month = 1, day = 1] = iso.split("-").map(Number);
-  const withYear = year !== thisYear;
-  if (locale === "en") {
-    const date = `${day} ${isoMonths[month - 1] ?? ""}`;
-    return withYear ? `${date} ${year}` : date;
-  }
-  return new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    ...(withYear ? { year: "numeric" } : {}),
-    timeZone: "UTC",
-  }).format(Date.UTC(year, month - 1, day));
-};
-
-/** The year of an ISO day. */
-const yearOf = (iso: string): number => Number(iso.slice(0, 4));
-
-const leadingZero = /^0/u;
-
-/** A choice in a sentence, as the screen says it, `today` being today: "on 6 Oct at 9:00", "on 4 Jan 2027 at 9:00". */
-export const useSendWords = (
-  today: string
-): ((day: string, time: string) => string) => {
-  const { t, i18n } = useLingui();
-  return (day, time) => {
-    const date = formatDay(day, i18n.locale, yearOf(today));
-    const hour = time.replace(leadingZero, "");
-    return t`on ${date} at ${hour}`;
-  };
-};
-
-/** The locale this person types a date in: the page's language in their browser's region (date-locale.ts). */
-const useDateLocale = (): string => {
+/** An ISO day in words, "Monday, January 11", with its year when that isn't this one: in the page's language. */
+export const useDayWords = (today: string): ((day: string) => string) => {
   const { i18n } = useLingui();
-  return dateLocale(
-    i18n.locale,
-    typeof navigator === "undefined" ? [] : navigator.languages
-  );
-};
-
-/** How far ahead a plan can be: further is a slip of the keys ("2062" for "2026"). */
-const yearsAhead = 2;
-
-/** Where Damsko's DatePicker marks typed text it can't take, a day that is none or comes too early or too late. */
-const unreadable = '[data-slot="date-picker"][data-invalid]';
-
-/**
- * A day, typed in this person's own date order or chosen in the calendar,
- * with the form to type it in under it; while what is typed is no day that
- * can be planned, why, said as it shows, and `onWrong` hears it, so the
- * plan is not sent with the day before it.
- */
-const DayField = ({
-  label,
-  min,
-  value,
-  today,
-  onDay,
-  onWrong,
-}: {
-  label: string;
-  /** The first day that can be planned; the last is two years from today. */
-  min: string;
-  value: string;
-  today: string;
-  onDay: (day: string) => void;
-  onWrong: (wrong: boolean) => void;
-}) => {
-  const { t, i18n } = useLingui();
-  const locale = useDateLocale();
-  // The picker's own example, the last day of this year, so typed as shown it is read as that day.
-  const { example } = datePattern(locale);
-  const max = addYears(today, yearsAhead);
-  const earliest = formatDay(min, i18n.locale, yearOf(today));
-  const latest = formatDay(max, i18n.locale, yearOf(today));
-  const box = useRef<HTMLDivElement>(null);
-  const [wrong, setWrong] = useState(false);
-  const forget = useEffectEvent(() => {
-    onWrong(false);
-  });
-  // At once: the press that left the field lands on a plan that waits.
-  const tell = useEffectEvent((now: boolean) => {
-    flushSync(() => {
-      setWrong(now);
-      onWrong(now);
-    });
-  });
-  // The picker keeps typed text it can't take, marked, and the day before it; it says so only by its
-  // mark, until Damsko's DatePicker tells a page itself. Gone, as when a day's
-  // tile is picked instead, the field holds nothing up.
-  useEffect(() => {
-    const at = box.current;
-    const watch = new MutationObserver(() => {
-      tell(at?.querySelector(unreadable) !== null);
-    });
-    if (at !== null) {
-      watch.observe(at, {
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["data-invalid"],
-      });
-    }
-    return () => {
-      watch.disconnect();
-      // Gone, it holds nothing up. Not at once: React is mid-commit here, where flushSync can't run.
-      forget();
-    };
-  }, []);
-  return (
-    <div ref={box} {...stylex.props(styles.day)}>
-      <Field data-invalid={wrong}>
-        <DatePicker
-          aria-label={label}
-          locale={locale}
-          max={max}
-          min={min}
-          onValueChange={(day) => {
-            if (typeof day === "string" && day !== "") {
-              onDay(day);
-            }
-          }}
-          size="sm"
-          value={value}
-        />
-        {/* Said in the bar at the top, as every error in the setup is; the field keeps its mark. */}
-        <TopError>
-          {wrong
-            ? t`I can’t plan that day. Type one like ${example}, from ${earliest} to ${latest}.`
-            : null}
-        </TopError>
-      </Field>
-    </div>
-  );
+  return (day) =>
+    new Intl.DateTimeFormat(i18n.locale, {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
+      timeZone: "UTC",
+    }).format(dayAt(day));
 };
 
 /** This device's time zone, by its name: the one a time on this screen is read in. */
 const deviceZone = (): string =>
   new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** An ISO day as a Date at its noon, in UTC. */
-const dateOf = (day: string) => new Date(`${day}T12:00:00Z`);
+/** Words that start a line: a day some languages write small gets a capital there. */
+const asStart = (words: string, locale: string): string =>
+  `${words.slice(0, 1).toLocaleUpperCase(locale)}${words.slice(1)}`;
+
+/** The working days of one week, and the way to the weeks around it. */
+const Days = ({
+  today,
+  chosen,
+  onPick,
+}: {
+  today: string;
+  chosen: string;
+  onPick: (day: string) => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const words = useDayWords(today);
+  const monthId = useId();
+  const offered = weeksOffered(today);
+  // The week of the day set so far; a day long gone is out of the offer.
+  const [monday, setMonday] = useState(() => {
+    const of = mondayOf(chosen);
+    return of < offered.first ? offered.first : of;
+  });
+  const week = workingWeek(monday);
+  const month = new Intl.DateTimeFormat(i18n.locale, {
+    month: "long",
+    ...(monday.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  });
+  const weekday = new Intl.DateTimeFormat(i18n.locale, {
+    weekday: "short",
+    timeZone: "UTC",
+  });
+  const turn = (weeks: number) => () => {
+    setMonday(weeksFrom(monday, weeks));
+  };
+  return (
+    <>
+      <div {...stylex.props(styles.week)}>
+        <span aria-live="polite" id={monthId} {...stylex.props(styles.month)}>
+          <Text as="span" weight="medium">
+            {asStart(month.format(dayAt(monday)), i18n.locale)}
+          </Text>
+        </span>
+        <Button
+          aria-label={t`A week earlier`}
+          disabled={monday <= offered.first}
+          onClick={turn(-1)}
+          size="icon-lg"
+          variant="ghost"
+        >
+          <Icon icon={ChevronLeftIcon} />
+        </Button>
+        <Button
+          aria-label={t`A week later`}
+          disabled={monday >= offered.last}
+          onClick={turn(1)}
+          size="icon-lg"
+          variant="ghost"
+        >
+          <Icon icon={ChevronRightIcon} />
+        </Button>
+      </div>
+      <fieldset aria-labelledby={monthId} {...stylex.props(styles.days)}>
+        {week.map((day) => {
+          const on = day === chosen;
+          const over = day < today;
+          return (
+            <button
+              aria-label={words(day)}
+              aria-pressed={on}
+              disabled={over}
+              key={day}
+              onClick={() => {
+                onPick(day);
+              }}
+              type="button"
+              {...stylex.props(
+                pane.tile,
+                pane.lifts,
+                styles.day,
+                over && styles.over,
+                on && styles.on,
+                focusRing
+              )}
+            >
+              <span {...stylex.props(styles.name)}>
+                {weekday.format(dayAt(day))}
+              </span>
+              <span {...stylex.props(styles.number)}>
+                {dayAt(day).getUTCDate()}
+              </span>
+            </button>
+          );
+        })}
+      </fieldset>
+    </>
+  );
+};
+
+/** The teams that get their links on the day, each one to take out or back in. */
+const Teams = ({
+  teams,
+  held,
+  onHeld,
+}: {
+  teams: SendTeam[];
+  held: readonly string[];
+  onHeld: (held: string[]) => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <fieldset
+      aria-label={t({
+        message: "Teams",
+        context: "the teams that get links",
+      })}
+      {...stylex.props(styles.pills)}
+    >
+      {teams.map((team) => {
+        const on = !held.includes(team.id);
+        return (
+          <button
+            aria-pressed={on}
+            key={team.id}
+            onClick={() => {
+              onHeld(
+                on ? [...held, team.id] : held.filter((id) => id !== team.id)
+              );
+            }}
+            type="button"
+            {...stylex.props(
+              pane.tile,
+              pane.lifts,
+              styles.pill,
+              !on && styles.waits,
+              focusRing
+            )}
+          >
+            <span {...stylex.props(styles.tick, !on && styles.tickOff)}>
+              <Icon icon={CheckIcon} />
+            </span>
+            {team.name}
+          </button>
+        );
+      })}
+    </fieldset>
+  );
+};
 
 export const SendPlanForm = ({
   today,
   teams,
   choice,
   onChange,
-  onWrong,
   summary,
 }: {
-  /** What happens next, as the plan stands: the card's foot. */
-  summary: ReactNode;
   today: string;
   teams: SendTeam[];
   choice: SendChoice;
   onChange: (choice: SendChoice) => void;
-  /** Hears whether a day field holds typed text that is no day that can be planned. */
-  onWrong: (wrong: boolean) => void;
+  /** Who gets their link when, as the plan stands. */
+  summary: string;
 }) => {
   const { t, i18n } = useLingui();
-  const timeField = useId();
+  const words = useDayWords(today);
   // The time zone the time is read in: this device's (people asked whether it was UTC).
   const zone = deviceZone();
-  const dayLabel = useId();
-  const teamsLabel = useId();
-  const strip = dayTiles(today);
-  const inStrip = strip.includes(choice.day);
-  // Other day asked for, or one set before that the strip has no tile for: the day field shows.
-  const [picking, setPicking] = useState(!inStrip);
-  const other = picking || !inStrip;
-  const weekday = new Intl.DateTimeFormat(i18n.locale, {
-    weekday: "short",
-    timeZone: "UTC",
-  });
-  const month = new Intl.DateTimeFormat(i18n.locale, {
-    month: "short",
-    timeZone: "UTC",
-  });
-  // A tile's name, read out whole: "Monday 30 November".
-  const whole = new Intl.DateTimeFormat(i18n.locale, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  });
+  // All at once is the usual; taking a team out is a press away.
+  const [byTeam, setByTeam] = useState(choice.held.length > 0);
   return (
-    <Card asChild>
-      <section>
-        <CardHeader>
-          <CardTitle level={2}>{t`When the interview links go out`}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div {...stylex.props(styles.frame)}>
-            <div {...stylex.props(styles.rows)}>
-              <span id={dayLabel} {...stylex.props(styles.label)}>
-                {t({ message: "Day", context: "the day the links go out" })}
-              </span>
-              <div {...stylex.props(styles.dayPart)}>
-                <fieldset
-                  aria-labelledby={dayLabel}
-                  {...stylex.props(styles.set, styles.strip)}
-                >
-                  {strip.map((day) => {
-                    const on = !other && day === choice.day;
-                    const date = dateOf(day);
-                    return (
-                      <button
-                        aria-label={whole.format(date)}
-                        aria-pressed={on}
-                        key={day}
-                        onClick={() => {
-                          setPicking(false);
-                          onChange({ ...choice, day });
-                        }}
-                        type="button"
-                        {...stylex.props(styles.tile, on && styles.tileOn)}
-                      >
-                        <span {...stylex.props(styles.tileSmall)}>
-                          {day === today
-                            ? t({ message: "Today", context: "a day tile" })
-                            : weekday.format(date)}
-                        </span>
-                        <span {...stylex.props(styles.tileDay)}>
-                          {date.getUTCDate()}
-                        </span>
-                        <span {...stylex.props(styles.tileSmall)}>
-                          {month.format(date)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  <button
-                    aria-pressed={other}
-                    onClick={() => {
-                      // The field shows, from the day set so far.
-                      setPicking(true);
-                    }}
-                    type="button"
-                    {...stylex.props(
-                      styles.tile,
-                      styles.tileOther,
-                      other && styles.tileOn
-                    )}
-                  >
-                    {t`Other day`}
-                  </button>
-                </fieldset>
-                {other ? (
-                  <DayField
-                    label={t`Other day`}
-                    min={today}
-                    onDay={(day) => {
-                      onChange({ ...choice, day });
-                    }}
-                    onWrong={onWrong}
-                    today={today}
-                    value={choice.day}
-                  />
-                ) : null}
-              </div>
-              <label htmlFor={timeField} {...stylex.props(styles.label)}>
-                {t({ message: "Time", context: "the hour the links go out" })}
-              </label>
-              <div {...stylex.props(styles.hourPart)}>
-                <Input
-                  id={timeField}
-                  onValueChange={(time) => {
-                    onChange({ ...choice, time });
-                  }}
-                  size="sm"
-                  style={styles.hour}
-                  type="time"
-                  value={choice.time}
-                />
-                {/* Which clock it is: this device's, as the time is read (send-plan.ts). */}
-                <Text as="span" color="muted" size="sm">
-                  {t`Your time (${zone})`}
-                </Text>
-              </div>
-              {teams.length > 1 ? (
-                <>
-                  <span id={teamsLabel} {...stylex.props(styles.label)}>
-                    {t({
-                      message: "Teams",
-                      context: "the teams that get links",
-                    })}
-                  </span>
-                  <fieldset
-                    aria-labelledby={teamsLabel}
-                    {...stylex.props(styles.set, styles.pills)}
-                  >
-                    {teams.map((team) => {
-                      const on = !choice.held.includes(team.id);
-                      return (
-                        <button
-                          aria-pressed={on}
-                          key={team.id}
-                          onClick={() => {
-                            onChange({
-                              ...choice,
-                              held: on
-                                ? [...choice.held, team.id]
-                                : choice.held.filter((id) => id !== team.id),
-                            });
-                          }}
-                          type="button"
-                          {...stylex.props(styles.pill, on && styles.pillOn)}
-                        >
-                          <span
-                            {...stylex.props(styles.tick, on && styles.tickOn)}
-                          >
-                            <Icon icon={CheckIcon} style={styles.tickIcon} />
-                          </span>
-                          {team.name}
-                        </button>
-                      );
-                    })}
-                  </fieldset>
-                </>
-              ) : null}
-            </div>
-          </div>
-        </CardContent>
-        <CardFooter>{summary}</CardFooter>
-      </section>
-    </Card>
+    <div {...stylex.props(styles.stack)}>
+      <Days
+        chosen={choice.day}
+        onPick={(day) => {
+          onChange({ ...choice, day });
+        }}
+        today={today}
+      />
+      <div {...stylex.props(styles.when)}>
+        <span>{asStart(words(choice.day), i18n.locale)}</span>
+        <Input
+          aria-label={t({
+            message: "Time",
+            context: "the hour the links go out",
+          })}
+          onValueChange={(time) => {
+            onChange({ ...choice, time });
+          }}
+          style={styles.hour}
+          type="time"
+          value={choice.time}
+        />
+        <Text as="span" color="muted" size="sm">
+          {t`Your time (${zone})`}
+        </Text>
+      </div>
+      {byTeam ? (
+        <Teams
+          held={choice.held}
+          onHeld={(held) => {
+            onChange({ ...choice, held });
+          }}
+          teams={teams}
+        />
+      ) : null}
+      <output aria-live="polite">
+        <Text as="span" color="muted" size="sm">
+          {summary}
+        </Text>
+      </output>
+      {teams.length > 1 && !byTeam ? (
+        <span {...stylex.props(pane.aside)}>
+          <Button
+            onClick={() => {
+              setByTeam(true);
+            }}
+            size="sm"
+            variant="link"
+          >
+            {t`Start with some of the teams`}
+          </Button>
+        </span>
+      ) : null}
+    </div>
   );
 };

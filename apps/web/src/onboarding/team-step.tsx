@@ -3,19 +3,19 @@ import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Text } from "@grasp-os/ui/components/text";
+import { Textarea } from "@grasp-os/ui/components/textarea";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { CalmStep } from "./calm-frame.tsx";
-import { MessageCompose } from "./message-compose.tsx";
+import { pane } from "./pane.ts";
 import { roundsOf } from "./plan.ts";
-import { SendPlanForm, useSendWords } from "./send-plan-form.tsx";
+import { SendPlanForm, useDayWords } from "./send-plan-form.tsx";
 import {
   choiceHolds,
   choiceShown,
@@ -24,73 +24,41 @@ import {
   unchangedFrom,
 } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
+import { CardStep } from "./setup-card.tsx";
 import { planDraft } from "./setup-drafts.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
 import { firstDayFixed } from "./unsaved.ts";
 
-// Tell the team, and plan the interviews: the message the admin sends
-// themselves, as a new email Stephen writes for them the first time
-// (message-compose.tsx), theirs to change and copy; then the day, and
-// which teams, on one card of its own. The leads get their link that
-// morning; everyone else once their lead talked. There is no doing it
-// later from here: until the team is told the setup isn't finished, and
-// every page leads back to this step. Without a staff list there is no day
-// to plan yet: the letter alone, and Grasp's staff plan the day with the
-// admin. Once a link went out and its first day has passed, that day had
-// its effect and core takes no plan before today: the step says so, and
-// that a team held back with no day of its own gets one with Grasp's
-// staff, and goes on without the plan. A plan left as it was is not saved
-// again; one changed and not saved yet keeps the setup from skipping past
-// it to its end (unsaved.ts).
-
-/** Wide enough for the message and the plan side by side. */
-const wide = "@media (width >= 72rem)";
+// When the interviews start, and the message the admin sends their team
+// before that: written for them with the chosen day in it, theirs to
+// change and copy. The leads get their link that morning; everyone else
+// once their lead talked. There is no doing it later from here: until the
+// team is told the setup isn't finished, and every page leads back to this
+// step. Without a staff list there is no day to plan yet: the message
+// alone, and Grasp's staff plan the day with the admin. Once a link went
+// out and its first day has passed, that day had its effect and core takes
+// no plan before today: the step says so, and that a team held back with
+// no day of its own gets one with Grasp's staff, and goes on without the
+// plan. A plan left as it was is not saved again; one changed and not
+// saved yet keeps the setup from skipping past it to its end (unsaved.ts).
 
 const styles = stylex.create({
-  // The message and when the links go out: one under the other, and on a wide screen side by side,
-  // out past the column on its middle, so the whole step fits a laptop's screen without scrolling.
-  stack: {
+  note: {
     display: "grid",
-    gap: { default: space[4], [wide]: space[6] },
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [wide]: "minmax(0, 1.1fr) minmax(0, 1fr)",
-    },
-    alignItems: "stretch",
-    width: { default: "100%", [wide]: "min(68rem, calc(100vw - 4rem))" },
-    // On its middle, past the column on both sides alike.
-    marginInline: {
-      default: 0,
-      [wide]: "calc((100% - min(68rem, calc(100vw - 4rem))) / 2)",
-    },
+    gap: space["2"],
+    padding: "18px",
   },
-  // The message alone, with no plan beside it: the column's own width, on its middle.
-  alone: {
-    gridTemplateColumns: "minmax(0, 1fr)",
-    width: "100%",
-    marginInline: 0,
-  },
-  // The plan and Grasp's note over it, one column: beside the message, never pushed under it.
-  side: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space[4],
-    minWidth: 0,
-  },
-  // Copy on the end edge of the message's foot, where the hand goes on.
-  foot: { display: "flex", justifyContent: "flex-end" },
 });
 
 /** What Stephen answers as the message is copied. */
 const copied = msg`Copied. Send it from your own email.`;
 
 /**
- * Who gets their link first, and when, as "What happens next" says it:
- * the leads of the `going` teams on the day, everyone else once their lead
- * has talked; with no lead marked in them, everyone taking part on the day,
- * as the plan's story tells it (plan-story.tsx).
+ * Who gets their link first, and when, as the last screen says it: the
+ * leads of the `going` teams on the day, everyone else once their lead
+ * has talked; with no lead marked in them, everyone taking part on the day.
  */
 const useFirstWords = ({
   leads,
@@ -133,10 +101,10 @@ const useTeamWords = ({
   planned: boolean;
   fixed: boolean;
   unplanned: readonly string[];
-}): { body: string; spoken: string } => {
+}): { body: string | null; spoken: string } => {
   const { t } = useLingui();
   if (fixed) {
-    // As the plan's story says it (plan-story.tsx).
+    // As the last screen says it (ready-step.tsx).
     const count = unplanned.length;
     const names = formatList(unplanned);
     const rest =
@@ -153,7 +121,7 @@ const useTeamWords = ({
   }
   if (planned) {
     return {
-      body: t`Pick the day the interview links go out. Send your team this message first.`,
+      body: null,
       spoken: t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start.`,
     };
   }
@@ -173,10 +141,15 @@ const useNextWords = (
   roster: OnboardingView["roster"],
   today: string
 ): string => {
-  const sendWords = useSendWords(today);
-  const when = sendWords(choice.day, choice.time);
+  const { t } = useLingui();
+  const words = useDayWords(today);
+  const whenOf = (day: string, time: string): string => {
+    const date = words(day);
+    return t`on ${date} at ${time}`;
+  };
+  const when = whenOf(choice.day, choice.time);
   const heldWhen =
-    choice.heldDay === null ? "" : sendWords(choice.heldDay, choice.heldTime);
+    choice.heldDay === null ? "" : whenOf(choice.heldDay, choice.heldTime);
   const going = teams.length - choice.held.length;
   // A team taken out waits, unplanned: one sentence after what happens next says which, or when, if a plan set before has a day for it.
   const heldNames = formatList(
@@ -216,6 +189,61 @@ const unplannedOf = (
     .filter((team) => plan?.later !== undefined && plan.later[team.id] === null)
     .map((team) => team.name);
 
+/**
+ * The message the admin sends the team before the first links go: short,
+ * with the day in it as it is picked (`day`; none while Grasp's staff
+ * still plan it), and their own name under it.
+ */
+const useWritten = (
+  day: string | null,
+  leadsFirst: boolean,
+  admin: string
+): string => {
+  const { t } = useLingui();
+  let opens = t`Hi everyone, soon you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`;
+  if (day !== null) {
+    opens = leadsFirst
+      ? t`Hi everyone, on ${day} the first of you will get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`
+      : t`Hi everyone, on ${day} you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`;
+  }
+  const rest = t`He’d like to hear how your work really goes, and what you’d most like to make easier. It takes about 20 minutes, and you can talk or type.`;
+  return [`${opens} ${rest}`, admin].filter((part) => part !== "").join("\n\n");
+};
+
+/** The message, on a sheet of its own: read, changed and copied. */
+const TeamNote = ({
+  message,
+  onMessage,
+  onCopied,
+}: {
+  message: string;
+  onMessage: (message: string) => void;
+  onCopied: () => void;
+}) => {
+  const { t } = useLingui();
+  const title = useId();
+  return (
+    <div {...stylex.props(pane.sheet, styles.note)}>
+      <span id={title}>
+        <Text as="span" weight="medium">
+          {t`Tell your team first`}
+        </Text>
+      </span>
+      <Textarea
+        aria-labelledby={title}
+        onValueChange={onMessage}
+        rows={4}
+        value={message}
+      />
+      <span {...stylex.props(pane.start)}>
+        <CopyButton onCopy={onCopied} value={message} variant="outline">
+          {t`Copy message`}
+        </CopyButton>
+      </span>
+    </div>
+  );
+};
+
 export const TeamStep = ({
   data,
   today,
@@ -224,29 +252,13 @@ export const TeamStep = ({
   onward,
 }: StepProps) => {
   const { t } = useLingui();
-  const { admin, company, view } = data;
+  const { admin, view } = data;
   const { run, busy, failure } = useCoreAction();
   const refresh = useRefresh();
-  const written = [
-    t`Hi everyone,`,
-    t`As you may have heard, we’re working with Grasp to map out where we as a company can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters.`,
-    t`To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes.`,
-    t`That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link.`,
-    t`With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together.`,
-    t`Thanks in advance for thinking along!`,
-    admin,
-  ].join("\n\n");
-  const message = kept ?? written;
-  // The teams that take part, with how many of their people do.
+  // The teams that take part.
   const teams = (view.roster?.teams ?? [])
     .filter((team) => !team.off)
-    .map((team) => ({
-      id: team.id,
-      name: team.name,
-      people: (view.roster?.people ?? []).filter(
-        (person) => person.team === team.id && !person.away
-      ).length,
-    }));
+    .map(({ id, name }) => ({ id, name }));
   const teamIds = teams.map((team) => team.id);
   // What they set before stands; else the next working day at nine, every team. Changed and not
   // sent yet, it is as they left it: either for the teams that take part now.
@@ -263,12 +275,10 @@ export const TeamStep = ({
     planDraft.keep(from, next);
     setChoice(next);
   };
-  // A day field holding typed text that is no day to plan: the plan waits for one.
-  const [wrong, setWrong] = useState(false);
   // Sent, it stays busy until every step reads what core now has, so it can't be pressed twice.
   const [refreshing, setRefreshing] = useState(false);
   const next = useNextWords(choice, teams, view.roster, today);
-  const holds = !wrong && choiceHolds(choice, teamIds);
+  const holds = choiceHolds(choice, teamIds);
   const send = async () => {
     if (!holds || busy || refreshing) {
       return;
@@ -300,10 +310,15 @@ export const TeamStep = ({
     fixed,
     unplanned: unplannedOf(view.plan, teams),
   });
-  // The plan, or Grasp's note that the agreements aren't in yet, beside the message.
-  const beside = asked || (!fixed && !view.agreed);
+  const words = useDayWords(today);
+  const { leadCount } = roundsOf(view.roster, view.plan);
+  const written = useWritten(
+    planned ? words(choice.day) : null,
+    leadCount > 0,
+    admin
+  );
   return (
-    <CalmStep
+    <CardStep
       body={body}
       end={
         <Button
@@ -322,60 +337,31 @@ export const TeamStep = ({
         </Button>
       }
       spoken={spoken}
-      title={t`Schedule the interviews`}
+      title={t`When shall I start?`}
     >
-      <div {...stylex.props(styles.stack, !beside && styles.alone)}>
-        <MessageCompose
-          changed={kept !== null}
-          foot={
-            <div {...stylex.props(styles.foot)}>
-              <CopyButton
-                onCopy={() => {
-                  answer(copied);
-                }}
-                size="lg"
-                value={message}
-                variant="outline"
-              >
-                {t`Copy the message`}
-              </CopyButton>
-            </div>
-          }
-          onValueChange={onMessage}
-          to={
-            company === null
-              ? t`Everyone on your team`
-              : t`Everyone at ${company}`
-          }
-          value={message}
+      {asked ? (
+        <SendPlanForm
+          choice={choice}
+          onChange={choose}
+          summary={next}
+          teams={teams}
+          today={today}
         />
-        {/* The plan's column: Grasp's note over the plan, so the plan stays beside the message. */}
-        {beside ? (
-          <div {...stylex.props(styles.side)}>
-            {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
-            {view.agreed ? null : (
-              <Text color="muted" size="sm">
-                {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
-              </Text>
-            )}
-            {asked ? (
-              <SendPlanForm
-                choice={choice}
-                onChange={choose}
-                onWrong={setWrong}
-                summary={
-                  <output aria-live="polite">
-                    <Text as="span">{next}</Text>
-                  </output>
-                }
-                teams={teams}
-                today={today}
-              />
-            ) : null}
-          </div>
-        ) : null}
-        <TopError>{failure}</TopError>
-      </div>
-    </CalmStep>
+      ) : null}
+      {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
+      {fixed || view.agreed ? null : (
+        <Text color="muted" size="sm">
+          {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
+        </Text>
+      )}
+      <TeamNote
+        message={kept ?? written}
+        onCopied={() => {
+          answer(copied);
+        }}
+        onMessage={onMessage}
+      />
+      <TopError>{failure}</TopError>
+    </CardStep>
   );
 };

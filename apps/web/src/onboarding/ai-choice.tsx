@@ -6,44 +6,37 @@ import type {
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
 import { errorCodeOf } from "@grasp-os/shared/errors";
+import { stephen } from "@grasp-os/souls/design";
 import { ConnectApiKey } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
 import type { ConnectApiKeyProvider } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
-import { Badge } from "@grasp-os/ui/components/badge";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
+import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import {
   RadioGroup,
   RadioGroupItem,
 } from "@grasp-os/ui/components/radio-group";
-import {
-  colors,
-  duration,
-  media,
-  radius,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { Icon, KeyIcon } from "@grasp-os/ui/lib/icons";
+import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { failureMessage } from "../chat/thread/failure.ts";
 import { aiProviderLogos } from "../connections/brands.ts";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { submitOnPaste } from "../settings/paste-key.tsx";
+import { PlainHead } from "../souls/plain-head.tsx";
+import { pane } from "./pane.ts";
 import type { AiReadiness } from "./setup.ts";
 
 // The AI step's one question: our own system (Grasp's AI, on Grasp's key,
 // where this deployment offers it) or a key of the organization's own.
-// Two radio rows, ours first and recommended, so an admin with no key and
-// no idea what one is just presses Continue (Ruben: "so they are not
-// getting stuck"). Choosing their own key opens Damsko's Connect API key
-// block under the rows, which tests the key on Connect and says a refusal
+// Two tiles, ours first and chosen, so an admin with no key and no idea
+// what one is just presses Continue (Ruben: "so they are not getting
+// stuck"). Choosing their own key opens Damsko's Connect API key block
+// under the tiles, which tests the key on Connect and says a refusal
 // under it in the provider's words. The model is the provider's first
 // featured one: choosing another is for Settings › AI providers.
 
@@ -51,7 +44,7 @@ const styles = stylex.create({
   // Takes no box of its own: it only hears a paste.
   contents: { display: "contents" },
   stack: { display: "grid", width: "100%" },
-  // The key's providers open under the rows by their height while they fade in, and close the
+  // The key's providers open under the tiles by their height while they fade in, and close the
   // same way back: the page moves with them, never jumps. Still, with reduced motion.
   reveal: {
     display: "grid",
@@ -73,35 +66,15 @@ const styles = stylex.create({
   // The room above it is inside what closes, so none is left when it has.
   room: { paddingTop: space[4] },
   innerShown: { overflow: "clip", overflowClipMargin: space[2] },
-  // The two ways as one list, as the connect step's permission answers stand, on a solid card:
-  // the step's dither never shows through it (Ruben: "it shouldn't" be transparent).
-  list: {
-    display: "grid",
-    backgroundColor: colors.card,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-  },
-  way: {
-    paddingInline: space[3],
-    paddingBlock: space[2],
-    transitionProperty: "background-color",
-    transitionDuration: "150ms",
-  },
-  between: {
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: colors.border,
-  },
-  head: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space[2],
-    rowGap: space[1],
-  },
+  // The whole tile is its radio's label: a press anywhere on it chooses it.
+  way: { cursor: "pointer", touchAction: "manipulation" },
+  // The whole row, which holds the radio too: the row's own columns and its room above and below
+  // are for a radio beside its words.
+  whole: { gridColumn: "1 / -1", marginBlock: "-12px" },
+  // His own small head says it is his.
+  his: { width: "36px", height: "36px" },
+  // The radio itself is the tile's ring to see, and stays what the keyboard and a screen reader meet.
+  radio: { marginInlineStart: "auto" },
 });
 
 /** The model to start on: the provider's first featured one it offers. */
@@ -395,18 +368,23 @@ export const AiChoice = ({
     value: AiWay;
     label: string;
     description: string;
-    recommended?: true;
+    mark: ReactNode;
   }[] = [
     {
       value: "grasp",
       label: t`Grasp AI`,
-      description: t`Ready right away, nothing to configure.`,
-      recommended: true,
+      description: t`Ready right away`,
+      mark: (
+        <span {...stylex.props(styles.his)}>
+          <PlainHead colours={stephen.colours} />
+        </span>
+      ),
     },
     {
       value: "own",
-      label: t`Company AI`,
-      description: t`Your company pays its provider directly.`,
+      label: t`Your own key`,
+      description: t`You pay the provider directly`,
+      mark: <Icon icon={KeyIcon} />,
     },
   ];
   return (
@@ -420,29 +398,28 @@ export const AiChoice = ({
         }}
         value={way}
       >
-        <div {...stylex.props(styles.list)}>
-          {ways.map(({ value, label, description, recommended }, index) => (
-            <div
-              key={value}
-              {...stylex.props(styles.way, index > 0 && styles.between)}
-            >
-              <Field orientation="horizontal">
-                <RadioGroupItem value={value} />
-                <FieldContent>
-                  <FieldLabel>
-                    <span {...stylex.props(styles.head)}>
-                      {label}
-                      {recommended === true ? (
-                        <Badge size="sm" variant="success">
-                          {t({ context: "setup", message: "Recommended" })}
-                        </Badge>
-                      ) : null}
-                    </span>
-                  </FieldLabel>
-                  <FieldDescription>{description}</FieldDescription>
-                </FieldContent>
-              </Field>
-            </div>
+        <div {...stylex.props(pane.list)}>
+          {ways.map(({ value, label, description, mark }) => (
+            <Field key={value} orientation="horizontal">
+              <FieldLabel style={styles.whole}>
+                <span
+                  {...stylex.props(
+                    pane.tile,
+                    styles.way,
+                    way === value && pane.chosen
+                  )}
+                >
+                  <span aria-hidden="true" {...stylex.props(pane.mark)}>
+                    {mark}
+                  </span>
+                  <span {...stylex.props(pane.words)}>
+                    <span>{label}</span>
+                    <span {...stylex.props(pane.small)}>{description}</span>
+                  </span>
+                  <RadioGroupItem style={styles.radio} value={value} />
+                </span>
+              </FieldLabel>
+            </Field>
           ))}
         </div>
       </RadioGroup>

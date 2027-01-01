@@ -16,15 +16,40 @@ import { dayOnClock } from "../day-on-clock.ts";
  */
 export const todayInUtc = (): string => new Date().toISOString().slice(0, 10);
 
-/** The `count` working days after `day`, the next one first: the days a plan is usually for. */
-export const workingDaysAfter = (day: string, count: number): string[] =>
-  Array.from({ length: count }, (_, index) => addWorkingDays(day, index + 1));
+/** The ISO day `days` after `day`. */
+const daysAfter = (day: string, days: number): string => {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 
-/** The days the day's tiles offer: today, as a plan can start today, then the next four working days. */
-export const dayTiles = (today: string): string[] => [
-  today,
-  ...workingDaysAfter(today, 4),
-];
+/** The Monday of the week `day` is in, as its working days are shown together; of a weekend, the Monday after. */
+export const mondayOf = (day: string): string => {
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+  if (weekday === 0) {
+    return daysAfter(day, 1);
+  }
+  return daysAfter(day, weekday === 6 ? 2 : 1 - weekday);
+};
+
+/** The working days of the week that starts on `monday`. */
+export const workingWeek = (monday: string): string[] =>
+  [0, 1, 2, 3, 4].map((at) => daysAfter(monday, at));
+
+/** The Monday `weeks` weeks from `monday`. */
+export const weeksFrom = (monday: string, weeks: number): string =>
+  daysAfter(monday, weeks * 7);
+
+/** How many weeks ahead a plan can be picked: two years, as far as anyone plans. */
+const weeksAhead = 104;
+
+/** The weeks the days are offered of: this one, and two years of them after it. */
+export const weeksOffered = (
+  today: string
+): { first: string; last: string } => {
+  const first = mondayOf(today);
+  return { first, last: weeksFrom(first, weeksAhead) };
+};
 
 export interface SendChoice {
   /** The day the first links go out, as an ISO day, and the hour on the sender's own clock, as HH:MM. */

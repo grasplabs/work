@@ -257,6 +257,14 @@ const opened = async (
       });
       await settled();
     },
+    /** Looks into the team `id` on the leads step. */
+    openTeam: async (id: string): Promise<void> => {
+      await act(async () => {
+        host.querySelector<HTMLElement>(`[data-team="${id}"]`)?.click();
+        await Promise.resolve();
+      });
+      await settled();
+    },
     /** A person's double click where the button named `name` stands: the page settles in between. */
     doubleClick: async (name: string): Promise<void> => {
       for (const detail of [1, 2]) {
@@ -352,19 +360,26 @@ describe("the way straight to the end of a finished setup", () => {
   it("stays away while a lead changed is not confirmed, on the step and on the one before it, and is back once Continue confirms it", async () => {
     const page = await opened(withTeam, "leads");
     const before = page.offered();
+    await page.openTeam("sales");
     await page.press("Ana leads the team");
     const changed = { step: page.step(), offered: page.offered() };
+    // Out of the team first, to the list of teams; then a step back.
+    await page.press("Back");
+    const list = page.step();
     await page.press("Back");
     const back = { step: page.step(), offered: page.offered() };
     await page.goTo("leads");
+    await page.openTeam("sales");
     const again = {
       lead: page.button("Ana leads the team")?.getAttribute("aria-pressed"),
       offered: page.offered(),
     };
+    await page.press("Done");
     await page.press("Continue");
     expect({
       before,
       changed,
+      list,
       back,
       again,
       confirmed: { step: page.step(), offered: page.offered() },
@@ -372,6 +387,7 @@ describe("the way straight to the end of a finished setup", () => {
     }).toStrictEqual({
       before: true,
       changed: { step: "leads", offered: false },
+      list: "leads",
       back: { step: "company", offered: false },
       again: { lead: "false", offered: false },
       confirmed: { step: "team", offered: true },

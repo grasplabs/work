@@ -6,9 +6,12 @@ import {
   choiceShown,
   firstChoice,
   momentOf,
+  mondayOf,
   planOf,
   replanOf,
   unchangedFrom,
+  weeksOffered,
+  workingWeek,
 } from "./send-plan.ts";
 
 // From the prototype's `lib/send-plan.test.ts`.
@@ -68,6 +71,38 @@ describe("a choice", () => {
     expect(
       choiceShown(planOf(later, 14), "2026-10-05", ["a", "b"])
     ).toStrictEqual({ ...later, held: ["b"] });
+  });
+});
+
+describe("the weeks the days are offered in", () => {
+  it("shows the working days together, and on a weekend the week after", () => {
+    expect({
+      wednesday: mondayOf("2026-12-30"),
+      monday: mondayOf("2026-12-28"),
+      saturday: mondayOf("2027-01-02"),
+      sunday: mondayOf("2027-01-03"),
+      // Over the turn of the year.
+      week: workingWeek("2026-12-28"),
+    }).toStrictEqual({
+      wednesday: "2026-12-28",
+      monday: "2026-12-28",
+      saturday: "2027-01-04",
+      sunday: "2027-01-04",
+      week: [
+        "2026-12-28",
+        "2026-12-29",
+        "2026-12-30",
+        "2026-12-31",
+        "2027-01-01",
+      ],
+    });
+  });
+
+  it("offers this week and two years after it", () => {
+    expect(weeksOffered("2026-11-25")).toStrictEqual({
+      first: "2026-11-23",
+      last: "2028-11-20",
+    });
   });
 });
 

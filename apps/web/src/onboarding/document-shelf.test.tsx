@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { DocumentShelf } from "./document-shelf.tsx";
 import type { Sending } from "./document-shelf.tsx";
 
-// The documents step's shelf: a document already in keeps its chip while
+// The documents step's shelf: a document already in keeps its row while
 // a file by the same name is sent again, and once that one fails, both
 // show, the one in and the one that failed; only while it is on its way
 // is the one in left out, so it isn't there twice.
@@ -45,12 +45,11 @@ const shown = async (coming: Sending[]): Promise<void> => {
 /** plan.pdf, sent again. */
 const again = (problem: string | null): Sending => ({
   file: new File(["%PDF"], "plan.pdf", { type: "application/pdf" }),
-  done: false,
   problem,
 });
 
-/** How many chips the shelf shows. */
-const chips = (): number =>
+/** How many rows the shelf shows. */
+const rows = (): number =>
   document.querySelectorAll('[aria-label="Documents you shared"] > li').length;
 
 describe("the documents step's shelf", () => {
@@ -65,14 +64,14 @@ describe("the documents step's shelf", () => {
   it("keeps a document in on the shelf when sending one by its name again fails", async () => {
     await shown([again("I could not read this file.")]);
     expect({
-      chips: chips(),
+      rows: rows(),
       removes: document.querySelectorAll('[aria-label="Remove plan.pdf"]')
         .length,
-    }).toStrictEqual({ chips: 2, removes: 2 });
+    }).toStrictEqual({ rows: 2, removes: 2 });
   });
 
   it("shows it once while one by its name is on its way", async () => {
     await shown([again(null)]);
-    expect(chips()).toBe(1);
+    expect(rows()).toBe(1);
   });
 });

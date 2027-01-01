@@ -20,6 +20,7 @@ import { wait as waitMs } from "../core/core.ts";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { stopSpeaking, useVoice } from "../voice/voice.ts";
 import { wait } from "./pixel-cursor.tsx";
+import { SetupCard } from "./setup-card.tsx";
 import { SetupStepBody } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
@@ -172,20 +173,22 @@ const shown = async (
       }),
   };
   const page = () => (
-    <SetupStepBody
-      data={given}
-      askedFor={0}
-      go={() => {}}
-      message={null}
-      onMessage={() => {}}
-      onward={async () => {
-        onwards += 1;
-        await Promise.resolve();
-      }}
-      path={steps}
-      step="company"
-      today="2026-11-23"
-    />
+    <SetupCard back={false} place="beside">
+      <SetupStepBody
+        data={given}
+        askedFor={0}
+        go={() => {}}
+        message={null}
+        onMessage={() => {}}
+        onward={async () => {
+          onwards += 1;
+          await Promise.resolve();
+        }}
+        path={steps}
+        step="company"
+        today="2026-11-23"
+      />
+    </SetupCard>
   );
   const router = createRouter({
     routeTree: createRootRoute({ component: page }),
@@ -449,12 +452,6 @@ describe("the staff step's voice", () => {
   });
 });
 
-/** Whether the line between a sign-in and the staff list shows (the error's own "Or use a staff list." aside). */
-const orShown = (): boolean =>
-  [...document.querySelectorAll("p, span")].some(
-    (each) => each.textContent?.trim() === "Or use a staff list"
-  );
-
 /** Presses the element that says `words`, as a person does. */
 const pressWords = async (words: string): Promise<void> => {
   // A row's press is its title's words, stretched over the whole row: a button either way.
@@ -541,7 +538,6 @@ describe("the staff step's sign-in", () => {
     });
     await after(50);
     const text = document.body.textContent ?? "";
-    const or = orShown();
     await pressWords("Try again");
     const tried = [...asked];
     await act(async () => {
@@ -553,12 +549,10 @@ describe("the staff step's sign-in", () => {
       google: text.includes("Google didn't connect"),
       microsoft: text.includes("Microsoft didn't connect"),
       tried,
-      or,
     }).toStrictEqual({
       google: true,
       microsoft: false,
       tried: ["google", "google"],
-      or: true,
     });
   });
 
@@ -587,7 +581,7 @@ describe("the staff step's sign-in", () => {
     }).toStrictEqual({ kept: null, microsoft: true, google: false });
   });
 
-  it("says a refused sign-in with no suite to name, and offers no Or before the staff list alone", async () => {
+  it("says a refused sign-in with no suite to name, and offers nothing to try again", async () => {
     await shown(data, { at: "/?connectionError=connection.provider_refused" });
     await after(50);
     const text = document.body.textContent ?? "";
@@ -596,7 +590,6 @@ describe("the staff step's sign-in", () => {
       tryAgain: [...document.querySelectorAll("button")].some(
         (each) => each.textContent?.trim() === "Try again"
       ),
-      or: orShown(),
-    }).toStrictEqual({ said: true, tryAgain: false, or: false });
+    }).toStrictEqual({ said: true, tryAgain: false });
   });
 });

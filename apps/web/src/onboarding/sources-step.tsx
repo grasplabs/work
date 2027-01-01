@@ -2,21 +2,16 @@ import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { ContextWords } from "@grasp-os/shared/onboarding-context";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Item,
-  ItemContent,
-  ItemGrid,
-  ItemMedia,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
-import { FileIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { CheckIcon, FileIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import { connectorsOf, stateOf } from "../connections/connectors.ts";
@@ -29,9 +24,12 @@ import { useCore } from "../core/use-core.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
-import { CalmStep } from "./calm-frame.tsx";
+import { face } from "../interview/face.stylex.ts";
+import { fits } from "../interview/talk.stylex.ts";
 import { useConnectionReturn } from "./connection-return.ts";
 import { ConnectorSearch } from "./connector-search.tsx";
+import { pane } from "./pane.ts";
+import { CardStep } from "./setup-card.tsx";
 import { sourcesFor } from "./setup.ts";
 import type { DocumentSource } from "./setup.ts";
 import { namedPlaces, sourceLogo } from "./source-logos.ts";
@@ -40,58 +38,177 @@ import { useAnswer, useLeaving } from "./step-voice.tsx";
 import { SupportLink } from "./support-link.tsx";
 
 // Where the documents live: the places, those of the company's sign-in
-// and those the kickoff named first, each a tile pressed to note it; where
+// and those the kickoff named first, each a logo pressed to note it; where
 // Grasp connects it through Connectors, its sign-in follows in the
 // connect dialog. "Something else" opens a search over every app Grasp
 // connects through Connectors; one picked there is noted by name and,
 // where it can be, connected; a name the catalog lacks is asked for. Each
 // choice goes to core, which counts it in how much Grasp knows. The places
-// stand as tiles, three in a row, each with its own logo, whole, in its
-// own colours.
+// stand four in a row, each its own logo, whole, in its own colours, on a
+// round of white, with a tick once it is noted, asked for or connected.
 
 const styles = stylex.create({
-  stack: { display: "grid", gap: space[3] },
-  // A logo whole, at the tile's size, never cut to a rounded square: Notion's corners went missing so.
+  places: {
+    display: "grid",
+    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+    rowGap: { default: "12px", [fits.narrow]: "10px" },
+    columnGap: { default: "6px", [fits.narrow]: 0 },
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  place: {
+    display: "grid",
+    justifyItems: "center",
+    alignContent: "start",
+    gap: space["2"],
+    boxSizing: "border-box",
+    width: "100%",
+    margin: 0,
+    paddingBlock: "3px",
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: "24px",
+    backgroundColor: "transparent",
+    color: face.ink,
+    fontFamily: font.sans,
+    fontSize: { default: "0.90625rem", [fits.narrow]: "0.8125rem" },
+    lineHeight: 1.3,
+    textAlign: "center",
+    overflowWrap: "anywhere",
+  },
+  pressed: { cursor: "pointer", touchAction: "manipulation" },
+  round: {
+    position: "relative",
+    display: "grid",
+    placeItems: "center",
+    width: { default: "74px", [fits.narrow]: "62px" },
+    height: { default: "74px", [fits.narrow]: "62px" },
+    borderRadius: "50%",
+    backgroundColor: {
+      default: "rgb(255 255 255 / 0.86)",
+      [media.forcedColors]: "Canvas",
+    },
+    fontSize: "26px",
+    transform: {
+      default: "none",
+      [stylex.when.ancestor(":hover")]: {
+        default: null,
+        [media.hover]: "translateY(-3px)",
+      },
+      [media.reducedMotion]: "none",
+    },
+    transitionProperty: { default: "transform", [media.reducedMotion]: "none" },
+    transitionDuration: "300ms",
+    transitionTimingFunction: "cubic-bezier(0.3, 1.7, 0.5, 1)",
+  },
+  roundOn: {
+    boxShadow: `inset 0 0 0 2px ${face.pill}`,
+    backgroundColor: { default: "#ffffff", [media.forcedColors]: "Canvas" },
+  },
+  // A logo whole, never cut to its round: Notion's corners went missing so.
   logo: {
     display: "block",
-    width: size.controlDefault,
-    height: size.controlDefault,
+    width: "34px",
+    height: "34px",
     objectFit: "contain",
+  },
+  tick: {
+    position: "absolute",
+    insetBlockStart: "-1px",
+    insetInlineEnd: "-3px",
+    display: "grid",
+    placeItems: "center",
+    width: "24px",
+    height: "24px",
+    borderRadius: "50%",
+    color: { default: "#ffffff", [media.forcedColors]: "HighlightText" },
+    backgroundColor: { default: face.pill, [media.forcedColors]: "Highlight" },
+    fontSize: "15px",
   },
 });
 
-/** A place's logo, whole, on the middle of its tile. */
-export const Logo = ({ src }: { src: string }) => (
-  <ItemMedia align="center">
-    <img alt="" src={src} {...stylex.props(styles.logo)} />
-  </ItemMedia>
+const Logo = ({ src }: { src: string }) => (
+  <img alt="" src={src} {...stylex.props(styles.logo)} />
 );
 
 /**
- * An app's logo as it is served (`Connector.logo`), on the middle of
- * its tile: one it has none for, or that doesn't load, makes way for the
- * file icon.
+ * An app's logo as it is served (`Connector.logo`): one it has none for,
+ * or that doesn't load, makes way for the file icon.
  */
 const ServedLogo = ({ src }: { src: string | null }) => {
   const [missing, setMissing] = useState<string>();
-  if (src === null || src === missing) {
-    return (
-      <ItemMedia variant="icon">
-        <Icon icon={FileIcon} />
-      </ItemMedia>
-    );
-  }
+  return src === null || src === missing ? (
+    <Icon icon={FileIcon} />
+  ) : (
+    <img
+      alt=""
+      onError={() => {
+        setMissing(src);
+      }}
+      src={src}
+      {...stylex.props(styles.logo, logoGround.bare)}
+    />
+  );
+};
+
+/**
+ * One place: its logo on a round, its name under it, and once something
+ * came of it (`state`, said to a screen reader after its name) its tick.
+ * Without `onPress`, as once it is connected, it is not a button.
+ */
+const Place = ({
+  name,
+  state = null,
+  asked,
+  onPress,
+  children: logo,
+}: {
+  name: string;
+  state?: string | null;
+  /** Whether it is asked for, on one a press turns on and off. */
+  asked?: boolean;
+  onPress?: (() => void) | undefined;
+  children: ReactNode;
+}) => {
+  const on = state !== null;
+  const shown = (
+    <>
+      <span
+        aria-hidden="true"
+        {...stylex.props(styles.round, on && styles.roundOn)}
+      >
+        {logo}
+        {on ? (
+          <span {...stylex.props(styles.tick)}>
+            <Icon icon={CheckIcon} />
+          </span>
+        ) : null}
+      </span>
+      <span>{name}</span>
+      {on ? <span {...stylex.props(visuallyHidden)}>, {state}</span> : null}
+    </>
+  );
   return (
-    <ItemMedia align="center">
-      <img
-        alt=""
-        onError={() => {
-          setMissing(src);
-        }}
-        src={src}
-        {...stylex.props(styles.logo, logoGround.bare)}
-      />
-    </ItemMedia>
+    <li>
+      {onPress === undefined ? (
+        <div {...stylex.props(styles.place)}>{shown}</div>
+      ) : (
+        <button
+          {...(asked !== undefined && { "aria-pressed": asked })}
+          onClick={onPress}
+          type="button"
+          {...stylex.props(
+            stylex.defaultMarker(),
+            styles.place,
+            styles.pressed,
+            focusRing
+          )}
+        >
+          {shown}
+        </button>
+      )}
+    </li>
   );
 };
 
@@ -220,7 +337,6 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     onLeaving: () => Promise<void>;
   } | null>(null);
   const [searching, setSearching] = useState(false);
-  const kinds = kindsOf(useContextWords(data));
   const noted = choices.sources;
   const listed = sourcesFor(signIn, data.view.context, noted);
   const wanted = choices.sourcesWanted;
@@ -310,7 +426,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     }
     await ask(name);
   };
-  // Asked for by name beyond the places offered as tiles.
+  // Asked for by name beyond the places offered.
   const typed = wanted.filter(
     (each) =>
       !namedPlaces.some(({ name }) => name.toLowerCase() === each.toLowerCase())
@@ -346,10 +462,10 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     left = null;
   }
   useLeaving(left);
-  // What became of a place, said to a screen reader after its name; its tile glows with it. One
-  // Grasp connects here glows only once connect lists it connected: noted as it was pressed, its
+  // What became of a place, said to a screen reader after its name; its tick comes with it. One
+  // Grasp connects here is ticked only once connect lists it connected: noted as it was pressed, its
   // sign-in may never have finished (the window closed, the way back taken), and it is pressed
-  // again to try again. Nothing glows before connect said what it has.
+  // again to try again. Nothing is ticked before connect said what it has.
   const stateOfRow = (source: DocumentSource): string | null => {
     if (!noted.includes(source.id) || connectors === null) {
       return null;
@@ -360,15 +476,8 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     return connectable(source) === undefined ? t`noted` : null;
   };
   return (
-    <CalmStep
-      body={
-        kinds === null
-          ? t`Pick the drives, wikis and chats your company uses. I only read what you share.`
-          : t`${kinds}. Pick where your company keeps them. I only read what you share.`
-      }
-      also={
-        <SupportLink page="documents">{t`More about these connections`}</SupportLink>
-      }
+    <CardStep
+      body={t`I only read what you share.`}
       end={
         <Button
           onClick={() => {
@@ -376,129 +485,105 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           }}
           size="lg"
         >
-          {t`Continue`}
+          {noted.length === 0 && wanted.length === 0
+            ? t`Skip for now`
+            : t`Continue`}
         </Button>
       }
       spoken={t`Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me.`}
-      title={t`Where does your company’s knowledge live?`}
+      title={t`Where do you keep your files?`}
     >
-      <div {...stylex.props(styles.stack)}>
-        <ItemGrid
-          aria-label={t`Where your documents live`}
-          columns={3}
-          tileSize="sm"
-        >
-          {listed.map((source) => {
-            const state = stateOfRow(source);
-            const done = noted.includes(source.id) && isConnected(source);
-            const logo = sourceLogo(source);
-            return (
-              <Item
-                size="sm"
-                status={state === null ? undefined : "complete"}
-                statusText={state ?? undefined}
-                key={source.id}
-                {...(done
-                  ? {}
-                  : {
-                      onClick: () => {
-                        void press(source);
-                      },
-                    })}
-                variant="outline"
-              >
-                {logo === null ? null : <Logo src={logo} />}
-                <ItemContent>
-                  <ItemTitle>{source.name}</ItemTitle>
-                </ItemContent>
-              </Item>
-            );
-          })}
-          {namedPlaces.map(({ name, logo }) => {
-            const asked = isAsked(name);
-            return (
-              <Item
-                size="sm"
-                aria-pressed={asked}
-                status={asked ? "complete" : undefined}
-                statusText={t`requested`}
-                key={name}
-                onClick={() => {
-                  void toggleAsked(name);
-                }}
-                variant="outline"
-              >
-                <Logo src={logo} />
-                <ItemContent>
-                  <ItemTitle>{name}</ItemTitle>
-                </ItemContent>
-              </Item>
-            );
-          })}
-          {typed.map((name) => {
-            const connector = connectorNamed(name);
-            const toConnect = connectableNamed(name);
-            // Connected already: nothing to press, as a place offered as a tile once it is.
-            const connected =
-              connector !== undefined &&
-              (stateOf(connector) === "shared" ||
-                stateOf(connector) === "personal");
-            // Asked for, it glows as asked for; one that connects here, only once it is connected.
-            let state: string | null = null;
-            if (connected) {
-              state = t({ context: "setup", message: "connected" });
-            } else if (connectors !== null && toConnect === undefined) {
-              state = t`requested`;
-            }
-            return (
-              <Item
-                size="sm"
-                status={state === null ? undefined : "complete"}
-                statusText={state ?? undefined}
-                key={name}
-                // Not connected, pressed again, it is no longer asked for: one whose sign-in came back
-                // unfinished too, which is picked again under "Something else" to try again.
-                {...(connected
-                  ? {}
-                  : {
-                      onClick: () => {
-                        if (connectors !== null) {
-                          void toggleAsked(name);
-                        }
-                      },
-                    })}
-                variant="outline"
-              >
-                <ServedLogo src={connector?.logo ?? null} />
-                <ItemContent>
-                  <ItemTitle>{name}</ItemTitle>
-                </ItemContent>
-              </Item>
-            );
-          })}
-          <Item
-            size="sm"
-            onClick={() => {
-              // Nothing to search before connect has said what it offers.
-              if (connectors !== null) {
-                setSearching(true);
+      <ul
+        aria-label={t`Where your documents live`}
+        {...stylex.props(styles.places)}
+      >
+        {listed.map((source) => {
+          const logo = sourceLogo(source);
+          return (
+            <Place
+              key={source.id}
+              name={source.name}
+              onPress={
+                noted.includes(source.id) && isConnected(source)
+                  ? undefined
+                  : () => {
+                      void press(source);
+                    }
               }
+              state={stateOfRow(source)}
+            >
+              {logo === null ? <Icon icon={FileIcon} /> : <Logo src={logo} />}
+            </Place>
+          );
+        })}
+        {namedPlaces.map(({ name, logo }) => (
+          <Place
+            asked={isAsked(name)}
+            key={name}
+            name={name}
+            onPress={() => {
+              void toggleAsked(name);
             }}
-            variant="outline"
+            state={isAsked(name) ? t`requested` : null}
           >
-            <ItemMedia variant="icon">
-              <Icon icon={PlusIcon} />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>{t`Something else`}</ItemTitle>
-            </ItemContent>
-          </Item>
-        </ItemGrid>
-        <TopError>{failure}</TopError>
-        <TopError action={{ label: t`Try again`, run: retry }}>
-          {notRead ?? null}
-        </TopError>
-      </div>
+            <Logo src={logo} />
+          </Place>
+        ))}
+        {typed.map((name) => {
+          const connector = connectorNamed(name);
+          const toConnect = connectableNamed(name);
+          // Connected already: nothing to press, as a place offered once it is.
+          const connected =
+            connector !== undefined &&
+            (stateOf(connector) === "shared" ||
+              stateOf(connector) === "personal");
+          // Asked for, it is ticked as asked for; one that connects here, only once it is connected.
+          let state: string | null = null;
+          if (connected) {
+            state = t({ context: "setup", message: "connected" });
+          } else if (connectors !== null && toConnect === undefined) {
+            state = t`requested`;
+          }
+          return (
+            <Place
+              key={name}
+              name={name}
+              // Not connected, pressed again, it is no longer asked for: one whose sign-in came back
+              // unfinished too, which is picked again under "Something else" to try again.
+              onPress={
+                connected
+                  ? undefined
+                  : () => {
+                      if (connectors !== null) {
+                        void toggleAsked(name);
+                      }
+                    }
+              }
+              state={state}
+            >
+              <ServedLogo src={connector?.logo ?? null} />
+            </Place>
+          );
+        })}
+        <Place
+          name={t`Something else`}
+          onPress={() => {
+            // Nothing to search before connect has said what it offers.
+            if (connectors !== null) {
+              setSearching(true);
+            }
+          }}
+        >
+          <Icon icon={PlusIcon} />
+        </Place>
+      </ul>
+      <span {...stylex.props(pane.aside)}>
+        <SupportLink page="documents">{t`More about these connections`}</SupportLink>
+      </span>
+      <TopError>{failure}</TopError>
+      <TopError action={{ label: t`Try again`, run: retry }}>
+        {notRead ?? null}
+      </TopError>
       <ConnectorSearch
         connectors={connectors ?? []}
         onAsk={async (name) => {
@@ -562,6 +647,6 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           returnTo={sourcesReturn}
         />
       )}
-    </CalmStep>
+    </CardStep>
   );
 };

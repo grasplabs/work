@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { stopSpeaking } from "../voice/voice.ts";
+import { SetupCard } from "./setup-card.tsx";
 import { SetupStepBody } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
@@ -113,17 +114,19 @@ const readHeld = (reader: () => void) => {
 const Step = ({ given }: { given: SetupData }) => {
   const shownChoices = useSyncExternalStore(readHeld, () => held.choices);
   return (
-    <SetupStepBody
-      data={{ ...given, choices: shownChoices }}
-      askedFor={0}
-      go={() => {}}
-      message={null}
-      onMessage={() => {}}
-      onward={async () => {}}
-      path={steps}
-      step="sources"
-      today="2026-11-23"
-    />
+    <SetupCard back={false} place="beside">
+      <SetupStepBody
+        data={{ ...given, choices: shownChoices }}
+        askedFor={0}
+        go={() => {}}
+        message={null}
+        onMessage={() => {}}
+        onward={async () => {}}
+        path={steps}
+        step="sources"
+        today="2026-11-23"
+      />
+    </SetupCard>
   );
 };
 
@@ -435,7 +438,7 @@ const connectedFor = (id: string, name: string): ListedConnection => ({
 const heardOf = (name: string): string[] =>
   [
     ...document.querySelectorAll<HTMLElement>(
-      '[aria-label="Where your documents live"] [data-slot="item"]'
+      '[aria-label="Where your documents live"] > li'
     ),
   ]
     .map((each) => {
