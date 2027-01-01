@@ -297,6 +297,11 @@ export const mountFigure = (
     names.push(next);
     name = next;
     kept = within(next, framingOf(next, under).view, ground);
+    if (under === "none") {
+      // A head's camera looks up `name` on every paint, so renew it even where
+      // the new look has the same framing and `reframe` returns early.
+      camera = lensOn(next, under, seen);
+    }
   };
   /** Turns into whom it is to be, as soon as the engine has made that one ready, one after the other; `once`, it just is that one. */
   const turn = async (once: boolean) => {
