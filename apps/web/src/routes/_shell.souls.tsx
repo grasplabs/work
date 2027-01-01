@@ -326,7 +326,7 @@ const Nowhere = () => {
   const { t } = useLingui();
   return (
     <NotFound
-      crumbs={[{ label: t`Souls`, to: "/teammates" }, { label: t`Not found` }]}
+      crumbs={[{ label: t`Souls`, to: "/souls" }, { label: t`Not found` }]}
       icon={SoulIcon}
     />
   );
@@ -602,7 +602,7 @@ const Everyone = ({
       ready={ready}
       onTeam={(chosen) => {
         void navigate({
-          to: "/teammates",
+          to: "/souls",
           search: {
             view: "company",
             ...(chosen === undefined ? {} : { team: chosen }),
@@ -713,7 +713,7 @@ const Views = ({
         onChange={(view) => {
           setSeeking(false);
           void navigate({
-            to: "/teammates",
+            to: "/souls",
             search: view === "overview" ? {} : { view },
           });
         }}
@@ -771,7 +771,7 @@ const Views = ({
             ) : null}
             {company && canCreate ? (
               <Button asChild>
-                <Link search={{ view: "new" }} to="/teammates">
+                <Link search={{ view: "new" }} to="/souls">
                   <Icon icon={PlusIcon} />
                   {t`New Soul`}
                 </Link>
@@ -904,7 +904,7 @@ const Teammates = () => {
   return <Pages data={page.data} />;
 };
 
-export const Route = createFileRoute("/_shell/teammates")({
+export const Route = createFileRoute("/_shell/souls")({
   validateSearch,
   codeSplitGroupings: [["loader", "component"]],
   preload: false,

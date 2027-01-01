@@ -7,10 +7,8 @@ import { lookFrom } from "./look.ts";
 export interface Told {
   /** Its name, what it does, how that is done, and when it asks: as far as they are known. */
   answers: readonly string[];
-  /** What fitted the answers before it, by how many those were: what was asked, and what they might say to it. */
-  fitting?: Readonly<
-    Record<number, { question: string; offers: readonly string[] }>
-  >;
+  /** What fitted the answers before it, by how many those were: what was asked. */
+  fitting?: Readonly<Record<number, { question: string }>>;
   /** What they still want different, once all of that is known. */
   wishes?: readonly string[];
   /** The job of one that was ready made, and what it says of itself; none where somebody said it in their own words. */

@@ -72,7 +72,7 @@ const useOpenSoul = (looks: boolean): string | undefined => {
   // The way there says it before the chat is read.
   const sent = useSentTo(chatId)?.teammateId;
   const inChat = useSoulIn(chatId, { binding: useFollowedBinding(chatId) });
-  if (opened({ to: "/teammates" }) !== false) {
+  if (opened({ to: "/souls" }) !== false) {
     return "item" in search ? search.item : undefined;
   }
   return sent ?? inChat;

@@ -469,7 +469,7 @@ const sidebarOn = async (
           path: "chats/$chatId",
           component: AChat,
         }),
-        page(shell, "teammates", "Souls"),
+        page(shell, "souls", "Souls"),
         slow(shell, "apps", "Apps", gates.apps.promise),
         slow(shell, "workflows", "Workflows", gates.workflows.promise),
         createRoute({
@@ -842,7 +842,7 @@ describe("the sidebar's rows", () => {
   });
 
   it("keep the main list on Souls, on a Soul's own page and its chat too, with the one Souls row the current one", async () => {
-    const { go } = await sidebarOn("/teammates");
+    const { go } = await sidebarOn("/souls");
     const item = "tm_0b5d2bd2-7b07-402d-8000-000000000001";
     const searches: Record<string, string>[] = [
       {},
@@ -854,13 +854,11 @@ describe("the sidebar's rows", () => {
     for (const search of searches) {
       // oxlint-disable-next-line no-await-in-loop -- one page after the other, as a person goes
       await act(async () => {
-        await go("/teammates", search);
+        await go("/souls", search);
       });
       seen.push({
         main: onMainList(),
-        rows: reachable('nav[aria-label="Main"] a[href^="/teammates"]').map(
-          heard
-        ),
+        rows: reachable('nav[aria-label="Main"] a[href^="/souls"]').map(heard),
         current: currentRows(),
       });
     }
@@ -1021,9 +1019,9 @@ describe("the Souls pinned to the sidebar", () => {
     const inChat = { groups: groupNames(), marked: marked() };
     const seen = [];
     for (const [to, search] of [
-      ["/teammates", { item: finn.teammateId }],
-      ["/teammates", { item: ada.teammateId }],
-      ["/teammates", {}],
+      ["/souls", { item: finn.teammateId }],
+      ["/souls", { item: ada.teammateId }],
+      ["/souls", {}],
       ["/chats/chat-old", {}],
       [`/chats/${boardWeek.id}`, {}],
     ] as const) {
@@ -1128,7 +1126,7 @@ describe("the Souls pinned to the sidebar", () => {
     keepPins("you", ada, finn);
     const souls = soulsOf(finn, ada);
     souls.unreachable = finn.teammateId;
-    await sidebarOn(`/teammates?item=${finn.teammateId}`, {
+    await sidebarOn(`/souls?item=${finn.teammateId}`, {
       who: { ...identity, userId: "you" },
       souls,
     });

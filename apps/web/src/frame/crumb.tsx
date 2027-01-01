@@ -7,13 +7,7 @@ export type Crumb =
   | { label: string }
   | {
       label: string;
-      to:
-        | "/teammates"
-        | "/"
-        | "/brain"
-        | "/apps"
-        | "/workflows"
-        | "/connectors";
+      to: "/souls" | "/" | "/brain" | "/apps" | "/workflows" | "/connectors";
     }
   | {
       label: string;

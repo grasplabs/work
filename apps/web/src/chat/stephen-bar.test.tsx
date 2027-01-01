@@ -110,7 +110,7 @@ describe("the bar over a chat with Stephen", () => {
     async ({ role, says }) => {
       await expect(pressed(role)).resolves.toStrictEqual({
         says,
-        leads: ["/teammates?view=new", "/brain", "/connectors"],
+        leads: ["/souls?view=new", "/brain", "/connectors"],
       });
     }
   );

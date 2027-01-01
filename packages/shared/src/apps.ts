@@ -140,7 +140,6 @@ export const appLinkMaxLength = 48;
  */
 export const reservedAppLinks: ReadonlySet<string> = new Set([
   "activity",
-  "teammates",
   "agents",
   "api",
   "apps",
@@ -168,7 +167,10 @@ export const reservedAppLinks: ReadonlySet<string> = new Set([
   "settings",
   "setup",
   "sign-in",
+  "souls",
   "staff",
+  // Where the Souls page was (apps/web/src/routes/_shell.teammates.index.tsx).
+  "teammates",
   "waiting",
   "workflows",
 ]);

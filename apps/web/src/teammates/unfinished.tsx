@@ -48,7 +48,7 @@ export const Unfinished = ({ you }: { you: string }) => {
         name={name}
         news
         state="begun"
-        to={{ to: "/teammates", search: { view: "new", ready } }}
+        to={{ to: "/souls", search: { view: "new", ready } }}
       />
     );
   });

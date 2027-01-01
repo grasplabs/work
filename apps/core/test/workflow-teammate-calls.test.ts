@@ -350,7 +350,7 @@ describe("a workflow asking a Soul for a draft", () => {
         requests: requests.items.map((each) => each.id === own.id),
       },
     }).toStrictEqual({
-      url: `${clientOrigin}/teammates?item=${key.teammateId}&draft=${id}`,
+      url: `${clientOrigin}/souls?item=${key.teammateId}&draft=${id}`,
       card: {
         by: builder.person.name,
         body: "It leaves today.",
@@ -1080,7 +1080,7 @@ describe("a workflow asking a Soul for a draft", () => {
     );
     const sample = {
       id: "tmdraft_00000000-0000-4000-8000-000000000000",
-      url: "https://example.com/teammates",
+      url: "https://example.com/souls",
     };
     const tested = async (result: Record<string, string>) => {
       const { runId } = await startCandidateRun(env, acting, workflow, {

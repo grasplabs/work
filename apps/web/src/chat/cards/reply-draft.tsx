@@ -96,7 +96,7 @@ export const ReplyDraft = ({
         draftId={draftId}
         onAnew={() => {
           void navigate({
-            to: "/teammates",
+            to: "/souls",
             search: { item: teammateId, draft: draftId },
           });
         }}
