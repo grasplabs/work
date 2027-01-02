@@ -774,8 +774,8 @@ const sentLately = async (env: Env): Promise<number> => {
 
 /**
  * The clock's task: a drain of what may still be sent, and when the next one
- * comes, where that is before the next minute: while a webhook whose
- * receiver answers has more waiting. What failed waits for its minute.
+ * comes, where that is before the next minute: while any webhook that may
+ * be tried in this minute (`webhooksDue`) has more waiting.
  *
  * All webhooks together are sent at most `deliveriesPerDrain` in any
  * `deliveryPaceMs`, by every drain, the minute's own too: no faster than by
@@ -788,8 +788,10 @@ export const sendDueWebhooks = async (env: Env): Promise<Date | undefined> => {
   await drainWebhookDeliveries(env, {
     turns: deliveriesPerDrain - (await sentLately(env)),
   });
-  const { healthy } = await webhooksDue(env);
-  return healthy.length > 0 ? new Date(Date.now() + clockSoonGapMs) : undefined;
+  const { healthy, failing } = await webhooksDue(env);
+  return healthy.length + failing.length > 0
+    ? new Date(Date.now() + clockSoonGapMs)
+    : undefined;
 };
 
 /** A signed-in person's `apps.webhooks`. */

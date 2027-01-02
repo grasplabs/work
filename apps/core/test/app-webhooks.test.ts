@@ -994,6 +994,33 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     ]);
   });
 
+  it("sends the backlog of a receiver that is back as soon as a hundred a minute allow", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const { webhook } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
+    });
+    const minute = minuteAhead();
+    at(minute + 1000);
+    await queueFor(app, webhook.id, { count: 150 });
+    // One failed before: it goes last, and marks its webhook until then.
+    await env.DB.prepare(
+      "UPDATE app_webhook_deliveries SET attempts = 1, delivery_at = ?1 WHERE id = (SELECT id FROM app_webhook_deliveries WHERE webhook_id = ?2 LIMIT 1)"
+    )
+      .bind(minute - 60_000, webhook.id)
+      .run();
+    const first = await sendDueWebhooks(env);
+    at(minute + 62_000);
+    await sendDueWebhooks(env);
+    const deliveries = await deliveriesOf(webhook.id);
+
+    expect({
+      again: first?.getTime(),
+      settled: deliveries.filter(({ settled }) => settled > 0).length,
+    }).toStrictEqual({ again: minute + 6000, settled: 150 });
+  });
+
   it("tries a failing receiver again under the same ID, and gives a delivery up after its last try, audited", async () => {
     const builder = await personApi("builder");
     const { app, version } = await notesApp(builder);
