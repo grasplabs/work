@@ -17,7 +17,9 @@ import { cancelArchivedRuns } from "../apps/status.ts";
 import { sweepBuilds } from "../apps/versions/builds.ts";
 import { sweepReleases } from "../apps/versions/release-retention.ts";
 import { sweepTestFixtures } from "../apps/versions/test-fixtures.ts";
-import { drainWebhookDeliveries } from "../apps/webhooks.ts";
+import { webhooksTask } from "../apps/webhook-queue.ts";
+import { sendDueWebhooks } from "../apps/webhooks.ts";
+import type { WebhookPaceStore } from "../apps/webhooks.ts";
 import { sweepForgottenBrainStatements } from "../brain/forget.ts";
 import { expireEvents, workBrain } from "../brain/index.ts";
 import { removeLostRunSources } from "../brain/run-sources.ts";
@@ -78,7 +80,9 @@ const eachOwed =
   };
 
 /** Maintenance tasks share one alarm. Each workflow queue has its own D1 allowance. */
-export const maintenanceTasks: readonly ClockTask<Env>[] = [
+export const maintenanceTasks = (
+  webhookPace: WebhookPaceStore
+): readonly ClockTask<Env>[] => [
   // Connect's events also tell people of the mailboxes and drives it
   // stopped hearing, and of the sources whose records it began leaving
   // out (src/workflows/connector-source-notices.ts).
@@ -191,13 +195,12 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   // Apps' events sent to company webhooks, through connect
-  // (src/apps/webhooks.ts).
+  // (src/apps/webhooks.ts): asked for as each is queued (webhook-queue.ts),
+  // every minute for what is tried again or whose asking failed.
   {
-    name: "apps.webhooks",
+    name: webhooksTask,
     period: "minute",
-    run: async (env) => {
-      await drainWebhookDeliveries(env);
-    },
+    run: async (env) => await sendDueWebhooks(env, webhookPace),
   },
   // The groups each person's own suite account is in, read again once its
   // token was minted since, which copied reader lists' groups count them
@@ -343,7 +346,7 @@ export class Clock extends ClockObject<Env> {
     super(ctx, objectEnv(env, ctx));
   }
 
-  protected readonly clockTasks = maintenanceTasks;
+  protected readonly clockTasks = maintenanceTasks(this.ctx.storage.kv);
   protected report = report;
 
   async #ensureQueues(): Promise<ClockRegistration[]> {
@@ -354,9 +357,15 @@ export class Clock extends ClockObject<Env> {
     );
   }
 
+  /** The last minute `#repairQueues` checked or repaired, so sub-minute alarms don't repeat it. */
+  #repairedMinute: number | null = null;
+
   async #repairQueues(): Promise<void> {
     try {
       const minute = Math.floor(Date.now() / clockPeriods.minute);
+      if (this.#repairedMinute === minute) {
+        return;
+      }
       const { kv } = this.ctx.storage;
       const last = kv.get<"active" | { minute: number; names: string }>(
         "queueCheck"
@@ -374,6 +383,7 @@ export class Clock extends ClockObject<Env> {
           sql`EXISTS (SELECT 1 FROM ${workflowResources})`
         ).catch(() => null);
         if (active === false) {
+          this.#repairedMinute = minute;
           return;
         }
         if (active === true) {
@@ -381,8 +391,11 @@ export class Clock extends ClockObject<Env> {
         }
       }
       const queues = await this.#ensureQueues();
-      if (last !== "active" && !recent && queues.every(({ armed }) => armed)) {
-        kv.put("queueCheck", { minute, names: queueNames });
+      if (queues.every(({ armed }) => armed)) {
+        this.#repairedMinute = minute;
+        if (last !== "active" && !recent) {
+          kv.put("queueCheck", { minute, names: queueNames });
+        }
       }
     } catch (error) {
       log.error("clock.ensure_failed", errorFields(error));

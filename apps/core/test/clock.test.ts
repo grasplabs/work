@@ -10,6 +10,7 @@ import {
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { webhooksTask } from "../src/apps/webhook-queue.ts";
 import { clock, clockStarter } from "../src/clock/start.ts";
 import { WorkflowClock, workflowClocks } from "../src/clock/workflow-clock.ts";
 import worker from "../src/index.ts";
@@ -604,6 +605,67 @@ describe("the client's clock", () => {
       } finally {
         database.mockRestore();
       }
+    } finally {
+      repair.mockRestore();
+      await clearAlarm(parent());
+      await Promise.all(
+        queues.map(async ({ stub: queue }) => {
+          await clearAlarm(queue);
+        })
+      );
+    }
+  });
+
+  it("moves a webhook alarm on runSoon without waking workflow queues, and keeps queue repair once a minute", async () => {
+    const now = freshTime();
+    at(now);
+    await seededWorkflows("owner", [{ live: null }]);
+    const name = crypto.randomUUID();
+    const parent = () => inJurisdiction(env, env.CLOCK).getByName(name);
+    const queues = workflowClocks(env, parent().id);
+    const repair = vi.spyOn(WorkflowClock.prototype, "ensureQueue");
+    const runAlarm = async () => {
+      await runInDurableObject(parent(), async (instance, state) => {
+        const work = vi.spyOn(state, "waitUntil");
+        try {
+          await instance.alarm();
+          await Promise.all(work.mock.calls.flat());
+        } finally {
+          work.mockRestore();
+        }
+      });
+    };
+    try {
+      await runAlarm();
+      expect(repair).toHaveBeenCalledTimes(queues.length);
+      repair.mockClear();
+
+      // Moving the webhook alarm within the same minute does not fan out to workflow clocks.
+      at(now + 20_000);
+      await parent().runSoon(webhooksTask);
+      const moved = await alarmAt(parent());
+      const afterRunSoon = repair.mock.calls.length;
+
+      // Running that sub-minute alarm still does not repeat queue repair within the same minute.
+      at(now + 21_000);
+      await runAlarm();
+      const afterSameMinute = repair.mock.calls.length;
+
+      // On the next minute, ordinary workflow queue repair still runs.
+      at(now + clockPeriods.minute + 1000);
+      await runAlarm();
+
+      expect({
+        moved,
+        afterRunSoon,
+        afterSameMinute,
+        nextMinute: repair.mock.calls.length,
+      }).toStrictEqual({
+        moved: now + 21_000,
+        afterRunSoon: 0,
+        afterSameMinute: 0,
+        nextMinute: queues.length,
+      });
     } finally {
       repair.mockRestore();
       await clearAlarm(parent());

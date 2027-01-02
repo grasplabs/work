@@ -2,12 +2,28 @@ import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 
 import { runClockTasks } from "../../../packages/workerflow/test/clock-tasks.ts";
+import type { WebhookPaceStore } from "../src/apps/webhooks.ts";
 import { maintenanceTasks } from "../src/clock/clock.ts";
 import { report } from "../src/clock/start.ts";
 import { workflowTasks } from "../src/clock/workflow-clock.ts";
 
+/** In-memory webhook pace store for ad-hoc clock task runs outside `Clock`. */
+const testWebhookPace = (): WebhookPaceStore => {
+  const stored = new Map<string, unknown>();
+  return {
+    get: (key) => stored.get(key),
+    put: (key, value) => {
+      stored.set(key, value);
+    },
+    delete: (key) => stored.delete(key),
+  };
+};
+
 /** All tasks for the test harness, across the independent clocks. */
-export const clockTasks = [...maintenanceTasks, ...workflowTasks];
+export const clockTasks = [
+  ...maintenanceTasks(testWebhookPace()),
+  ...workflowTasks,
+];
 
 /**
  * Runs the clock's every-minute tasks once, as its alarm does, on an env

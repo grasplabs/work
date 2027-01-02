@@ -2,9 +2,19 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clockLeaseMs, clockPeriods, failingTasks } from "../src/clock.ts";
+import {
+  clockLeaseMs,
+  clockPeriods,
+  clockSoonGapMs,
+  failingTasks,
+} from "../src/clock.ts";
 import type { ClockTaskState } from "../src/clock.ts";
-import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
+import {
+  dailyEnsureCalls,
+  dailyPeriods,
+  dailyReports,
+  dailyRuns,
+} from "./daily-clock.ts";
 
 // The clock's engine (src/clock.ts) on a clock with daily tasks only, as
 // a Worker's is once no task of it polls each minute: nothing else then
@@ -25,6 +35,10 @@ import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
 //   an alarm before its lease is over runs it again.
 // - A run that outlived its lease settles over the run that took over,
 //   ending that run's claim and recording an outcome that isn't its.
+// - Work noted for a task (`runSoon`) waits for its slot; a burst of it runs
+//   the task once for each, over and over, or beside itself; what is noted
+//   as it runs is forgotten; or asking cuts short a failed task's wait, or
+//   the time a run said, also one past its slot.
 // - A release that shortens a task's period leaves it waiting the longer
 //   one: a day's task made a minute's waits up to a day.
 // - A task that fails after running past its period is tried again a
@@ -148,11 +162,23 @@ describe("the tasks that don't do their work", () => {
   });
 });
 
+/** The start of a slot of a minute, where a clock whose first task is a minute's has run both of its tasks. */
+const minuteClock = async () => {
+  const now = midnightAfter(Date.now()) + 5 * 60 * minuteMs;
+  at(now);
+  dailyPeriods.set("first", "minute");
+  const clock = freshClock();
+  await clock.ensure();
+  await alarm(clock);
+  return { clock, now };
+};
+
 describe("a clock with daily tasks only", () => {
   afterEach(() => {
     dailyRuns.clear();
     dailyPeriods.clear();
     dailyReports.length = 0;
+    dailyEnsureCalls.length = 0;
     vi.useRealTimers();
   });
 
@@ -605,6 +631,242 @@ describe("a clock with daily tasks only", () => {
         first: nextMinute,
         armed: nextMinute + 1000,
       });
+    });
+  });
+
+  it("runs a task asked for soon in a second, once however often it is asked, and again only some seconds after", async () => {
+    const { clock, now } = await minuteClock();
+    const first = now + 20_000;
+    at(first);
+    await Promise.all(
+      Array.from({ length: 20 }, async () => {
+        await clock.runSoon("first");
+      })
+    );
+    // Asked later on, it stays where the first call put it.
+    at(first + 500);
+    await clock.runSoon("first");
+    const armed = await alarmAt(clock);
+
+    const ran = first + 1000;
+    at(ran);
+    await alarm(clock);
+    const runs = await runsOf(clock);
+    // Asked right after: not before the gap is over.
+    await clock.runSoon("first");
+
+    expect({ armed, runs, next: await alarmAt(clock) }).toStrictEqual({
+      armed: ran,
+      runs: { first: 2, second: 1 },
+      next: ran + clockSoonGapMs + 1000,
+    });
+  });
+
+  it("runs a task asked for while it ran again some seconds after that run, never beside it", async () => {
+    const { clock, now } = await minuteClock();
+    const started = now + minuteMs + 1000;
+    at(started);
+    const going = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await going.promise;
+    });
+    await alarm(clock, ["first"]);
+    at(started + 3000);
+    await clock.runSoon("first");
+    const running = await stateOf(clock, "first");
+    const during = { due: running?.dueAt, armed: await alarmAt(clock) };
+
+    going.resolve(true);
+    const after = await vi.waitFor(async () => {
+      const settled = await stateOf(clock, "first");
+      expect(settled?.runningSince).toBeNull();
+      return settled?.dueAt;
+    });
+
+    expect(during).toStrictEqual({
+      due: now + 2 * minuteMs,
+      armed: now + 2 * minuteMs + 1000,
+    });
+    // Waiting for it to settle moves the time on a little.
+    const gap = (after ?? 0) - (started + 3000);
+    expect(gap).toBeGreaterThanOrEqual(clockSoonGapMs);
+    expect(gap).toBeLessThan(clockSoonGapMs + 2000);
+  });
+
+  it("keeps what was asked for during a run that took over when the run it took over from ends", async () => {
+    const { clock, now } = await minuteClock();
+    const started = now + minuteMs + 1000;
+    at(started);
+    const old = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await old.promise;
+      throw new Error("late");
+    });
+    await alarm(clock, ["first"]);
+    const takeover = started + clockLeaseMs;
+    at(takeover);
+    const going = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await going.promise;
+    });
+    await alarm(clock, ["first"]);
+    await clock.runSoon("first");
+
+    old.resolve(true);
+    await vi.waitFor(() => {
+      expect(dailyReports).toStrictEqual(["clock.task_failed: first"]);
+    });
+    going.resolve(true);
+    await vi.waitFor(async () => {
+      await expect(stateOf(clock, "first")).resolves.toMatchObject({
+        runningSince: null,
+      });
+    });
+    const settled = await stateOf(clock, "first");
+
+    const gap = (settled?.dueAt ?? 0) - takeover;
+    expect(gap).toBeGreaterThanOrEqual(clockSoonGapMs);
+    expect(gap).toBeLessThan(clockSoonGapMs + 2000);
+  });
+
+  it("never puts off a run about to start when another task is asked for soon", async () => {
+    dailyPeriods.set("second", "minute");
+    const { clock, now } = await minuteClock();
+    at(now + 20_000);
+    await clock.runSoon("first");
+    at(now + 20_900);
+    await clock.runSoon("second");
+
+    await expect(alarmAt(clock)).resolves.toBe(now + 21_000);
+  });
+
+  it("leaves a task that failed early in its minute its wait, asked for ten seconds later", async () => {
+    const { clock, now } = await minuteClock();
+    const failed = now + minuteMs + 1000;
+    at(failed);
+    dailyRuns.set("first", () => {
+      throw new Error("Failed");
+    });
+    await alarm(clock);
+    const before = await stateOf(clock, "first");
+
+    at(failed + 10_000);
+    await clock.runSoon("first");
+
+    expect(before).toMatchObject({ failures: 1, dueAt: now + 2 * minuteMs });
+    await expect(stateOf(clock, "first")).resolves.toStrictEqual(before);
+  });
+
+  it("keeps the time a run said it next needs to run, asked for soon meanwhile or after", async () => {
+    const { clock, now } = await minuteClock();
+    const started = now + minuteMs + 1000;
+    at(started);
+    const said = started + 30_000;
+    const going = Promise.withResolvers<Date>();
+    dailyRuns.set("first", async () => await going.promise);
+    await alarm(clock, ["first"]);
+    await clock.runSoon("first");
+    going.resolve(new Date(said));
+    await vi.waitFor(async () => {
+      await expect(stateOf(clock, "first")).resolves.toMatchObject({
+        runningSince: null,
+      });
+    });
+    at(started + 10_000);
+    await clock.runSoon("first");
+
+    await expect(stateOf(clock, "first")).resolves.toMatchObject({
+      dueAt: said,
+    });
+  });
+
+  it("leaves a task whose run said a time past its slot in that slot, asked for soon after", async () => {
+    const { clock, now } = await minuteClock();
+    at(now + 44_000);
+    await clock.runSoon("first");
+    const ran = now + 45_000;
+    at(ran);
+    dailyRuns.set("first", () => new Date(ran + 20_000));
+    await alarm(clock);
+    at(now + 52_000);
+    await clock.runSoon("first");
+
+    await expect(stateOf(clock, "first")).resolves.toMatchObject({
+      runs: 2,
+      dueAt: now + minuteMs,
+    });
+  });
+
+  it("only arms the alarm for a task that is due already, asked for soon after a release gave it a shorter period", async () => {
+    const clock = freshClock();
+    const now = midnightAfter(Date.now()) + 5 * 60 * minuteMs + 7000;
+    at(now);
+    await clock.ensure();
+    await alarm(clock);
+    const before = await stateOf(clock, "first");
+    dailyPeriods.set("first", "minute");
+    await runInDurableObject(clock, (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+    at(now + 10_000);
+    const again = sameClock();
+    await again.runSoon("first");
+
+    expect(before?.dueAt).toBe(midnightAfter(now));
+    await expect(stateOf(again, "first")).resolves.toStrictEqual(before);
+    await expect(alarmAt(again)).resolves.toBe(now + 11_000);
+  });
+
+  it("arms only this clock on runSoon without calling a subclass ensure override", async () => {
+    const { clock, now } = await minuteClock();
+    dailyEnsureCalls.length = 0;
+    at(now + 20_000);
+    await clock.runSoon("first");
+    const moved = await alarmAt(clock);
+    const afterMove = [...dailyEnsureCalls];
+
+    // Also on the shortened-period path where the task is due already.
+    const shortened = freshClock();
+    const start = midnightAfter(Date.now()) + 5 * 60 * minuteMs + 7000;
+    at(start);
+    await shortened.ensure();
+    await alarm(shortened);
+    dailyPeriods.set("first", "minute");
+    await runInDurableObject(shortened, (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+    dailyEnsureCalls.length = 0;
+    at(start + 10_000);
+    const again = sameClock();
+    await again.runSoon("first");
+
+    expect({
+      moved,
+      afterMove,
+      shortenedAlarm: await alarmAt(again),
+      afterShortened: dailyEnsureCalls,
+    }).toStrictEqual({
+      moved: now + 21_000,
+      afterMove: [],
+      shortenedAlarm: start + 11_000,
+      afterShortened: [],
+    });
+  });
+
+  it("leaves a task whose slot comes before the gap is over, and one it doesn't know, when asked for soon", async () => {
+    const { clock, now } = await minuteClock();
+    const ran = now + minuteMs - 4000;
+    at(ran - 1000);
+    await clock.runSoon("first");
+    at(ran);
+    await alarm(clock);
+    await clock.runSoon("first");
+    await clock.runSoon("unknown");
+
+    await expect(clock.tasks()).resolves.toHaveLength(2);
+    await expect(stateOf(clock, "first")).resolves.toMatchObject({
+      runs: 2,
+      dueAt: now + minuteMs,
     });
   });
 

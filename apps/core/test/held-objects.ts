@@ -23,8 +23,10 @@ import {
 export class Clock extends CoreClock {
   protected override readonly clockTasks =
     this.ctx.id.name === everyTaskClock
-      ? maintenanceTasks
-      : maintenanceTasks.filter(({ name }) => !heldClockTasks.has(name));
+      ? maintenanceTasks(this.ctx.storage.kv)
+      : maintenanceTasks(this.ctx.storage.kv).filter(
+          ({ name }) => !heldClockTasks.has(name)
+        );
 }
 
 /** How long a held store's alarm waits before it sets itself again. */

@@ -39,7 +39,7 @@ import {
   boundFunctionsServedSql,
   requireBoundFunctionsServed,
 } from "../function-bindings.ts";
-import { queuedWebhookDeliveries } from "../webhook-queue.ts";
+import { queuedWebhookDeliveries, sendWebhooksSoon } from "../webhook-queue.ts";
 import {
   bindableSql,
   bindingChangeStatements,
@@ -360,6 +360,7 @@ export const activateVersion = async (
         waitUntil(tellBindingChanged(env, appId));
       }
       waitUntil(versionMadeCurrent(env, appId));
+      sendWebhooksSoon(env);
       const [current, recorded] = await Promise.all([
         findApp(env, appId),
         db
@@ -406,6 +407,8 @@ export const activateVersion = async (
   // The pages open on the App hear of it (spec 11.5): their pages show
   // a new version ready, and switch to it (apps/pages/rpc.ts, `watchVersion`).
   waitUntil(versionMadeCurrent(env, appId));
+  // And its webhooks, whose deliveries the batch queued.
+  sendWebhooksSoon(env);
   // Its label, taken in the same batch, after this row was returned.
   return toApp({ ...changed, liveLabel: label });
 };
