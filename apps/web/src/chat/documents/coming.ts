@@ -41,12 +41,19 @@ export const comingIn = ({
   if (end !== "done" || last <= ranAfter) {
     return [];
   }
-  if (proposing?.markdown !== undefined) {
-    const { callId, parts, markdown } = proposing;
-    const title = parts.find(({ kind }) => kind === "app")?.name ?? "";
-    return [{ callId, kind: "plan", title, markdown }];
-  }
-  return documents.flatMap((document): ChatWriting[] => {
+  const plans =
+    proposing?.markdown === undefined
+      ? []
+      : [
+          {
+            callId: proposing.callId,
+            kind: "plan" as const,
+            title:
+              proposing.parts.find(({ kind }) => kind === "app")?.name ?? "",
+            markdown: proposing.markdown,
+          },
+        ];
+  const works = documents.flatMap((document): ChatWriting[] => {
     if (
       results.some(({ id, callId }) => id > last && callId === document.callId)
     ) {
@@ -67,6 +74,7 @@ export const comingIn = ({
       },
     ];
   });
+  return [...works, ...plans];
 };
 
 /** A part is at least this long: more than the place its end is shown in holds. */
