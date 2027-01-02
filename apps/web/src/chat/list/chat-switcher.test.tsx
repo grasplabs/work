@@ -61,9 +61,9 @@ class InView {
 }
 Reflect.set(globalThis, "IntersectionObserver", InView);
 
-// The window's code, which loads the first time it opens: fetched while this
-// file loads, before any hook or test runs, so none of the time one is given
-// goes to it, however busy the machine is.
+// The window's code, a file of its own: fetched while this file loads,
+// before any hook or test runs, so none of the time one is given goes to it,
+// however busy the machine is.
 await import("./chat-window.tsx");
 
 let root: Root | undefined;

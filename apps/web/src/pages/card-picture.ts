@@ -2,6 +2,7 @@ import type { PreviewCapture } from "@grasp-os/shared/app-review";
 
 import type { CoreConnection } from "../core/core-connection.ts";
 import { unlessAborted } from "../core/core.ts";
+import { whenIdle } from "../when-idle.ts";
 import type { WriteSamples } from "./page-picture.ts";
 
 // When a builder has the App's workspace open, asks core for its card
@@ -12,9 +13,6 @@ import type { WriteSamples } from "./page-picture.ts";
 // nothing of it runs on. A version whose
 // picture was saved, or that had none to take, isn't asked about again in
 // this tab; one stopped or failed is, at the next open.
-
-/** How long a browser without idle callbacks (Safari) waits instead. */
-const idleFallbackMs = 3000;
 
 /** The whole run, from asking core to handing it the picture: past it, no picture. */
 const pictureMs = 60_000;
@@ -33,20 +31,6 @@ const takeLoaded: TakePicture = async (capture, write, signal) => {
   const { takePicture } = await import("./page-picture.ts");
   // Left while it loaded: it makes no frame, and answers at once.
   return await takePicture(capture, write, signal);
-};
-
-/** Runs `run` once the browser is idle; what it returns stops the wait. */
-const whenIdle = (run: () => void): (() => void) => {
-  if (typeof window.requestIdleCallback === "function") {
-    const idle = window.requestIdleCallback(run);
-    return () => {
-      window.cancelIdleCallback(idle);
-    };
-  }
-  const timer = setTimeout(run, idleFallbackMs);
-  return () => {
-    clearTimeout(timer);
-  };
 };
 
 const savesData = (): boolean => {

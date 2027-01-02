@@ -60,8 +60,8 @@ import { moreChatsRetryValue, useMoreChatsRow } from "./more-chats.tsx";
 import type { MoreChatsState } from "./more-chats.tsx";
 import { SearchShortLine } from "./search-short-line.tsx";
 
-// The person's chats in one window, ⌘K away on every page and loaded the
-// first time it opens (`ChatSwitcherProvider` in chat-switcher.tsx), as
+// The person's chats in one window, ⌘K away on every page and a file
+// of its own (`ChatSwitcherProvider` in chat-switcher.tsx loads it), as
 // Damsko's Command dialog and its chats window pattern make it: "New chat"
 // first, then the chats by when they were last used, each with its time at
 // the end (or the working mark while its agent answers), the open one
