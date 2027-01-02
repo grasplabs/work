@@ -1,8 +1,12 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { drivesToReadOn } from "../src/brain/sync/drive-listings.ts";
+import {
+  drivesToReadOn,
+  readOnDriveListings,
+} from "../src/brain/sync/drive-listings.ts";
 import { syncForStaff } from "../src/brain/sync/staff-view.ts";
 import {
   connectStartsOver,
@@ -225,7 +229,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
         connectWith({
           syncBrainSources: async (request) => ({
             ...(await env.CONNECT.syncBrainSources(request)),
-            polled: { all: false, listings: {} },
+            polled: { all: false, limited: [], listings: {} },
           }),
         })
       );
@@ -270,6 +274,44 @@ describe("personal OneDrive through Microsoft Graph", () => {
     }
   );
 
+  it("reads on in Google Drive once Microsoft asks to wait as it reads on", async () => {
+    const asked: string[] = [];
+    await readOnDriveListings(
+      connectWith({
+        syncBrainDelta: async ({ connections }) => {
+          asked.push(...connections);
+          return await Promise.resolve({
+            polled: 1,
+            pages: [],
+            behind: [],
+            limited: asked.at(-1) === "first",
+          });
+        },
+      }),
+      drizzle(env.DB),
+      { left: 100 },
+      "lease",
+      {
+        named: new Set(),
+        personal: new Map(),
+        erasable: new Set(),
+        polled: { all: true, limited: [], listings: {} },
+      },
+      {
+        applied: [
+          { ...pageOf("microsoft-365/drive", "ann"), connectionId: "first" },
+          { ...pageOf("microsoft-365/drive", "bob"), connectionId: "second" },
+          {
+            ...pageOf("google-workspace/drive", "ann"),
+            connectionId: "google",
+          },
+        ],
+        began: Date.now(),
+      }
+    );
+    expect(asked).toStrictEqual(["first", "google"]);
+  });
+
   it(
     "reads no drive on in a run in which Microsoft asked to wait, for a drive's page or for its files",
     setUpTime,
@@ -313,9 +355,13 @@ describe("personal OneDrive through Microsoft Graph", () => {
       pageOf("google-workspace/shared-drives", null),
       pageOf("microsoft-365/drive", "bob", "changes"),
     ];
-    const typesOf = (listings: Record<string, number>, all = true) => {
+    const typesOf = (
+      listings: Record<string, number>,
+      { all = true, limited = [] }: { all?: boolean; limited?: string[] } = {}
+    ) => {
       const { drives, left } = drivesToReadOn([...own, ...others], {
         all,
+        limited,
         listings,
       });
       return { types: drives.map(({ type }) => type), left };
@@ -324,7 +370,8 @@ describe("personal OneDrive through Microsoft Graph", () => {
     expect({
       alone: typesOf(listed),
       besideLibraries: typesOf({ ...listed, "microsoft-365/libraries": 1 }),
-      someStillDue: typesOf(listed, false),
+      someStillDue: typesOf(listed, { all: false }),
+      googleLimited: typesOf(listed, { limited: ["google-workspace"] }),
     }).toStrictEqual({
       alone: {
         types: ["google-workspace/drive", "microsoft-365/drive"],
@@ -332,6 +379,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
       },
       besideLibraries: { types: ["google-workspace/drive"], left: 2 },
       someStillDue: { types: [], left: 0 },
+      googleLimited: { types: ["microsoft-365/drive"], left: 2 },
     });
   });
 

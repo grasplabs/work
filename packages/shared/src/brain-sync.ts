@@ -193,11 +193,10 @@ export interface BrainSyncPlaces {
 
 /** What a poll of every source of the Brain's that was due did. */
 export interface BrainPolled {
-  /**
-   * Whether it read them all: none left for the next as its requests, its
-   * time or the outbox's room ran out, and none rate limited.
-   */
+  /** Whether it read them all, none left for the next as its requests, its time or the outbox's room ran out. */
   all: boolean;
+  /** The connectors whose vendor, or a connection's pause, had a read wait, as their syncs' types start. */
+  limited: string[];
   /**
    * How many pages of listings it asked vendors for, by the sync's type:
    * the daily relist's too, and those with nothing to tell core.

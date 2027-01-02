@@ -880,7 +880,11 @@ describe("the Brain's sources", () => {
       syncs: [notes],
       dropped: [],
     });
-    expect(late.polled).toStrictEqual({ all: false, listings: {} });
+    expect(late.polled).toStrictEqual({
+      all: false,
+      limited: [],
+      listings: {},
+    });
     await expect(sources()).resolves.toStrictEqual([
       `brain ${personal}:${notes}:`,
     ]);
@@ -899,7 +903,7 @@ describe("the Brain's sources", () => {
       after: after.length,
     }).toStrictEqual({
       before: 0,
-      polled: { all: true, listings: { [notes]: 1 } },
+      polled: { all: true, limited: [], listings: { [notes]: 1 } },
       after: 1,
     });
   });
@@ -2206,9 +2210,9 @@ describe("the Brain's sources", () => {
       syncs: [notes],
       dropped: [],
     });
-    expect({ all: polled?.all, limited: delta.limited }).toStrictEqual({
-      all: false,
-      limited: true,
+    expect({ due: polled?.limited, next: delta.limited }).toStrictEqual({
+      due: ["sample-places"],
+      next: true,
     });
   });
 

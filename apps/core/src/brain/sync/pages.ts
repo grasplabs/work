@@ -47,7 +47,7 @@ import {
   sourceRowOf,
 } from "./rows.ts";
 import type { Database, Source, Writes } from "./rows.ts";
-import { brainSyncsTaken } from "./taken.ts";
+import { brainSyncsTaken, connectorOfType } from "./taken.ts";
 import type { Taken } from "./taken.ts";
 
 // The Brain's pages of connectors' declared syncs of Brain items
@@ -682,8 +682,9 @@ const applyTaken = async (
  * Applies one batch of outboxed Brain pages (`outboxed`), settles them with
  * `ackBrainPages`, and reports how many events were settled, the pages
  * applied that have more to come (`more`), the connections of which a
- * page wasn't applied (`behind`), and whether applying one failed
- * (`erred`), as it does when its vendor rate limits its content.
+ * page wasn't applied (`behind`), and the connectors of those
+ * whose applying failed (`erred`), as it does when the vendor rate limits
+ * their content.
  */
 export const applyOutboxedBrainPages = async (
   env: Env,
@@ -697,13 +698,13 @@ export const applyOutboxedBrainPages = async (
   settled: number;
   more: ContinuingPage[];
   behind: ReadonlySet<string>;
-  erred: boolean;
+  erred: ReadonlySet<string>;
 }> => {
   const { pages, unreadable } = pagesOf(outboxed);
   const applied = new Set<(typeof pages)[number]>();
   const done: string[] = [];
   const failed: string[] = [];
-  let erred = false;
+  const erred = new Set<string>();
   let stopped: SyncStoppedError | undefined;
   for (const page of pages) {
     if (page.events.size < page.parts || stopped !== undefined) {
@@ -747,7 +748,7 @@ export const applyOutboxedBrainPages = async (
         connectionId: page.connectionId,
         errorName: errorName(error),
       });
-      erred = true;
+      erred.add(connectorOfType(page.type));
       failed.push(...ids);
     }
   }
@@ -788,8 +789,8 @@ export const applyOutboxedBrainPages = async (
  * whole, or of a source connect replaced since, as rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, `budget` is spent or `applyMs` has
  * passed: what was applied is settled first. Answers the pages applied
- * that have more to come, none once applying one failed: its vendor may
- * have asked to be called less.
+ * that have more to come, none of a connector a page of whose failed to
+ * apply: its vendor may have asked to be called less.
  */
 export const applyBrainPages = async (
   env: Env,
@@ -799,7 +800,7 @@ export const applyBrainPages = async (
   atConnect: AtConnect
 ): Promise<ContinuingPage[]> => {
   const following: ContinuingPage[] = [];
-  let anyErred = false;
+  const anyErred = new Set<string>();
   budget.until = Date.now() + applyMs;
   for (;;) {
     spend(budget, 1);
@@ -816,9 +817,13 @@ export const applyBrainPages = async (
       true
     );
     following.push(...more);
-    anyErred ||= erred;
+    for (const connector of erred) {
+      anyErred.add(connector);
+    }
     if (settled === 0 || outboxed.length < connectorEventsTakeMax) {
-      return anyErred ? [] : following;
+      return following.filter(
+        ({ type }) => !anyErred.has(connectorOfType(type))
+      );
     }
   }
 };

@@ -7,6 +7,7 @@ import type { AtConnect } from "./connections.ts";
 import type { ContinuingPage } from "./page.ts";
 import { applyOutboxedBrainPages } from "./pages.ts";
 import type { Database } from "./rows.ts";
+import { connectorOfType } from "./taken.ts";
 
 // A person's own drive listed from the start, when it is new or its place
 // was lost, read on within a run. A page of OneDrive's brings a dozen files,
@@ -39,10 +40,10 @@ const oneDrive = "microsoft-365/drive";
  * and how many more pages it may read of them (`left`), by what connect
  * `polled`: each page of a drive's listing it asked for counts, one with
  * nothing to tell core too, as each took its units. None while a source
- * that was due still waits, a rate limited one too. Never mail, whose
- * pages take too much of what its vendor lets one person ask for; nor
- * OneDrive beside a SharePoint library's listing, whose page of a hundred
- * files takes its share of the same units.
+ * that was due still waits, nor of a connector that was rate limited. Never
+ * mail, whose pages take too much of what its vendor lets one person ask
+ * for; nor OneDrive beside a SharePoint library's listing, whose page of a
+ * hundred files takes its share of the same units.
  */
 export const drivesToReadOn = (
   applied: readonly ContinuingPage[],
@@ -58,7 +59,10 @@ export const drivesToReadOn = (
   }
   return {
     drives: applied.flatMap(({ connectionId, type, owner, stream }) =>
-      stream === "listing" && owner !== null && types.has(type)
+      stream === "listing" &&
+      owner !== null &&
+      types.has(type) &&
+      !polled.limited.includes(connectorOfType(type))
         ? [{ connectionId, type, owner }]
         : []
     ),
@@ -73,8 +77,9 @@ export const drivesToReadOn = (
  * `began`. One whose page connect couldn't read, or that waits or holds
  * folders alone (nothing to apply), goes on in a later run. Once a vendor
  * asks to be called less, or a page fails to apply, as it does when its
- * files are rate limited, none is read on: people share their vendor's
- * limit, and each read more could have another connection paused.
+ * files are rate limited, no drive of its connector is read on: people share
+ * their vendor's limit, and each read more could have another connection
+ * paused.
  */
 export const readOnDriveListings = async (
   env: Env,
@@ -86,9 +91,14 @@ export const readOnDriveListings = async (
 ): Promise<void> => {
   const { drives, left: most } = drivesToReadOn(applied, atConnect.polled);
   let left = most;
+  const limited = new Set<string>();
   for (const drive of drives) {
     if (left <= 0 || Date.now() >= began + readOnMs) {
       return;
+    }
+    const connector = connectorOfType(drive.type);
+    if (limited.has(connector)) {
+      continue;
     }
     spend(budget, 1);
     let next: Awaited<ReturnType<Env["CONNECT"]["syncBrainDelta"]>>;
@@ -111,7 +121,8 @@ export const readOnDriveListings = async (
     }
     left -= 1;
     if (next.limited === true) {
-      return;
+      limited.add(connector);
+      continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- applied before the next is read
     const { more, erred } = await applyOutboxedBrainPages(
@@ -123,8 +134,9 @@ export const readOnDriveListings = async (
       next.pages,
       true
     );
-    if (erred) {
-      return;
+    if (erred.size > 0) {
+      limited.add(connector);
+      continue;
     }
     // Behind the others, so each has its turn.
     drives.push(...drivesToReadOn(more, atConnect.polled).drives);

@@ -2039,8 +2039,9 @@ const connectorOfType = (type: string): string =>
  * the connection's other sources wait as an inactive connection's do
  * (`waitedForConnection`).
  *
- * Answers whether it polled every source due, none left for the next sync
- * or rate limited, and the pages of listings it read (`readSyncSource`).
+ * Answers whether it polled every source due, none left for the next sync,
+ * the connectors a read of whose was rate limited, and the pages of
+ * listings it read (`readSyncSource`).
  */
 export const pollDue = async (
   env: Env,
@@ -2051,7 +2052,7 @@ export const pollDue = async (
   skipped: readonly string[]
 ): Promise<BrainPolled> => {
   const listings = new Map<string, number>();
-  let limited = false;
+  const limited = new Set<string>();
   let room = outboxMax - (await outboxHeld(env.DB, consumer));
   let primes = primesPerSync;
   const refusals: Refusals = { classesOn, stopped: new Set() };
@@ -2109,7 +2110,9 @@ export const pollDue = async (
         });
       }
       room += reserved - polled.kept;
-      limited ||= polled.limited === true;
+      if (polled.limited === true) {
+        limited.add(connector);
+      }
       if (consumer === "brain" && polled.relistAt !== undefined) {
         due.push({ ...next, pollAt: polled.relistAt });
       }
@@ -2170,7 +2173,8 @@ export const pollDue = async (
     });
   }
   return {
-    all: due.length === 0 && !limited,
+    all: due.length === 0,
+    limited: [...limited],
     listings: Object.fromEntries(listings),
   };
 };
