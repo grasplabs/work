@@ -5,7 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 
 // Only an expanded desktop sidebar holds its own trigger. When folded or
 // replaced by a sheet, the trigger floats above the page, below any banners.
-const EXPANDED = ':has([data-slot="sidebar"][data-state="expanded"])';
+const EXPANDED = '[data-sidebar-state="expanded"]';
 
 /** Moves a page's first line, so high, up from the page's own room to the middle of a bar. */
 const atBarFor = (height: string) =>

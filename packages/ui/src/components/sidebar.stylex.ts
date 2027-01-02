@@ -15,8 +15,9 @@ export const sidebarMenuItemMarker = stylex.defineMarker();
 
 /**
  * The row the sidebar and the page stand in (SidebarProvider's), marked so a part in the page
- * follows the sidebar's state from its attributes alone, before React wakes: a fold in the page's
- * bar that shows only while the sidebar is folded away.
+ * follows the sidebar's state from its attribute alone (`data-sidebar-state`), before React wakes: a
+ * fold in the page's bar that shows only while the sidebar is folded away. Never asked by `:has()`
+ * what it holds: the browser would work out the whole page's styles again on every change in it.
  */
 export const sidebarWrapperMarker = stylex.defineMarker();
 

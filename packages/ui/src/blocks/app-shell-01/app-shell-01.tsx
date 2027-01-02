@@ -126,9 +126,9 @@ const PANEL_MAX = "50%";
 const CRUMB_ROOM = `calc(${space["1"]} - ${size.hairline})`;
 const RING_REACH = `calc(${size.ringWidth} + ${size.ringOffsetText} + ${CRUMB_ROOM})`;
 
-// The sidebar folded away, as the page reads it from the sidebar's attributes alone (its head
-// script sets them before the page wakes).
-const FOLDED = ':has([data-slot="sidebar"][data-state="collapsed"])';
+// The sidebar folded away, as the page reads it from the attribute of the row both stand in alone
+// (the sidebar's head script sets it before the page wakes).
+const FOLDED = '[data-sidebar-state="collapsed"]';
 
 const styles = stylex.create({
   // What the page holds, laid over the SidebarInset's box: the inset is as tall as the shell (the

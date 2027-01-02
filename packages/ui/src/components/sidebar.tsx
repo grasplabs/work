@@ -1423,6 +1423,11 @@ export const SidebarProvider = ({
         ref={watch}
         data-slot="sidebar-wrapper"
         data-sidebar-key={storageKey}
+        // The sidebar's own data-state, for the page beside it (sidebarWrapperMarker): none while
+        // it is a sheet.
+        data-sidebar-state={isMobile ? undefined : state.state}
+        // The head script may have set the kept state before React woke.
+        suppressHydrationWarning
         {...stylex.props(sidebarWrapperMarker, styles.wrapper, style)}
       >
         {children}
@@ -1442,8 +1447,8 @@ const foldKey = (storageKey: string | undefined, name: string) =>
 /**
  * The head script that draws the kept state before the page wakes, as the theme's does: pass the
  * SidebarProvider's `storageKey`. It sets each of that provider's sidebars folded or open (one
- * folded away out of reach, `inert`), and each SidebarCollapsible's panel shown or hidden (its label
- * saying so), as the parser reaches them, so
+ * folded away out of reach, `inert`), the provider's own row with it (`data-sidebar-state`), and each
+ * SidebarCollapsible's panel shown or hidden (its label saying so), as the parser reaches them, so
  * nothing moves when React takes over. Run once the page is read (a client router running it again), it sets them
  * once and watches nothing.
  *
@@ -1455,7 +1460,7 @@ export const sidebarStateScript = (storageKey: string): string =>
   `const k=${literal(storageKey)},w=${literal(`[data-sidebar-key=${JSON.stringify(storageKey)}] `)},` +
   'g=(n)=>{const v=localStorage.getItem(n);return v==="true"||v==="false"?v:null;},' +
   "d=()=>{const v=g(k);" +
-  'if(v)for(const e of document.querySelectorAll(w+"[data-slot=sidebar]")){e.dataset.state=v==="true"?"expanded":"collapsed";e.inert=v==="false"&&e.dataset.collapsible==="offcanvas";}' +
+  'if(v)for(const e of document.querySelectorAll(w+"[data-slot=sidebar]")){e.dataset.state=v==="true"?"expanded":"collapsed";e.inert=v==="false"&&e.dataset.collapsible==="offcanvas";e.closest("[data-sidebar-key]").dataset.sidebarState=e.dataset.state;}' +
   'for(const e of document.querySelectorAll(w+"[data-sidebar-fold]")){' +
   'const f=g(k+":"+e.dataset.sidebarFold);if(!f)continue;' +
   'const p=e.querySelector("[data-slot=collapsible-content],[data-slot=collapsible-panel]"),t=e.querySelector("[aria-expanded]");' +

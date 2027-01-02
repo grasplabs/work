@@ -28,9 +28,9 @@ const PHONE_BAR = `${BAR} (width < 30rem)`;
 // its word in every language.
 const SMALL_PHONE_BAR = `${BAR} (width < 24rem)`;
 
-// The sidebar folded away, read from the sidebar's attributes alone (matches
+// The sidebar folded away, read from its row's attribute alone (matches
 // Damsko's AppShellHeader).
-const FOLDED = ':has([data-slot="sidebar"][data-state="collapsed"])';
+const FOLDED = '[data-sidebar-state="collapsed"]';
 
 // The bar's room at its ends, and what it keeps clear at its end for the
 // chat's button (`barEndRoom`): `seamless` sets both anew, for every layout.

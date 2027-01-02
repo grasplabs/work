@@ -19,3 +19,17 @@ export const canvasDock = stylex.defineConsts({
   sheetRoom: "8px",
   sheetMost: "60%",
 });
+
+/**
+ * The dock, for what floats over the canvas after it (`stylex.when.siblingBefore`).
+ * Never a rule that asks the whole canvas (`stylex.when.ancestor` of a
+ * `:has()`): the browser then works out every step's styles again at each
+ * letter typed in a step's panel.
+ */
+export const dockMarker = stylex.defineMarker();
+
+/** What the canvas says of itself to what floats over it, for the same reason. */
+export const canvasVars = stylex.defineVars({
+  /** How the notice over its top shows: gone under an open picker of a step. */
+  notice: "flex",
+});

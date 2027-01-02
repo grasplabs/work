@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
+
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { askedRound } from "./asked-styles.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import { chatFrom } from "./seeded-chats.ts";
@@ -137,6 +140,68 @@ for (const width of [390, 1440]) {
     ).toBe(0);
   });
 }
+
+test("no style asks what holds the whole page what is in it", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const page = await pageOf(member);
+  await page.goto("/");
+  await expect(page.getByRole("main")).toBeVisible();
+  const probe = 'main [data-slot="app-shell-page"] > *';
+  await expect(page.locator(probe).first()).toBeAttached();
+  // `:is()` checks markers on `main`, its inner wrappers and the page scroller itself.
+  const asked = await askedRound(page, `:is(${probe})`);
+  expect(asked).toStrictEqual({ found: true, round: [] });
+});
+
+test("over a Soul's dark page the frame's buttons are white, and in the page's own ink while it is scrolled away", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const { core, api } = apiOf(member);
+  let soul: string;
+  try {
+    const { teammateId } = await api.teammates.create({
+      name: "Bea",
+      role: "Answer Writer",
+      starter: "answers",
+      hue: "leaf",
+      shape: "cloud",
+      variant: null,
+      outsideMail: "review",
+      playbook: "Ask for what is missing.",
+      key: randomUUID(),
+    });
+    soul = teammateId;
+  } finally {
+    core[Symbol.dispose]();
+  }
+  // Light, where the page's own ink is not white too; on a phone, where
+  // both buttons lie over the page.
+  const page = await pageOf(member, {
+    colorScheme: "light",
+    viewport: { width: 390, height: 500 },
+  });
+  const main = page.getByRole("main");
+  const menu = main.getByRole("button", { name: TOGGLE });
+  const chat = main.locator('[data-slot="chat-toggle"]');
+  const white = "rgb(255, 255, 255)";
+  await page.goto(`/teammates?item=${soul}`);
+  const name = main.getByRole("heading", { level: 1, name: "Bea" });
+  await expect(name).toBeVisible();
+  await expect(menu).toHaveCSS("color", white);
+  await expect(chat).toHaveCSS("color", white);
+
+  await name.hover();
+  await page.mouse.wheel(0, 3000);
+  await expect(menu).not.toHaveCSS("color", white);
+  await expect(chat).not.toHaveCSS("color", white);
+
+  await page.mouse.wheel(0, -3000);
+  await expect(menu).toHaveCSS("color", white);
+  await expect(chat).toHaveCSS("color", white);
+});
 
 /** The middle of what is drawn, and how wide it is. */
 const middleOf = async (at: Locator) =>
