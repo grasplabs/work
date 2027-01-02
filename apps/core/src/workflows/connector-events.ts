@@ -730,13 +730,16 @@ export const pumpConnectorEvents = async (
     elapsedMs: Date.now() - started,
   });
   const again = at.getTime() + backlogAgainMs;
+  const until =
+    Math.floor(at.getTime() / clockPeriods.minute) * clockPeriods.minute +
+    soonerUntilMs;
   // Asked for even where a sooner run started nothing: what it left waits
   // for room (`roomBeyondMinute`), which any run that ends may make. A run
   // that took longer than the wait is followed at once: by now, then.
   return triggers.left.size > 0 &&
     !triggers.retried &&
     settled.triggered.length === 0 &&
-    Math.max(again, Date.now()) % clockPeriods.minute < soonerUntilMs
+    Math.max(again, Date.now()) < until
     ? new Date(again)
     : undefined;
 };

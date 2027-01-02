@@ -3898,44 +3898,73 @@ describe("a minute's delivery", () => {
       Array.from({ length: 30 }, (_, at) => mail(busy, `conv-${at}`))
     );
     const minuteMs = 60_000;
-    const slot = Math.floor(Date.now() / minuteMs) * minuteMs;
+    const slot = (Math.floor(Date.now() / minuteMs) + 3) * minuteMs;
     const at = new Date(slot + 1000);
     const soon = new Date(at.getTime() + 5000);
     const mostLive = maxLiveRunsPerPrincipal - startsPerMinute;
-    await pumpConnectorEvents(env, at);
-    const first = await liveOf(trigger);
-    const full = await pumpConnectorEvents(env, at, true);
-    const whileFull = await liveOf(trigger);
-    // One that would begin in the minute's last seconds isn't asked for.
-    const late = await pumpConnectorEvents(env, new Date(slot + 40_000), true);
-    // One fewer than a sooner run may fill up to goes on.
-    await stop(admin, workflow, first.slice(mostLive - 1));
-    const again = await pumpConnectorEvents(env, at, true);
-    const sooner = await liveOf(trigger);
-    await pumpConnectorEvents(env, at);
-    const next = await liveOf(trigger);
-    const { attempts } = await outboxOf(busy);
+    vi.useFakeTimers({ toFake: ["Date"], now: slot + 1000 });
+    try {
+      await pumpConnectorEvents(env, at);
+      const first = await liveOf(trigger);
+      const full = await pumpConnectorEvents(env, at, true);
+      const whileFull = await liveOf(trigger);
+      // One that would begin in the minute's last seconds isn't asked for.
+      vi.setSystemTime(slot + 40_000);
+      const late = await pumpConnectorEvents(
+        env,
+        new Date(slot + 40_000),
+        true
+      );
+      // Nor after a slow run finishing at second 45, a late start in the
+      // last five seconds, or a run finishing across the minute boundary.
+      vi.setSystemTime(slot + 45_000);
+      const slow = await pumpConnectorEvents(env, at, true);
+      vi.setSystemTime(slot + 56_000);
+      const lastFive = await pumpConnectorEvents(
+        env,
+        new Date(slot + 56_000),
+        true
+      );
+      vi.setSystemTime(slot + minuteMs + 1000);
+      const crossed = await pumpConnectorEvents(env, at, true);
+      // One fewer than a sooner run may fill up to goes on.
+      vi.setSystemTime(slot + 1000);
+      await stop(admin, workflow, first.slice(mostLive - 1));
+      const again = await pumpConnectorEvents(env, at, true);
+      const sooner = await liveOf(trigger);
+      await pumpConnectorEvents(env, at);
+      const next = await liveOf(trigger);
+      const { attempts } = await outboxOf(busy);
 
-    expect({
-      first: first.length > mostLive && first.length <= startsPerMinute,
-      full,
-      whileFull: whileFull.length - first.length,
-      late,
-      again,
-      sooner: sooner.length,
-      next: next.length - sooner.length,
-      // No event was held back, by either.
-      attempts,
-    }).toStrictEqual({
-      first: true,
-      full: soon,
-      whileFull: 0,
-      late: undefined,
-      again: soon,
-      sooner: mostLive,
-      next: first.length,
-      attempts: 0,
-    });
+      expect({
+        first: first.length > mostLive && first.length <= startsPerMinute,
+        full,
+        whileFull: whileFull.length - first.length,
+        late,
+        slow,
+        lastFive,
+        crossed,
+        again,
+        sooner: sooner.length,
+        next: next.length - sooner.length,
+        // No event was held back, by either.
+        attempts,
+      }).toStrictEqual({
+        first: true,
+        full: soon,
+        whileFull: 0,
+        late: undefined,
+        slow: undefined,
+        lastFive: undefined,
+        crossed: undefined,
+        again: soon,
+        sooner: mostLive,
+        next: first.length,
+        attempts: 0,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves an event a run asked for sooner couldn't start to the minute's own run, which alone holds it back", async () => {
