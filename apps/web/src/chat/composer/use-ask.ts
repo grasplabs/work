@@ -108,29 +108,30 @@ import { whyNotSent } from "./why-not-sent.ts";
 // and back in the first it has them again (the chat a question here just
 // made takes what was typed meanwhile).
 
-/** The types whose bytes are their text, which core reads as UTF-8. */
-const textTypes: ReadonlySet<ChatFileType> = new Set([
-  "md",
-  "txt",
-  "csv",
-  "json",
-]);
-
 /** The bytes of a UTF-8 byte order mark, which core leaves out of the text it counts. */
 const byteOrderMarkBytes = 3;
 
-/** The most bytes core may take of a file of `type`. */
-const mostBytesOf = (type: ChatFileType): number =>
-  textTypes.has(type)
-    ? chatFileTextMaxBytes + byteOrderMarkBytes
-    : chatFileMaxBytes;
+/** The most bytes core may take of a text file, which it reads as UTF-8. */
+const textFileMaxBytes = chatFileTextMaxBytes + byteOrderMarkBytes;
+
+/** The most bytes core may take of each supported file type. */
+const mostBytesByType: Readonly<Record<ChatFileType, number>> = {
+  pdf: chatFileMaxBytes,
+  docx: chatFileMaxBytes,
+  xlsx: chatFileMaxBytes,
+  pptx: chatFileMaxBytes,
+  md: textFileMaxBytes,
+  txt: textFileMaxBytes,
+  csv: textFileMaxBytes,
+  json: textFileMaxBytes,
+};
 
 /** Why core wouldn't take `file`, as core says it, before it is sent at all. */
 export const problemOf = (file: File): string | undefined => {
   const type = chatFileTypeOf(file.name);
   const most =
     pictureType(file) === undefined
-      ? type && mostBytesOf(type)
+      ? type && mostBytesByType[type]
       : chatPictureMaxBytes;
   if (most === undefined) {
     return failureText(agentErrors.create("agent.file_unsupported"));

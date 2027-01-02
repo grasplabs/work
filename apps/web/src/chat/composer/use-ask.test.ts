@@ -2,6 +2,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatFileMaxBytes,
   chatFileTextMaxBytes,
+  chatPictureMaxBytes,
 } from "@grasp-os/shared/chat-files";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -110,8 +111,9 @@ describe("draft cleanup after a starter send succeeds", () => {
 const fileOf = (name: string, bytes: number, start = "") =>
   new File([start, new Uint8Array(bytes).fill(0x61)], name);
 
-describe("picking a file core would refuse for its size", () => {
+describe("picking a file core would refuse", () => {
   const tooLarge = failureText(agentErrors.create("agent.file_too_large"));
+  const unsupported = failureText(agentErrors.create("agent.file_unsupported"));
 
   it.each(["notes.txt", "rows.CSV", "plan.md", "data.json"])(
     "refuses %s past the text core keeps, counted in bytes",
@@ -132,8 +134,37 @@ describe("picking a file core would refuse for its size", () => {
     }
   );
 
-  it("takes a PDF or Office file up to its own limit, as its text may be short", () => {
-    expect(problemOf(fileOf("scan.pdf", chatFileMaxBytes))).toBeUndefined();
-    expect(problemOf(fileOf("scan.pdf", chatFileMaxBytes + 1))).toBe(tooLarge);
+  it.each(["scan.pdf", "brief.docx", "budget.xlsx", "deck.pptx"])(
+    "takes %s up to its own limit, as its text may be short",
+    (name) => {
+      expect(problemOf(fileOf(name, chatFileMaxBytes))).toBeUndefined();
+      expect(problemOf(fileOf(name, chatFileMaxBytes + 1))).toBe(tooLarge);
+    }
+  );
+
+  it("takes a picture up to its own limit", () => {
+    expect(problemOf(fileOf("photo.png", chatPictureMaxBytes))).toBeUndefined();
+    expect(problemOf(fileOf("photo.png", chatPictureMaxBytes + 1))).toBe(
+      tooLarge
+    );
+    expect(
+      problemOf(
+        new File([new Uint8Array(chatPictureMaxBytes)], "pasted", {
+          type: "image/png",
+        })
+      )
+    ).toBeUndefined();
+    expect(
+      problemOf(
+        new File([new Uint8Array(chatPictureMaxBytes + 1)], "pasted", {
+          type: "image/png",
+        })
+      )
+    ).toBe(tooLarge);
+  });
+
+  it("refuses an unsupported file", () => {
+    expect(problemOf(fileOf("setup.exe", 10))).toBe(unsupported);
+    expect(problemOf(fileOf("notes", 10))).toBe(unsupported);
   });
 });
