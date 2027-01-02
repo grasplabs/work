@@ -1,6 +1,6 @@
 import { toast } from "@grasp-os/ui/components/toast";
 import { useI18n } from "@grasp-os/ui/lib/i18n";
-import { focusRing } from "@grasp-os/ui/lib/styles";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   media,
@@ -225,7 +225,7 @@ export const TitleEdit = ({
         }}
         ref={name}
         type="button"
-        {...stylex.props(styles.name, focusRing)}
+        {...stylex.props(styles.name, focusRingText)}
       >
         {children}
       </button>

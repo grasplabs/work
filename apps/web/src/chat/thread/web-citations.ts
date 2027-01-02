@@ -3,6 +3,8 @@ import { parseMarkdown } from "@grasp-os/ui/components/markdown";
 
 import { plainWordsOf } from "../markdown-words.ts";
 import type { MarkdownNode } from "../markdown-words.ts";
+import { linkReader } from "./answer-links.ts";
+import type { DefinitionNode, LinkNode } from "./answer-links.ts";
 
 // An answer's links to the pages its web searches found, as numbered
 // citations. Only an exact address a successful search of this answer gave
@@ -153,34 +155,7 @@ interface PageLink {
   page: WebPage;
 }
 
-type LinkNode = Extract<MarkdownNode, { type: "link" | "linkReference" }>;
-type DefinitionNode = Extract<MarkdownNode, { type: "definition" }>;
-
-/** The answer's links and definitions, as Markdown reads them: not its code or pictures. */
-const linksOf = (body: string) => {
-  const addresses = new Map<string, string>();
-  const definitions: DefinitionNode[] = [];
-  const links: { node: LinkNode; url: () => string | undefined }[] = [];
-  const visit = (node: MarkdownNode) => {
-    if (node.type === "definition") {
-      definitions.push(node);
-      if (!addresses.has(node.identifier)) {
-        addresses.set(node.identifier, node.url);
-      }
-    } else if (node.type === "link") {
-      links.push({ node, url: () => node.url });
-    } else if (node.type === "linkReference") {
-      links.push({ node, url: () => addresses.get(node.identifier) });
-    }
-    if ("children" in node) {
-      for (const child of node.children) {
-        visit(child);
-      }
-    }
-  };
-  visit(parseMarkdown(body));
-  return { definitions, links };
-};
+const linksOf = linkReader(parseMarkdown);
 
 /** The answer's links to `pages`. */
 const linksTo = (
@@ -188,7 +163,7 @@ const linksTo = (
   pages: ReadonlyMap<string, WebPage>
 ): PageLink[] =>
   linksOf(body).links.flatMap(({ node, url }) => {
-    const page = pages.get(url() ?? "");
+    const page = pages.get(url ?? "");
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     return page === undefined || start === undefined || end === undefined
@@ -305,7 +280,7 @@ export const withAddresses = (
     }
   }
   for (const { node, url } of links) {
-    const id = url() ?? "";
+    const id = url ?? "";
     const address = addressOf(id);
     // A reference to a page is put right by its definition, unless inlined for
     // a multi-turn export where separate answers could reuse `[1]`.

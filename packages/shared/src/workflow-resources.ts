@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import type { BusinessProcess } from "./business-processes.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
@@ -506,15 +505,22 @@ export const workflowParamsEditSchema = z
 
 /**
  * A parameter's configuration, as its members read it: its label, whether
- * it is sensitive, and its value, never a sensitive one's (`set` says
- * whether one is set).
+ * it is sensitive, and its value and its default, never a sensitive one's
+ * (`set` and `hasDefault` say whether there is one).
  */
 export interface WorkflowParamSetting {
   name: string;
   label: string;
   sensitive: boolean;
-  /** Whether a value is set; otherwise its default applies. */
+  /** Whether a value is set; otherwise its default applies, where it has one. */
   set: boolean;
+  /**
+   * Whether it can be left unset, and so be put back to its default. One
+   * that can't has to be set before the workflow can start.
+   */
+  hasDefault: boolean;
+  /** Its default, for a parameter that has one and isn't sensitive; null otherwise. */
+  defaultValue: unknown;
   /** The value set, for a parameter that isn't sensitive; null otherwise. */
   value: unknown;
   /** Its JSON Schema, as the current version seals it; null if unknown. */
@@ -760,11 +766,6 @@ export interface WorkflowResource {
   liveLabel: string | null;
   /** The caller's role in it. */
   role: MemberRole;
-  /**
-   * The business process it serves, if a builder set one: what the UI
-   * shows its icon for and groups it by. It grants nothing.
-   */
-  process: BusinessProcess | null;
   /**
    * Whether a builder paused it: it starts no runs until resumed, and
    * runs already going go on.
@@ -1272,11 +1273,6 @@ export interface WorkflowResourcesApi {
    */
   list: () => Promise<ListedWorkflowResource[]>;
   get: (id: string) => Promise<WorkflowResource>;
-  /**
-   * Sets the business process it serves (`businessProcessSchema`), or
-   * clears it with null; for its builders, audited.
-   */
-  setProcess: (id: string, process: unknown) => Promise<WorkflowResource>;
   /**
    * Sets the name people see for it (`workflowTitleSchema`), or clears it
    * with null or an empty one; for its builders, audited with the title

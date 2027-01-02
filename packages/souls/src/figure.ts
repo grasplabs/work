@@ -4,19 +4,26 @@
 import { acts, span } from "#engine/film/acts.js";
 import { createSoul } from "#engine/film/soul.js";
 import type { Run, Shot, Soul } from "#engine/film/soul.js";
-import { USUAL, lens } from "#engine/frame.js";
-import type { Camera, Lens } from "#engine/frame.js";
+import { USUAL } from "#engine/frame.js";
+import type { Lens } from "#engine/frame.js";
 import { nameOf, partsOf } from "#engine/mix.js";
 import { fine, takePlace, warm } from "#engine/theatre.js";
 import type { Brush } from "#engine/theatre.js";
 import { hold, release } from "#engine/who.js";
 
-import { cardGone, goes, watchCard } from "./card.ts";
+import { goes, watchCard } from "./card.ts";
 import { silver } from "./design.ts";
 import type { SoulDesign } from "./design.ts";
 import { createBearing, rounds } from "./doing.ts";
 import type { ActName, Doing } from "./doing.ts";
-import { framingOf, grounds, nightAt, within } from "./ground.ts";
+import {
+  framingOf,
+  grounds,
+  headFraming,
+  lensOn,
+  nightAt,
+  within,
+} from "./ground.ts";
 import type { Ground } from "./ground.ts";
 
 const { abs, exp, max, min, round, trunc } = Math;
@@ -44,27 +51,10 @@ export interface Entrance {
   over: () => number;
 }
 
-/** One that stands on a page by itself, for a scene it goes to with others (hug.ts). */
-export interface Lender {
-  /** It is drawn, and nothing plays that has to come to its end first. */
-  readonly ready: boolean;
-  /** Who it is, how it is seen in its square, how large that is and where its middle is in the window, in px. */
-  stands: () => {
-    soul: Soul;
-    camera: Camera;
-    side: number;
-    x: number;
-    y: number;
-  };
-  /** It is out: until it is back nobody draws it here. */
-  lend: () => void;
-  /** It is back, and stands here as it stood. `drawn`: told once it can be seen here again, or where it can't be for now. */
-  back: (drawn?: () => void) => void;
-}
-export const lenders = new WeakMap<HTMLCanvasElement, Lender>();
-
 /** A figure at work: `mountFigure` makes one. */
 export interface Figure {
+  /** Who stands there now: the one before, until the next is ready. */
+  readonly soul: Soul | undefined;
   /** It has been drawn. */
   readonly drawn: boolean;
   /** The act under way. */
@@ -72,6 +62,8 @@ export interface Figure {
   /** It is drawn, and at ease: nothing plays, it looks at nobody and its eyes are open, or it sleeps. */
   readonly settled: boolean;
   wave: () => void;
+  /** Shows a little life, unless it is busy: it blinks, and often looks beside it as well. */
+  stir: () => void;
   /** Has it come in so; omitted or undefined: it stands there at once. */
   enter: (entrance?: Entrance) => void;
   /** Looks that way, from -1 to 1 each, as much as `on` says. */
@@ -140,7 +132,7 @@ export const mountFigure = (
   const names = [name];
   const ground = grounds[under];
   const seen = framingOf(name, under);
-  let camera = lens(seen.view, ground.foot, seen.mid);
+  let camera = lensOn(name, under);
   let kept = within(name, seen.view, ground);
   let random = (seed * 48_271) % 2_147_483_647;
   const chance = () => {
@@ -172,19 +164,8 @@ export const mountFigure = (
   /** It turns into another, or is about to. */
   let changing = false;
   let gone = false;
-  /** It plays somewhere else (hug.ts). */
-  let lent = false;
   /** Its first picture has been told. */
   let told = false;
-  /** Who waits for it to be drawn here again. */
-  let waits: (() => void) | undefined;
-  /** Tells who waits. While it is painted, that is as soon as this round of pictures is there. */
-  const answer = () => {
-    if (waits !== undefined) {
-      queueMicrotask(waits);
-      waits = undefined;
-    }
-  };
 
   const bearing = createBearing();
   let loud = 0;
@@ -197,6 +178,24 @@ export const mountFigure = (
   });
   /** Goes over to how the other one is seen, as it turns into that. */
   const reframe = (seconds: number) => {
+    if (under === "none") {
+      // Follow the morphing rig's head directly so the camera stays in step
+      // with the shape instead of racing ahead before the rig starts moving.
+      const to =
+        soul === undefined ? framingOf(name, under) : headFraming(soul);
+      if (
+        to.view === seen.view &&
+        to.mid === seen.mid &&
+        to.deep === seen.deep
+      ) {
+        return;
+      }
+      seen.view = to.view;
+      seen.mid = to.mid;
+      seen.deep = to.deep;
+      camera = lensOn(name, under, seen);
+      return;
+    }
     const to = framingOf(name, under);
     const far = to.view - seen.view;
     if (far === 0) {
@@ -205,10 +204,11 @@ export const mountFigure = (
     const step = abs(far) < 0.001 ? 1 : 1 - exp(-seconds * 3.4);
     seen.view += far * step;
     seen.mid += (to.mid - seen.mid) * step;
-    camera = lens(seen.view, ground.foot, seen.mid);
+    seen.deep += (to.deep - seen.deep) * step;
+    camera = lensOn(name, under, seen);
   };
   const paint = (brush: Brush) => {
-    if (soul === undefined || lent) {
+    if (soul === undefined) {
       return;
     }
     // As sharp as the screen, and a small one on a coarse screen as sharp as on a fine one.
@@ -231,10 +231,10 @@ export const mountFigure = (
       height,
       unit: (side / seen.view) * (shot.zoom ?? 1),
       night,
+      floor: under !== "none",
       reach: ground.reach,
       sides: ground.sides,
     });
-    answer();
     if (!told) {
       told = true;
       queueMicrotask(() => {
@@ -258,9 +258,16 @@ export const mountFigure = (
   };
   const lead: Parameters<Soul["lead"]>[0] = (_, p) => {
     bearing.lead(p, night);
+    if (under === "none") {
+      // Its body can't be seen to shift its weight, which would carry its head out of the middle.
+      Object.assign(p, { leanX: 0, tilt: 0, x: 0 });
+    }
   };
   const make = () => {
     soul = createSoul(name, { seed });
+    if (under === "none") {
+      soul.put({ only: 1 });
+    }
     soul.lead(lead);
     bearing.begin(doing);
     // It slept already: nobody sees it close its eyes.
@@ -293,11 +300,9 @@ export const mountFigure = (
       act = null;
       canvas.width = 1;
       canvas.height = 1;
-      answer();
     },
     failed: () => {
       goes();
-      answer();
     },
   });
   watchCard();
@@ -420,45 +425,10 @@ export const mountFigure = (
     return seconds;
   };
 
-  lenders.set(canvas, {
-    get ready() {
-      return (
-        soul !== undefined &&
-        seat.painted > 0 &&
-        entrance === undefined &&
-        act === null &&
-        !changing &&
-        doing !== "sleeping"
-      );
-    },
-    stands: () => {
-      const { left, top, width, height } = host.getBoundingClientRect();
-      soul ??= createSoul(name, { seed });
-      return {
-        soul,
-        camera: camera(1),
-        side: width,
-        x: left + width / 2,
-        y: top + height / 2,
-      };
-    },
-    lend: () => {
-      lent = true;
-      soul?.lead(null);
-    },
-    back: (drawn) => {
-      lent = false;
-      again();
-      ease();
-      waits = drawn;
-      seat.ask();
-      if (!seat.live || cardGone()) {
-        answer();
-      }
-    },
-  });
-
   return {
+    get soul() {
+      return soul;
+    },
     get drawn() {
       return seat.painted > 0;
     },
@@ -482,16 +452,28 @@ export const mountFigure = (
         act === null &&
         watching < 0.03 &&
         t > 0.4 &&
-        t - eased > 1.4 &&
+        t - eased > 0.6 &&
         face.L.open > 0.97 &&
         abs(face.gazeX) < 0.25 &&
+        abs(face.gazeY) < 0.25 &&
         abs(head.yaw) < 0.16 &&
+        abs(head.pitch) < 0.12 &&
         turning.skin > 4
       );
     },
     wave: () => {
       if (doing !== "sleeping" && entrance === undefined) {
         start("wave");
+      }
+    },
+    stir: () => {
+      if (
+        doing === "idle" &&
+        soul?.acting.length === 0 &&
+        entrance === undefined &&
+        !changing
+      ) {
+        start(chance() < 0.55 ? "glance" : "blink");
       }
     },
     enter: (next) => {
@@ -537,7 +519,7 @@ export const mountFigure = (
       }
     },
     step: (seconds) => {
-      if (!seat.live || lent) {
+      if (!seat.live) {
         return;
       }
       if (seat.painted > 0) {
@@ -557,10 +539,8 @@ export const mountFigure = (
     },
     stop: () => {
       gone = true;
-      lenders.delete(canvas);
       seat.leave(soul);
       soul = undefined;
-      answer();
     },
   };
 };

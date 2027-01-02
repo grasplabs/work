@@ -12,12 +12,6 @@ import {
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@grasp-os/ui/components/dropdown-menu";
-import {
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -37,10 +31,6 @@ import {
 import {
   AppWindowIcon,
   ArchiveIcon,
-  EllipsisIcon,
-  Icon,
-  Maximize2Icon,
-  RefreshCwIcon,
   SparklesIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -58,11 +48,7 @@ import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { useCore } from "../core/use-core.ts";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
-import {
-  ShareWithTeam,
-  showsUnpublishedChanges,
-  UnpublishedChanges,
-} from "../drafts/share-with-team.tsx";
+import { ShareWithTeam } from "../drafts/share-with-team.tsx";
 import { useMembersRead } from "../drafts/sharing.tsx";
 import type { MembersRead } from "../drafts/sharing.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
@@ -72,7 +58,8 @@ import { ItemBar } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUpBar } from "../frame/setting-up.tsx";
 import { StudioShell } from "../frame/studio-frame.tsx";
-import { appHref, isSubPath, pageHref } from "../pages/app-address.ts";
+import { StudioSettings } from "../frame/studio-settings.tsx";
+import { appHref, isSubPath } from "../pages/app-address.ts";
 import type { FrameHelp } from "../pages/call-failed.tsx";
 import { takeCardPicture } from "../pages/card-picture.ts";
 import { draftRule } from "../pages/draft-rule.ts";
@@ -136,12 +123,12 @@ const AppPlanView = lazy(async () => {
 
 // An App's workspace, where its builders change it, at the App's own
 // address (/apps/$app): its people get the App itself there. One bar, the
-// App's (frame/item-shell.tsx): its views at its start, Preview, Code,
-// Data and General (studio-views.tsx), the preview's own controls in its
-// middle (preview-controls.tsx), Share, and Publish, the page's one main
-// action (drafts/share-with-team.tsx), which says where it stands. The
-// sidebar stays the product's own. General is the App's settings, whose
-// own tabs open their sections (app-settings.tsx). The main area
+// App's (frame/item-shell.tsx): its views at its start, Preview, Code and
+// Data (studio-views.tsx), the preview's own controls in its middle
+// (preview-controls.tsx), then Settings, Share, and Publish, the page's one
+// main action (drafts/share-with-team.tsx), which says where it stands. The
+// sidebar stays the product's own. Settings, whose own tabs open their
+// sections (app-settings.tsx), opens and closes by its icon. The main area
 // always shows the App: an App with no page yet asks what it should do
 // (app-start.tsx), and one just made says what to do next, once
 // (made-tip.ts).
@@ -157,10 +144,10 @@ const AppPlanView = lazy(async () => {
 // real data, as /apps/$app runs it. Data shows its real records and Code
 // its files. An App that is live with nothing changed over it opens on
 // Live, any other on the draft (`OpensOn`, workspace-search.ts). Code and
-// Data offer the switch on the line of changes or in
-// More, which holds Fix with Grasp in every view. A banner warns that changes to live data are real. The App's
-// link is set in Settings, the chat opens as a page from its own head,
-// and the App full page from the preview's controls. The chat that builds
+// Data offer the switch in the bar too. A banner warns that changes to
+// live data are real. The App's link is set in Settings, the chat opens as
+// a page from its own head, and the App in a tab of its own from the
+// preview's controls. The chat that builds
 // it is Grasp's own (chat/global-chat.tsx), about this App
 // (chat/chat-subject.ts): the App's chat, docked open
 // beside the workspace, and the person's own while it shows Live.
@@ -168,10 +155,9 @@ const AppPlanView = lazy(async () => {
 // Publishing is what gives the team the changes, and sharing is who the
 // team is: Share asks who gets the App, Publish says where it stands and
 // makes the changes live, or the version live again as it is where a
-// Grasp update left it unable to open; once shared and live, a line
-// under the bar says how many changes only its builders see, with Undo
-// (drafts/share-with-team.tsx). The
-// chat's agent never publishes or shares.
+// Grasp update left it unable to open, or discards what only its builders
+// see (drafts/share-with-team.tsx). The chat's agent never publishes or
+// shares.
 // History, in Settings, steps the changes back and goes back to an
 // earlier version (drafts/draft-history.tsx); its Preview opens a
 // checkpoint or a version here, read-only (`?point=`, `?version=`).
@@ -236,69 +222,11 @@ const styles = stylex.create({
 });
 
 /**
- * What else the workspace does, in every view of it: the preview's Reload
- * and full page, which its controls have no room for on a phone
- * (`preview`), and Fix with Grasp (`fix`), whatever the page says of the App.
- */
-const MoreMenu = ({
-  preview,
-  fix,
-}: {
-  preview: PreviewControlsProps | undefined;
-  fix: OfferedFix;
-}) => {
-  const { t } = useLingui();
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button aria-label={t`More`} variant="ghost" size="icon-xs">
-          <Icon icon={EllipsisIcon} />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {preview === undefined ? null : (
-          <DropdownMenuItem
-            icon={RefreshCwIcon}
-            onSelect={() => {
-              preview.onReload();
-            }}
-          >
-            {t`Reload`}
-          </DropdownMenuItem>
-        )}
-        {preview?.opens === undefined ? null : (
-          <DropdownMenuItem asChild icon={Maximize2Icon}>
-            {/* Outside the shell: a document of its own. */}
-            <a
-              href={pageHref(
-                { root: preview.opens, sub: preview.opens },
-                preview.at ?? "/"
-              )}
-            >
-              {t`Open full page`}
-            </a>
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem
-          disabled={fix.unavailable !== undefined}
-          icon={SparklesIcon}
-          onSelect={() => {
-            fix.onFix();
-          }}
-        >
-          {t`Fix with Grasp`}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-};
-
-/**
  * Which version the workspace shows, and the one thing that says whose data
  * it runs on: Draft always on made-up data, Live always on the person's
  * own, where changes are real. There in every view for who builds the App,
  * Live out of use until it is published (`published`), saying why. Each choice is a new history
- * entry, at the address of Publish's live link; from General, which has
+ * entry, at the address of Publish's live link; from Settings, which has
  * nothing of either version's to show, it leads to Preview. A press on the
  * version that shows says what it is, on a phone too; one that leads to the
  * other says nothing over what opens, which may have something to say.
@@ -350,7 +278,30 @@ const PreviewVersion = ({
   );
 };
 
-/** The workspace's bar: the App's one bar, with the preview's controls, Share and Publish. */
+/** The App's settings, opened in place of its views and closed to its preview, keeping the version shown and the preview's width. */
+const AppSettingsButton = ({ open }: { open: boolean }) => {
+  const { t } = useLingui();
+  const navigate = useNavigate({ from: "/apps/$app" });
+  const held = useWorkspaceSearch();
+  return (
+    <StudioSettings
+      label={t({ message: "Settings", context: "an app's workspace view" })}
+      onOpenChange={(next) => {
+        void navigate({
+          replace: true,
+          search: {
+            env: held.env,
+            width: held.width,
+            view: next ? "settings" : undefined,
+          },
+        });
+      }}
+      open={open}
+    />
+  );
+};
+
+/** The workspace's bar: the App's one bar, with the preview's controls, Settings, Share and Publish. */
 const WorkspaceBar = ({
   app,
   back,
@@ -399,9 +350,7 @@ const WorkspaceBar = ({
     <ItemBar
       actions={
         <>
-          {repair === undefined ? null : (
-            <MoreMenu fix={repair} preview={previewing ? preview : undefined} />
-          )}
+          <AppSettingsButton open={view === "settings"} />
           {shares ? (
             <ShareWithTeam
               app={app}
@@ -1176,43 +1125,6 @@ const useReadAgainOnNewBase = (app: App, base: number | null | undefined) => {
 };
 
 /**
- * Whether the line of changes only its builders see shows under the bar
- * (`changesLine`), over the builders' own version (`mine`), and the draft
- * the preview shows (`previewed`): none until whether the line shows is
- * known, the first time. That waits on who uses the App (`members`),
- * read apart from the draft, while that read is on its way: a line coming
- * in once the preview shows would push the page down under the person's
- * pointer. A read that failed shows the preview without the line.
- */
-const useChangesLine = ({
-  app,
-  draft,
-  members,
-  mine,
-}: {
-  app: App;
-  draft: Draft | undefined;
-  members: MembersRead;
-  mine: boolean;
-}): { changesLine: boolean; previewed: Draft | undefined } => {
-  const waits =
-    mine &&
-    members === undefined &&
-    app.currentVersion !== null &&
-    hasChanges(draft);
-  const [known, setKnown] = useState(false);
-  if (!known && draft !== undefined && !waits) {
-    setKnown(true);
-  }
-  const shared = members?.state === "ready" ? members.data : [];
-  return {
-    changesLine:
-      mine && showsUnpublishedChanges(app.currentVersion, draft, shared),
-    previewed: known ? draft : undefined,
-  };
-};
-
-/**
  * Why the builders' preview starts as it mounts (`PreviewStartReason`):
  * opened, or started again by the person, with Reload (`reloads`) or a
  * reset of its test data (`resets`). Returning from Live opens a fresh frame.
@@ -1473,12 +1385,6 @@ const Building = ({
   const membersRead = useMembersRead({ kind: "app", id: app.id }, shares);
   const { settingUp, onRunning } = useSettingUp({ app, shown, busy, waiting });
   const showing: WorkspaceEnv = theirs ? "live" : "draft";
-  const { changesLine, previewed } = useChangesLine({
-    app,
-    draft,
-    members: membersRead,
-    mine: !theirs && sharesApp(app),
-  });
   // The frame that shows: Reload asks the team's version first.
   const frame = useRef<FrameGuard>(null);
   const start = usePageLinked(app.id);
@@ -1494,7 +1400,7 @@ const Building = ({
         theirs,
         settingUp,
         shown,
-        draft: previewed,
+        draft,
       }),
     }
   );
@@ -1549,14 +1455,6 @@ const Building = ({
         />
       }
     >
-      {changesLine && draft !== undefined ? (
-        <UnpublishedChanges
-          subject={{ kind: "app", id: app.id }}
-          draft={draft}
-          onChanged={reread}
-          running={busy}
-        />
-      ) : null}
       <WorkspaceResourcesBanner
         app={app}
         identity={identity}
@@ -1621,7 +1519,7 @@ const Building = ({
               app={app}
               at={at}
               startWhy={startWhy}
-              draft={previewed}
+              draft={draft}
               frame={frame}
               help={help}
               told={told}

@@ -328,7 +328,7 @@ describe("what a step's card says of it", () => {
       if0: "Urgent",
       if1: "Urgent",
       if2: "Score ≥ 1,250.004",
-      if3: "Kind = refund",
+      if3: "Kind is refund",
       if4: "Urgent is no",
       if7: "Score > My limit",
       if8: "My limit ≤ Score",

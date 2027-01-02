@@ -23,16 +23,20 @@ import {
   holdsMail,
   holdsOtherMail,
   opensWithGreeting,
+  mailSubjectIn,
   pastedIn,
-  subjectFrom,
+  quotesAnother,
 } from "@grasp-os/shared/pasted-mail";
 import { teammateErrors, teammateInputs } from "@grasp-os/shared/teammates";
 import type { Card, Key } from "@grasp-os/shared/teammates";
 import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { z } from "zod";
 
+import { memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
 import { recordBrainReads } from "../brain/search.ts";
+import { languageOf } from "../channels/words.ts";
+import type { ChannelLocale } from "../channels/words.ts";
 import { readHomeReach } from "../home/calls.ts";
 import { chatSession, teammateObject } from "../platform/durable-objects.ts";
 import { requireTeammate, reviewsTeammate } from "../teammates/access.ts";
@@ -162,7 +166,8 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
       parameters: obj({
         state: oneOf(["open", "closed"]),
         limit: opt(int({ minimum: 1, maximum: threadsMax })),
-        days: opt(int({ minimum: 1 })),
+        // No longer than what is closed is kept (teammates/old-drafts.ts).
+        days: opt(int({ minimum: 1, maximum: 365 })),
         about: opt(
           str({
             minLength: 1,
@@ -336,6 +341,26 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 //   the mail and asks for an answer to it is theirs (`pastedIn`). It steers
 //   the reply only where its person checks the teammate's drafts, and no
 //   figure in it is the company's word (`Writing.note`).
+// - Its person's own answer beside a message that doesn't show where it begins
+//   is lost: all of it is the customer's then, and the answer stays open. So
+//   what shows nobody else's address is answered in the chat, and is for the
+//   desk only once the person asks so in a message of its own (`earlier`).
+// - The model says `earlier` of a message that is itself a mail, as it did
+//   the turn before: that changes no reply, and the model is told to hand
+//   that message over by itself. Core doesn't guess it, as "and tell
+//   eve@other.example" shows an address too.
+// - What its owner wants a new Soul's help with becomes a reply, to whom they
+//   say to ask, or the word to change one: "escalate billing to
+//   billing@vendor.example" shows an address, and is long. What was decided on
+//   a message as work (harness.ts `WorkAskedDoc`) holds here too: nothing up to
+//   the last that gave it some is read (`TypedBy`), so no older mail is answered
+//   in its place either. Until it has set work, only a mail that shows its head
+//   is one, whoever checks its drafts: the offer comes before that decision,
+//   and nobody may have been able to make it.
+// - What a colleague says of a reply that is on its owner's desk hands the
+//   same mail over again, and makes a second draft once the first was sent or
+//   put away: it was answered, though they aren't told by which draft
+//   (`Typed.draftId`), and only who checks it has it changed.
 // - A file they gave the chat for something else lands in a draft its
 //   owner reads, or in the reply, because a model, or the mail, named it:
 //   only what came with the mail, or with their word to answer it, goes
@@ -347,10 +372,46 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 // - Somebody has work done they may not: the teammate's own object asks the
 //   rights of its page again (`Teammate.assign`).
 
+/**
+ * What a reply goes out under where its mail names nothing and doesn't show
+ * where it begins (`mailSubjectIn`): its first words may be what the person
+ * said of it, which is not the customer's to read. Fixed words, as whoever
+ * asked sees the subject too, and may not see what the reply was made from.
+ */
+const unnamed: Record<ChannelLocale, string> = {
+  en: "Re: your message",
+  de: "Re: Nachricht",
+  nl: "Re: bericht",
+  es: "Re: mensaje",
+  fr: "Re: message",
+};
+
 /** Fewer words than this, with no mail in them, are about one: "yes, answer it". */
 const wordsLeast = 8;
 const isLong = (text: string): boolean =>
   text.split(/\s+/u).filter((word) => word !== "").length >= wordsLeast;
+
+/** Whether a text shows who else it is from or about: a mail's own head, or an address. */
+type ShowsAnother = (text: string) => boolean;
+const besides = (ours: readonly string[]): ShowsAnother => {
+  const own = new Set(ours.map((each) => each.toLowerCase()));
+  return (text) => quotesAnother(text, own);
+};
+
+/** The mail in `text`, what the person says of it, and what its reply goes out under. */
+const givenIn = (text: string) => {
+  const given = pastedIn(text);
+  return {
+    ...given,
+    subject: mailSubjectIn(text) ?? unnamed[languageOf(given.mail)],
+  };
+};
+
+/** A mail to answer, and the messages it was given in. */
+type Given = ReturnType<typeof givenIn> & {
+  questions: number[];
+  followUp?: string;
+};
 
 /**
  * The mail to answer, of what the person `typed` in the chat, and what they
@@ -358,16 +419,19 @@ const isLong = (text: string): boolean =>
  * one, of which the last then speaks. None where there is no such message.
  * Words that hold no mail are a request only from who `checks` the drafts:
  * anyone else's would leave their own chat for its owner to read because a
- * model took them for one, or for words about a mail pasted before.
- * `questions` are the messages it was given in, whose files may go along.
+ * model took them for one, or for words about a mail pasted before. Theirs are
+ * one where they show somebody else's address (`another`), or, long enough,
+ * stand in a message before the last, and none without `another`. What was
+ * typed up to the last draft has its answer, and after one a long message may
+ * as well be about it: that is asked (`changeIn`). `questions` are the messages
+ * it was given in, whose files may go along.
  */
 const mailIn = (
   typed: readonly Typed[],
   earlier: boolean,
-  checks: boolean
-):
-  | (ReturnType<typeof pastedIn> & { questions: number[]; followUp?: string })
-  | null => {
+  checks: boolean,
+  another: ShowsAnother | null
+): Given | null => {
   const last = typed.at(-1);
   if (last === undefined) {
     return null;
@@ -375,27 +439,28 @@ const mailIn = (
   const { text, question } = last;
   // A second mail is no word of the person's about the first.
   if (!earlier || holdsMail(text)) {
-    return holdsMail(text) ||
-      (checks && (isLong(text) || addressIn(text) !== undefined))
-      ? { ...pastedIn(text), questions: [question] }
+    return holdsMail(text) || another?.(text) === true
+      ? { ...givenIn(text), questions: [question] }
       : null;
   }
   const before = typed.slice(0, -1);
+  const drafted = before.findLastIndex(({ draftId }) => draftId !== undefined);
+  const since = before.slice(drafted + 1);
   const found =
-    before.findLast((each) => holdsMail(each.text)) ??
-    (checks
-      ? before.findLast(
-          (each) => isLong(each.text) || addressIn(each.text) !== undefined
-        )
-      : undefined);
+    since.findLast((each) => holdsMail(each.text)) ??
+    (another === null
+      ? undefined
+      : since.findLast(
+          (each) => another(each.text) || (drafted === -1 && isLong(each.text))
+        ));
   if (found === undefined) {
     return null;
   }
-  const { own, mail } = pastedIn(found.text);
+  const given = givenIn(found.text);
   return {
+    ...given,
     // What anyone else says or attaches since may be meant for their chat alone.
-    own: checks ? [own, text].filter(Boolean).join("\n") : own,
-    mail,
+    own: checks ? [given.own, text].filter(Boolean).join("\n") : given.own,
     questions: checks ? [found.question, question] : [found.question],
     ...(checks ? { followUp: text } : {}),
   };
@@ -426,12 +491,13 @@ const isWord = (text: string): boolean => {
  * draft yet, or the message is itself a mail. `unsure` where anything since
  * may be another mail that shows no head (or another turn stood between them):
  * its words are no instruction, and its answer would go to whoever wrote the
- * one before.
+ * one before. `handed` where that draft is not theirs to check.
  */
 const changeIn = (
   typed: readonly Typed[]
 ):
   | { draftId: string; instruction: string; question: number }
+  | "handed"
   | "unsure"
   | null => {
   const last = typed.at(-1);
@@ -445,6 +511,9 @@ const changeIn = (
     since.some(({ text }) => holdsMail(text))
   ) {
     return null;
+  }
+  if (draftId === null) {
+    return "handed";
   }
   return since.length === 1 && isWord(last.text)
     ? { draftId, instruction: last.text, question: last.question }
@@ -520,49 +589,177 @@ interface Written {
 }
 
 /** What a call of the tool came to: a refusal is told to the model, and kept in the log by its `reason`. */
-type Outcome =
-  | { ok: true; written: Written }
-  | { ok: false; reason: string; message: string };
+type Outcome = { ok: true; written: Written } | Refused;
+interface Refused {
+  ok: false;
+  reason: string;
+  message: string;
+}
+
+/** What the model is told where `earlier` may have been said of a mail by itself, or of words of its own. */
+const itself =
+  "If their last message is itself the mail to answer, call this again without `earlier`. If they mean a text you wrote in this chat, change that here now.";
+
+/** `typed` as its person wrote it: the page puts "[Attachment 1]" in the words for a file, no part of a mail. */
+const withoutFiles = (typed: readonly Typed[]): Typed[] =>
+  typed.map(({ text, ...each }) => ({
+    ...each,
+    text: withoutFileReferences(text, chatFilesPerQuestionMax),
+  }));
+
+/**
+ * What the person asks for by what they `typed`: a mail answered, the draft
+ * that answers the last one changed, or neither, with what the model is told.
+ */
+const askedIn = (
+  typed: readonly Typed[],
+  earlier: boolean,
+  checks: boolean,
+  another: ShowsAnother | null
+): Given | Exclude<ReturnType<typeof changeIn>, string | null> | Refused => {
+  if (typed.length === 0) {
+    return {
+      ok: false,
+      reason: "teammate.no_mail",
+      message:
+        "Nothing was written or changed: their last message says what your work is, and is no mail or word on one. Answer the person here. Where they want a reply drafted, they paste the mail itself after it, with its From and Subject lines; a reply that stands here they change on its card.",
+    };
+  }
+  const found = mailIn(typed, earlier, checks, another);
+  if (found !== null && hasWords(found.mail)) {
+    return found;
+  }
+  const change = earlier ? changeIn(typed) : null;
+  if (change === "unsure") {
+    return {
+      ok: false,
+      reason: "teammate.which_mail",
+      message: `Nothing was changed: what the person wrote since your last reply may be another mail, and the change would go to whoever sent the one before it. ${itself} Otherwise ask which they mean: another mail they paste once more with whom it is from, and the reply that stands there they change on its card.`,
+    };
+  }
+  if (change === "handed") {
+    return {
+      ok: false,
+      reason: "teammate.not_reviewer",
+      message: `Nothing was written or changed: your reply to their last mail went to whoever checks your drafts, and only they can have it changed, on its card. ${itself} Otherwise tell the person so.`,
+    };
+  }
+  if (change !== null) {
+    return change;
+  }
+  return {
+    ok: false,
+    reason: "teammate.no_mail",
+    message:
+      another === null
+        ? "There is no mail in that message. Where they want an answer to what stands in it, write that here now, with all they want said and asked in it. Set `earlier` if the mail stands in a message before it, or, for a draft, ask the person to paste it with its From and Subject lines."
+        : "There is no mail in that message. Where they want an answer to what stands in it, write that here now, with all they want said and asked in it. Set `earlier` if the mail stands in a message before it, or ask the person to paste it.",
+  };
+};
+
+/**
+ * What shows a mail of `userId`'s beside its own head, with the addresses
+ * `ours`, by the teammate `row` as core finds it now: null for nothing. Only
+ * somebody's who checks its drafts, and only once it has set work.
+ */
+const showsAnother = (
+  row: Awaited<ReturnType<typeof requireTeammate>>,
+  userId: string,
+  ours: readonly string[]
+): ShowsAnother | null =>
+  row.role !== "" && reviewsTeammate(row, userId) ? besides(ours) : null;
+
+/**
+ * Whether the tool of teammate `teammateId` has anything to say of what
+ * `personId` typed (`said`): it is offered only then, as a call that finds no
+ * mail costs a request, and the model tells the person of it. By the same
+ * reading a call goes by (`askedIn`), so the two never part: where a mail or a
+ * draft is there, but may not be written or changed, the call is what says
+ * why, also of a last message that gives it its work, which is decided only
+ * after this. It settles nothing else, as each call reads the chat and their
+ * rights again.
+ */
+export const hasDeskWork = async (
+  env: Env,
+  personId: string,
+  teammateId: Key["teammateId"],
+  said: readonly Typed[],
+  checks: boolean
+): Promise<boolean> => {
+  const typed = withoutFiles(said);
+  const has = (another: ShowsAnother | null): boolean =>
+    [false, true].some((earlier) => {
+      const asks = askedIn(typed, earlier, checks, another);
+      return !("ok" in asks) || asks.reason !== "teammate.no_mail";
+    });
+  if (has(null)) {
+    return true;
+  }
+  // Whose an address is, and whether it has set work, counts only where no
+  // mail's own head shows it.
+  const isNamed = typed.some(({ text }) => besides([])(text));
+  if (
+    !checks ||
+    (!isNamed && !typed.slice(0, -1).some(({ text }) => isLong(text)))
+  ) {
+    return false;
+  }
+  const person = isNamed ? await memberOf(env, personId) : undefined;
+  if (isNamed && person === undefined) {
+    return false;
+  }
+  try {
+    const row = await requireTeammate(env, personId, { teammateId });
+    const ours =
+      person === undefined || row.role === ""
+        ? []
+        : await addressesOf(env, person);
+    return has(showsAnother(row, personId, ours));
+  } catch (error) {
+    if (teammateErrors.codeOf(error) === undefined) {
+      throw error;
+    }
+    // Theirs to ask no more: the turn itself says so.
+    return false;
+  }
+};
 
 /**
  * Has `draftId` written again as `instruction` says, by the rights of its
  * card's own Redraft; still being written, it starts over with that. Once
- * more where it was finished just as it was asked.
+ * more where it was finished just as it was asked, but only while the same
+ * people check the teammate's drafts as when the caller looked: `generation`
+ * is the one it read them with.
  */
 const changed = async (
   env: Env,
   person: Pick<Member, "userId" | "staff">,
-  teammateId: Key["teammateId"],
+  by: Pick<Key, "teammateId" | "generation">,
   { draftId, instruction }: { draftId: string; instruction: string },
   again = true
 ): Promise<Outcome> => {
   const { userId } = person;
-  const { generation } = await requireTeammate(
-    env,
-    userId,
-    { teammateId },
-    "review"
-  );
-  const teammate = teammateObject(env, teammateId);
-  const key = { teammateId, generation, draftId };
-  const { card } = await teammate.draftForChat(userId, key);
-  if (card.state !== "writing" && !card.actions.includes("redraft")) {
-    return {
-      ok: false,
-      reason: "teammate.settled",
-      message:
-        "Nothing was changed: that reply was approved, sent or put away, or you may not write to them any more. Say so, and that they can look at it on its card.",
-    };
-  }
-  const asks = teammateInputs.redraft.safeParse({
-    ...key,
-    revision: card.revision,
-    instruction,
-  });
-  if (!asks.success) {
-    throw teammateErrors.create("teammate.invalid");
-  }
   try {
+    await requireTeammate(env, userId, by, "review");
+    const teammate = teammateObject(env, by.teammateId);
+    const key = { ...by, draftId };
+    const { card } = await teammate.draftForChat(userId, key);
+    if (card.state !== "writing" && !card.actions.includes("redraft")) {
+      return {
+        ok: false,
+        reason: "teammate.settled",
+        message:
+          "Nothing was changed: that reply was approved, sent or put away, or you may not write to them any more. Say so, and that they can look at it on its card.",
+      };
+    }
+    const asks = teammateInputs.redraft.safeParse({
+      ...key,
+      revision: card.revision,
+      instruction,
+    });
+    if (!asks.success) {
+      throw teammateErrors.create("teammate.invalid");
+    }
     const { subject, to } = await teammate.decide(person, asks.data, "redraft");
     return { ok: true, written: { draftId, subject, to, existing: true } };
   } catch (error) {
@@ -579,12 +776,12 @@ const changed = async (
       throw error;
     }
     return again
-      ? await changed(env, person, teammateId, { draftId, instruction }, false)
+      ? await changed(env, person, by, { draftId, instruction }, false)
       : {
           ok: false,
           reason: "teammate.conflict",
           message:
-            "Nothing was changed: somebody else has that reply changed right now. Say so, and that they can ask again once it is there.",
+            "Nothing was changed: somebody else has that reply changed right now, or who checks your replies just changed. Say so, and that they can ask again.",
         };
   }
 };
@@ -593,18 +790,20 @@ const applyChange = async (
   env: Env,
   scope: AgentScope,
   person: Pick<Member, "userId" | "staff">,
-  teammateId: Key["teammateId"],
+  by: Pick<Key, "teammateId" | "generation">,
   change: { draftId: string; instruction: string; question: number },
-  othersRead: boolean,
   fileIds: readonly string[]
 ): Promise<Outcome> => {
-  // Even for a sole owner, tainted chat context must not trigger a redraft on an unrelated turn.
-  if (!othersRead && (await mustConfirmForOthers(env, scope))) {
+  // Nobody typed it. Whatever else the chat has read, a change is no more than
+  // what the person typed themselves, right after the reply (`changeIn`), and
+  // only who checks that reply sees it; with a second reader the caller asks
+  // first (`mustConfirmForOthers`).
+  if (scope.unattended === true) {
     return {
       ok: false,
-      reason: "teammate.tainted",
+      reason: "teammate.unattended",
       message:
-        "This chat read outside or private content, so it can't change a reply from here. Ask the person to change it on its card.",
+        "Nobody is here to ask for that change, so nothing was changed. The person can change the reply on its card.",
     };
   }
   const given = await chatSession(env, scope).files(person.userId);
@@ -616,11 +815,26 @@ const applyChange = async (
         message:
           "Nothing was changed: a file can't go along with a change. Say so, and that they can paste the mail again with it.",
       }
-    : await changed(env, person, teammateId, change);
+    : await changed(env, person, by, change);
 };
 
-/** The tool that has teammate `teammateId`, the one the chat is with, answer a mail. */
-export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
+/**
+ * What the person typed of each question of their chat since they last gave its
+ * Soul work, the latest last, read as it is now: refused for anyone else, and
+ * once the chat is gone.
+ */
+export type TypedBy = (personId: string) => Promise<Typed[]>;
+
+/**
+ * The tool that has teammate `teammateId`, the one the chat is with, answer a
+ * mail. `typedBy` reads from the pi that runs the call, never by a call to the
+ * chat's object: a pi that closes meanwhile waits for this call to end, and
+ * the object would wait for that pi to close before it answers.
+ */
+export const teammateWriteApi = (
+  teammateId: Key["teammateId"],
+  typedBy: TypedBy
+): AgentApi => ({
   name: "teammateWork",
   summary: "Has you answer a mail the person pasted, as a draft to check.",
   capabilities: [
@@ -628,13 +842,13 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
       name: teammateWriteName,
       callers: ["model"],
       description:
-        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. Use it too, with `earlier`, when they ask to have that reply changed: it changes the draft that stands there. It takes the person's own message as they typed it, so give it none of the text. Where that message holds more than one mail that are no answers to each other, don't call it and write neither reply here: say whose they are, and ask for each in a message of its own. It sends nothing. The page says by itself that you are writing, then shows the draft, and your turn ends with this call. So say nothing with it, except where they asked something else too: answer only that, in the same response, before the call. Never say what the reply says: you haven't read it.",
+        "Writes your reply to a mail the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Use it whenever they paste a mail to answer, one that shows its sender, its subject or an address, also where they say what to answer: it follows your playbook, checks each fact and price, and shows whoever checks it what is still open. Any other text you write here yourself, however long. So too the answer to a message that shows none of those, whatever they call it, and a reply of which they want only the wording, to paste themselves (\"only the text, one sentence\"). Use it too, with `earlier`, when they then ask for a draft of that answer, or to have a draft you wrote changed. It takes the person's own message as they typed it, so give it none of the text. Where that message holds more than one mail that are no answers to each other, don't call it and write neither reply here: say whose they are, and ask for each in a message of its own. It sends nothing. The page says by itself that you are writing, then shows the draft, and your turn ends with this call. So say nothing with it, except where they asked something else too: answer only that, in the same response, before the call. Never say what the reply says: you haven't read it.",
       endsTurn: true,
       parameters: obj({
         earlier: opt(
           bool({
             description:
-              "True where the mail stands in an earlier message of the person's in this chat, and their last one only says to answer it, how, or what to change in the reply you wrote: shorter, kinder, without the price. That changes that same draft, and makes no second one. Only the reply to the last mail can be changed: if they may mean one before it, ask, or say that they change that one on its own card.",
+              "True only where the mail stands in an earlier message of the person's in this chat, and their last one asks for its reply as a draft, or says what to change in the draft you wrote: shorter, kinder, without the price. That changes that same draft, and makes no second one. What you wrote in the chat itself you change there, without this tool. Only the reply to the last mail can be changed: if they may mean one before it, ask, or say that they change that one on its own card.",
           })
         ),
         fileIds: opt(
@@ -697,58 +911,41 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 ok: false,
                 reason: "teammate.tainted",
                 message:
-                  "This chat read outside or private content, so it can't send a request to a desk another person reads. Ask the person to paste the mail in a new chat.",
+                  "This chat read outside or private content, so it can't send a request to a desk another person reads. Ask the person to paste the mail in a new chat. Any other message you answer here.",
               };
             }
-            const said = await chatSession(env, scope).typed(person.userId);
-            // The page puts "[Attachment 1]" in the words for a file: no part of the mail, nor a number of anything.
-            const typed = said.map(({ text, ...each }) => ({
-              ...each,
-              text: withoutFileReferences(text, chatFilesPerQuestionMax),
-            }));
-            const change = earlier ? changeIn(typed) : null;
-            if (change === "unsure") {
-              return {
-                ok: false,
-                reason: "teammate.which_mail",
-                message:
-                  "Nothing was changed: what the person wrote since your last reply may be another mail, and the change would go to whoever sent the one before it. Ask which they mean. To have another mail answered, they paste it once more, and you answer that without `earlier`. To have the reply that stands there changed, they do it on its card.",
-              };
+            const typed = withoutFiles(await typedBy(person.userId));
+            const ours = await addressesOf(env, person);
+            const asks = askedIn(
+              typed,
+              earlier,
+              checks,
+              showsAnother(row, person.userId, ours)
+            );
+            if ("ok" in asks) {
+              return asks;
             }
-            if (change !== null) {
+            if ("draftId" in asks) {
               return await applyChange(
                 env,
                 scope,
                 person,
-                teammateId,
-                change,
-                othersRead,
+                { teammateId, generation: row.generation },
+                asks,
                 fileIds
               );
             }
-            const found = mailIn(typed, earlier, checks);
-            if (found === null || !hasWords(found.mail)) {
-              return {
-                ok: false,
-                reason: "teammate.no_mail",
-                message: checks
-                  ? "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it."
-                  : "There is no mail in that message. Set `earlier` if it stands in one before it, or ask the person to paste it with its From and Subject lines.",
-              };
-            }
-            const ours = await addressesOf(env, person);
             if (
-              holdsOtherMail(found.mail, ours) ||
-              hasOtherInNote(found.mail, found.own, ours, found.followUp)
+              holdsOtherMail(asks.mail, ours) ||
+              hasOtherInNote(asks.mail, asks.own, ours, asks.followUp)
             ) {
               return {
                 ok: false,
                 reason: "teammate.two_mails",
-                message:
-                  "That message holds another mail beside the first, so nothing was written: a reply may never tell one customer what another wrote. Say whose mails you see, and ask the person to paste each in a message of its own, the one to answer first now.",
+                message: `That message holds another mail beside the first, so nothing was written: a reply may never tell one customer what another wrote. ${earlier ? `${itself} Otherwise say` : "Say"} whose mails you see, and ask the person to paste each in a message of its own, the one to answer first now.`,
               };
             }
-            if (!(await cameWith(env, scope, fileIds, found.questions))) {
+            if (!(await cameWith(env, scope, fileIds, asks.questions))) {
               return {
                 ok: false,
                 reason: "teammate.foreign_file",
@@ -758,15 +955,15 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               };
             }
             const parsed = asked.safeParse({
-              subject: subjectFrom(found.mail),
-              task: found.mail,
-              own: found.own,
+              subject: asks.subject,
+              task: asks.mail,
+              own: asks.own,
             });
             if (!parsed.success) {
               throw teammateErrors.create("teammate.invalid");
             }
             const { own, subject, task } = parsed.data;
-            const to = addressIn(found.mail, ours) ?? null;
+            const to = addressIn(asks.mail, ours) ?? null;
             const { draftId, existing } = await teammateObject(
               env,
               teammateId

@@ -12,6 +12,7 @@ import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { banStatements } from "../src/auth/bans.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
@@ -430,6 +431,25 @@ export const wakeChat = async (
 /** Every text a request to the model carried, as JSON. */
 export const sentText = (requests: readonly { body: unknown }[]): string =>
   JSON.stringify(requests.map(({ body }) => body));
+
+/** How a request has the model speak: in which voice, and by which shared rules. */
+export const voiceOf = (request: { body: unknown } | undefined) => {
+  const system = JSON.stringify(
+    z.object({ system: z.unknown() }).parse(request?.body).system
+  );
+  return {
+    voice: /Write like a (?<voice>\w+) colleague/u.exec(system)?.groups?.voice,
+    // What every answer keeps to, whoever reads it and whenever.
+    honest:
+      system.includes("Never present a guess as fact") &&
+      system.includes("Never repeat a password") &&
+      system.includes("a private reason stays general"),
+    // What only somebody who is there is talked with by, and how the turn
+    // starts: from a `message` there, from a `question` anywhere else.
+    talks: system.includes("Match the moment"),
+    starts: /First see what the (?<from>\w+) is/u.exec(system)?.groups?.from,
+  };
+};
 
 /**
  * What the model was sent from now on, every call of the chat's included

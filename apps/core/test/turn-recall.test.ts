@@ -771,7 +771,6 @@ describe("the recall before a chat's question", setUpTime, () => {
       statement,
       quote: statement,
     });
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
 
     // The memory answers the original question.
@@ -795,7 +794,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         statement
       ),
       analyses: chat.provider.analyses.length,
-    }).toStrictEqual({ recalledMemory: true, analyses: 3 });
+    }).toStrictEqual({ recalledMemory: true, analyses: 2 });
   });
 
   it.each([
@@ -1048,7 +1047,6 @@ describe("the recall before a chat's question", setUpTime, () => {
     "keeps literal evidence and includes a resolved match only before the deadline ($embeddingMs ms)",
     async ({ embeddingMs, inTime }) => {
       const chat = await recallingChat(says("Hello."), says("Seven."));
-      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       const topic = word();
       const depot = word();
@@ -1128,7 +1126,6 @@ describe("the recall before a chat's question", setUpTime, () => {
 
   it("still records the first search when the second never answers", async () => {
     const chat = await recallingChat(says("Hello."), says("I can't say."));
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const query = `When does depot ${word()} open?`;
     chat.provider.analysisReplies.push(analysed(query));
@@ -1566,14 +1563,13 @@ describe("the recall before a chat's question", setUpTime, () => {
     const reference = word();
     await added(`Renewal ${reference}`, owner(chat.personId));
     chat.provider.analysisReplies.push(
-      recallDecision("skip"),
       recallDecision("subject", "Renewal"),
       recallDecision("skip")
     );
     await chat.ask("Hello");
     await chat.ask("ぜひお願いします");
     await chat.ask("Now translate that into Spanish.");
-    const input = JSON.stringify(chat.provider.analyses[1]?.body);
+    const input = JSON.stringify(chat.provider.analyses[0]?.body);
     expect(input).toContain("Should I find the renewal?");
     expect(input).toContain("ぜひお願いします");
     expect(recallIn(chat.provider.requests[1]?.body)).toContain(reference);
@@ -1745,7 +1741,6 @@ describe("the recall before a chat's question", setUpTime, () => {
         says(`Shall I check the closing time of depot ${depot}?`),
         says("OK.")
       );
-      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       chat.provider.analysisReplies.push(analysis);
       await chat.ask(answer);
@@ -1921,12 +1916,12 @@ describe("the recall before a chat's question", setUpTime, () => {
     const { app, release } = await liveNotes(builder);
     const title = `after-thanks-${unique()}`;
     const said = [
-      "Hi!",
-      "Thanks!",
-      "Vielen Dank!",
-      "Dank je wel!",
-      "Merci beaucoup !",
-      "¡Muchas gracias!",
+      "Hi again!",
+      "Okay, thanks!",
+      "Okay, vielen Dank!",
+      "Oké, dank je wel!",
+      "D'accord, merci beaucoup !",
+      "Vale, ¡muchas gracias!",
     ];
     const chats = await personalChatsOf(
       builder.userId,
@@ -1964,7 +1959,7 @@ describe("the recall before a chat's question", setUpTime, () => {
 
     for (const question of [...said, "Okay, thank you!"]) {
       chats.provider.analysisReplies.push(
-        question === "Thanks!"
+        question === "Okay, thanks!"
           ? { status: 500, errorType: "api_error" }
           : recallDecision("skip")
       );
@@ -1993,7 +1988,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
-  it("opens no search or embedding on a skip decision and keeps earlier evidence", async () => {
+  it("opens no search or embedding on a skip decision, asks for none on thanks alone, and keeps earlier evidence", async () => {
     const chat = await recallingChat(
       says("Nobody I know of."),
       says("You're welcome."),
@@ -2015,13 +2010,15 @@ describe("the recall before a chat's question", setUpTime, () => {
         EMBEDDER: counting(env.EMBEDDER, calls),
       },
       async () => {
-        for (const question of [
-          "Thanks!",
-          "Merci beaucoup !",
-          "Tschüß!",
-          "ok",
+        for (const { question, decides } of [
+          { question: "Thanks!", decides: false },
+          { question: "Merci beaucoup !", decides: false },
+          { question: "Tschüß!", decides: true },
+          { question: "ok", decides: true },
         ]) {
-          chat.provider.analysisReplies.push(recallDecision("skip"));
+          if (decides) {
+            chat.provider.analysisReplies.push(recallDecision("skip"));
+          }
           // oxlint-disable-next-line no-await-in-loop -- one turn after another
           await chat.ask(question);
         }
@@ -2043,7 +2040,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         ),
     }).toStrictEqual({
       calls: Array.from({ length: 4 }, () => "readProfile"),
-      analyses: 4,
+      analyses: 2,
       recalls: [1, 1, 1, 1],
     });
   });
@@ -2057,7 +2054,6 @@ describe("the recall before a chat's question", setUpTime, () => {
     await added(note, owner(chat.personId));
 
     await chat.ask('"thank you"');
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("thank you");
 
     const [quoted, plain] = chat.provider.requests.map(({ body }) => ({
@@ -2081,6 +2077,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       "Hi, ERG?",
       "Hi, AU?",
       "Re: OK",
+      "Hi, what does the Cargo cost?",
     ];
     const chat = await recallingChat(...asked.map(() => says("Noted.")));
 
@@ -2105,7 +2102,6 @@ describe("the recall before a chat's question", setUpTime, () => {
     await brainWorkedNow();
     // Nothing before it is searched, but the chat has a message for the
     // analysis to read.
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const before = chat.provider.analyses.length;
     chat.provider.analysisReplies.push({ status: 500, errorType: "api_error" });
@@ -2129,7 +2125,6 @@ describe("the recall before a chat's question", setUpTime, () => {
 
   it("makes one model call besides the answer for a follow-up that needs no recall, recorded under the analysis's purpose", async () => {
     const chat = await recallingChat(says("Hello."), says("Going ahead."));
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
 
     chat.provider.analysisReplies.push(recallDecision("skip"));
@@ -2139,7 +2134,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       answer: reply.answer,
       answers: chat.provider.requests.length,
       analyses: chat.provider.analyses.length,
-    }).toStrictEqual({ answer: "Going ahead.", answers: 2, analyses: 2 });
+    }).toStrictEqual({ answer: "Going ahead.", answers: 2, analyses: 1 });
     /** The model calls made for the chat's person. */
     const callsOf = (all: AuditEvent[]) =>
       all.filter(
@@ -2148,7 +2143,7 @@ describe("the recall before a chat's question", setUpTime, () => {
           "onBehalfOf" in actor &&
           actor.onBehalfOf === chat.personId
       );
-    const events = await eventsOf((all) => callsOf(all).length >= 4);
+    const events = await eventsOf((all) => callsOf(all).length >= 3);
     // Each with its spend, the analysis's under its own purpose.
     const calls = callsOf(events);
     expect({
@@ -2156,7 +2151,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       purposes: new Set(calls.map(({ detail }) => detail.purpose)),
       spent: calls.every(({ cost }) => cost !== undefined),
     }).toStrictEqual({
-      calls: 4,
+      calls: 3,
       purposes: new Set([analysisPurpose, "chat.turn"]),
       spent: true,
     });
@@ -2174,7 +2169,6 @@ describe("the recall before a chat's question", setUpTime, () => {
     const recalledWith = async (reply: ProviderReply) => {
       const chat = await chatOf(userId, says("Hello."), says("At nine."));
       // Something before the question, for the analysis to read.
-      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       chat.provider.analysisReplies.push(reply);
       await chat.ask(question);
@@ -2229,7 +2223,6 @@ describe("the recall before a chat's question", setUpTime, () => {
       says("Noted."),
       says("Noted again.")
     );
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const written = consoleLines();
     chat.provider.analysisReplies.push({
@@ -2315,7 +2308,6 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       says(`Shall I check the closing time of depot ${depot}?`),
       says("I can't say.")
     );
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const started = Date.now();
     // The clock advances without delivering the timeout callback.
@@ -2418,7 +2410,6 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       },
       async () => await chat.ask(`When does depot ${depot} open?`)
     );
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
 
     const [asked, next] = chat.provider.requests.map(({ body }) => body);
@@ -2506,7 +2497,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       says("Seven.")
     );
     await added(fact, owner(chat.personId));
-    chat.provider.analysisReplies.push(recallDecision("skip"), { hang: true });
+    chat.provider.analysisReplies.push({ hang: true });
     await chat.ask("Hi!");
     await chat.ask(question);
     expect(chat.provider.analyses.at(-1)?.signal.aborted).toBeTruthy();
@@ -3522,7 +3513,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       says("Hello."),
       says("I can't find it.")
     );
-    outsider.provider.analysisReplies.push(recallDecision("skip"));
     await outsider.ask("Hi!");
     // Steered by the chat to ask for the owner's words exactly.
     outsider.provider.analysisReplies.push(analysed(`vault ${codeword} code`));
@@ -3537,7 +3527,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     expect({
       steered: outsider.provider.analyses.length,
       marker: sent.includes(marker),
-    }).toStrictEqual({ steered: 2, marker: false });
+    }).toStrictEqual({ steered: 1, marker: false });
   });
 
   it("withholds what it handed over once the person may no longer read it, and audits how much, never which or what it said", async () => {
@@ -3553,7 +3543,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       /** Whether the next turn's first request still sent the fact. */
       const next = async () => {
         const before = chat.provider.requests.length;
-        chat.provider.analysisReplies.push(recallDecision("skip"));
         await withRecallClock(async () => await chat.ask("Thanks!"));
         const body = JSON.stringify(chat.provider.requests[before]?.body);
         return {
@@ -3609,7 +3598,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
           eq(teamMembers.userId, person.userId)
         )
       );
-    teamChat.provider.analysisReplies.push(recallDecision("skip"));
     await withRecallClock(async () => await teamChat.ask("Thanks!"));
     const afterLeaving = JSON.stringify(teamChat.provider.requests[1]?.body);
 
@@ -3676,7 +3664,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
     });
 
     const third = chat.provider.requests.length;
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     const body = JSON.stringify(chat.provider.requests[third]?.body);
     const marked = await runInDurableObject(object, (_instance, state) =>
@@ -4553,7 +4540,6 @@ describe("the recall before a question hands over memories", setUpTime, () => {
 
   it("ranks the resolved subject ahead of a match by meaning alone", async () => {
     const chat = await recallingChat(says("Hello."), says("Four."));
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const question = word();
     const incidental = "Parking is available near the station.";
@@ -5565,7 +5551,6 @@ const recalledMemoryOf = async (
     says("Ok.")
   );
   if (rewritten) {
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     chat.provider.analysisReplies.push(analysed(question));
   }
@@ -5573,7 +5558,6 @@ const recalledMemoryOf = async (
   const handed = handedIn(chat.provider.requests.at(-1)?.body);
   const next = async () => {
     const before = chat.provider.requests.length;
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     const body = JSON.stringify(chat.provider.requests[before]?.body);
     return {
@@ -5925,7 +5909,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
         [right, status],
         rewritten
       );
-      expect(chat.provider.analyses).toHaveLength(rewritten ? 2 : 1);
+      expect(chat.provider.analyses).toHaveLength(1);
       expect(chat.handed.contested).toStrictEqual([
         {
           attribute: "status",
@@ -6279,7 +6263,6 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       text,
       readers: elsewhere,
     });
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     // In the log: the outbox drained.
     await eventsOf((events) => withheldIn(events, chat.chat.id).length > 0);
@@ -7031,7 +7014,6 @@ describe("personal familiarity in recall", setUpTime, () => {
     "uses current access when team membership ends during planning (%s)",
     async (outcome) => {
       const chat = await recallingChat(says("Hello."));
-      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       const { teamId, group } = await teamOf(chat.personId);
       const topic = word();

@@ -22,6 +22,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.workflows.runs.tsx";
+import { pageOf } from "./test-waiting.ts";
 
 // Workflows › Runs through its route, against core's workflows faked at
 // the session: the status chosen in its pills goes into the address, the
@@ -116,7 +117,7 @@ const shown = async ({
   const reads: RunFilter[] = [];
   const session = {
     members: { list: async () => await Promise.resolve([]) },
-    decisions: { waiting: async () => await Promise.resolve([]) },
+    decisions: { waiting: async () => await Promise.resolve(pageOf([])) },
     workflowResources: {
       list: async () => await Promise.resolve([]),
       get: async () => await Promise.resolve({ role: "builder" }),

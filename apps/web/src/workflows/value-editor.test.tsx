@@ -33,7 +33,12 @@ const act$ = async (run: () => void): Promise<void> => {
 const workflow = JSON.stringify({
   args: {
     kind: "object",
-    fields: { customer: { kind: "string" }, amount: { kind: "number" } },
+    fields: {
+      customer: { kind: "string" },
+      amount: { kind: "number" },
+      discount: { kind: "number", nullable: true },
+      limit: { kind: "number", optional: true },
+    },
   },
   steps: [{ id: "send", type: "call" }],
 });
@@ -141,6 +146,13 @@ const chosen = () =>
     .querySelector("button[aria-label^='Body: ']")
     ?.getAttribute("aria-label");
 
+/** The buttons that take out a rule. */
+const removes = (): HTMLButtonElement[] => [
+  ...document.querySelectorAll<HTMLButtonElement>(
+    "button[aria-label='Remove this rule']"
+  ),
+];
+
 describe("a detail with data among its words", () => {
   beforeAll(async () => {
     await loadExpressionParser();
@@ -231,5 +243,82 @@ describe("a detail with data among its words", () => {
     });
     expect(elsewhere).toBe("Typed by {Customer}");
     expect(field()?.value).toBe("args.amount ** 2");
+  });
+});
+
+describe("a yes or no worked out from data", () => {
+  beforeAll(async () => {
+    await loadExpressionParser();
+  });
+
+  afterEach(async () => {
+    await act$(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("reads as the rule it is, not its formula, and changes as the rule does", async () => {
+    const { values } = await opened(formula("args.amount > 500"));
+    const compared = document.querySelector<HTMLButtonElement>(
+      "button[aria-label='How Amount is compared: is more than']"
+    );
+    const shown = { formula: field(), compared: compared !== null };
+    await act$(() => {
+      compared?.focus();
+      compared?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+    });
+    const atLeast = [
+      ...document.querySelectorAll<HTMLElement>("[role='menuitemradio']"),
+    ].find((each) => each.textContent === "is at least");
+    await act$(() => {
+      atLeast?.click();
+    });
+
+    expect(shown).toStrictEqual({ formula: null, compared: true });
+    expect(values.at(-1)).toStrictEqual(formula("args.amount >= 500"));
+  });
+
+  it("stays its formula where that says something else than a rule of what may be missing", async () => {
+    const shown: (string | undefined)[] = [];
+    for (const text of [
+      // `null` counts as 0 here, and two that are missing are the same.
+      "args.discount <= 5",
+      "args.discount == args.limit",
+      "args.amount > args.limit",
+      // Each says what its rule does.
+      "args.discount != null && args.discount <= 5",
+      "args.discount > 5",
+      "args.amount <= 5",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await opened(formula(text));
+      shown.push(field()?.value);
+    }
+
+    expect(shown).toStrictEqual([
+      "args.discount <= 5",
+      "args.discount == args.limit",
+      "args.amount > args.limit",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("keeps the last rule of a yes or no worked out from data, which never turns into a plain yes", async () => {
+    const { values } = await opened(
+      formula('args.amount > 500 && args.customer == "Acme"')
+    );
+    const two = removes().length;
+    await act$(() => {
+      removes()[1]?.click();
+    });
+
+    expect({ two, left: removes().length }).toStrictEqual({ two: 2, left: 0 });
+    expect(values).toStrictEqual([formula("args.amount > 500")]);
   });
 });

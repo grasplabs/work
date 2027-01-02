@@ -207,6 +207,8 @@ export const questionSchema = z.strictObject({
   rests: restsSchema.optional(),
   /** The run that took that over, as such a question is asked again (`ChatTranscript.lastQuestion`): core's own word too. */
   handed: z.string().optional(),
+  /** The message it asks again, by its entry (`ChatTranscript.lastQuestion`): core's own word too. */
+  again: z.int().positive().optional(),
 });
 export type Question = z.input<typeof questionSchema>;
 
@@ -249,6 +251,7 @@ export const turnQuestion = (
     mentions,
     built,
     handed,
+    again,
   }: Omit<z.output<typeof questionSchema>, "rests"> & { model: string },
   files: { id: string; type: string }[],
   {
@@ -274,6 +277,7 @@ export const turnQuestion = (
   ...(make === null ? {} : { make }),
   ...(built === undefined ? {} : { built }),
   ...(handed === undefined ? {} : { handed }),
+  ...(again === undefined ? {} : { again }),
   ...(plan ? { plan: true as const } : {}),
 });
 
@@ -617,6 +621,9 @@ const turnConnections = async (env: Env, scope: Omit<AgentScope, "runId">) => {
 const connectedNoteMaxChars = 4000;
 
 const boundedConnectionLines = (entries: readonly string[]): string[] => {
+  if (entries.length === 0) {
+    return ["No connections are open in this chat."];
+  }
   const intro =
     "Current access in this chat. Call by id and never show an id to the person.";
   const lines = [intro];
@@ -791,6 +798,7 @@ export const turnContext = async (
     skills,
     channel,
     builds,
+    ...(teammate ? { teammate: true } : {}),
     ...(admin ? { admin: true } : {}),
   };
 };

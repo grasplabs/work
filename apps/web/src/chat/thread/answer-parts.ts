@@ -72,6 +72,27 @@ export const visibleTool = (call: ChatToolCall): boolean =>
   !call.callId.startsWith("recall_") ||
   "question" in call.input;
 
+/** One short line of plain words that ends with an emoji, with more under it. */
+const helloPattern =
+  /^(?<hello>[^\n*_`~[\]<>#|\\]{1,80}\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]*)[ \t]*\n\s*\n(?=\S)/u;
+
+/**
+ * A Soul's hello apart from what it says next, as a colleague sends the two:
+ * "Hi, I'm Pip 👋", then the rest. All of it is the rest where an answer opens
+ * otherwise, or isn't said by a Soul.
+ */
+export const helloApart = (
+  text: string,
+  bySoul: boolean
+): { hello?: string; rest: string } => {
+  const match = bySoul ? helloPattern.exec(text) : null;
+  const hello = match?.groups?.hello;
+  // A list's first line that ends with an emoji is no hello.
+  return match === null || hello === undefined || /^\s*[-+\d]/u.test(hello)
+    ? { rest: text }
+    : { hello, rest: text.slice(match[0].length) };
+};
+
 /** Classify the same transcript on every update and reload. A note remains
  * the answer until a later reply actually contributes words. */
 export const answerParts = (
@@ -106,6 +127,7 @@ export const answerParts = (
           result?.connectorProposal !== undefined ||
           result?.routine !== undefined ||
           result?.note !== undefined ||
+          result?.rename !== undefined ||
           result?.reply !== undefined ||
           result?.thinking !== undefined
         );
@@ -131,6 +153,23 @@ export const answerParts = (
     body: joined,
     copyText: joined.trim(),
   };
+};
+
+/**
+ * The same for a Soul, which talks: each reply's words are one thing it says,
+ * in a bubble of its own that stays (`spoken`), the last the answer. Nothing it
+ * said turns into something else as it goes to work, nor goes as it ends.
+ */
+export const spokenParts = (
+  replies: readonly (Reply | ChatPartial)[]
+): AnswerParts & { spoken: string[] } => {
+  const spoken = replies
+    .map(({ text }) => text)
+    .filter((text) => text.trim() !== "");
+  // Copied whole: what can be done with it stands once, beside the last.
+  const copyText = spoken.map((words) => words.trim()).join("\n\n");
+  const body = spoken.pop() ?? "";
+  return { notes: new Set(), body, copyText, spoken };
 };
 
 /** Format the vendor identifier alone. Reject payloads passed as names. */

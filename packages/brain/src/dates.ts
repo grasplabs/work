@@ -85,6 +85,12 @@ const after = String.raw`(?![\p{L}\p{N}]|[\-\/._][\p{L}\p{N}])`;
 /** A day in figures, and an ordinal's letters after it, if any. */
 const dayPart = String.raw`(?<day>\d{1,2})\p{L}{0,3}`;
 
+/**
+ * One or two figures on their own, as every format, ISO's too, writes its
+ * day: a text without them ("in 2026", "order 48213") writes no date.
+ */
+const dayFigures = /(?<!\d)\d{1,2}(?!\d)/u;
+
 /** A month in figures. */
 const monthPart = String.raw`(?<month>\d{1,2})`;
 
@@ -303,6 +309,11 @@ const isDay = (a: Day, b: Day): boolean =>
  * (more than one only when it reads both ways), none inside another.
  */
 export const datesIn = (text: string): Dated[] => {
+  // Asked before the patterns are built, which the first text to need them
+  // in an isolate waits for.
+  if (!dayFigures.test(text)) {
+    return [];
+  }
   // Every reading's place, a day or not: one off the calendar ("29
   // February 2026") still keeps the shorter reading inside it out.
   const found = new Map<string, Dated>();

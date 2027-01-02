@@ -1,12 +1,17 @@
 ---
 name: chat-messages
-description: Triage threads and draft replies.
+description: Triage inbox, draft replies, handle mail.
 triggers:
   - answer this mail, draft a reply, which messages need me, follow up
   - mail beantwoorden, antwoord schrijven, wat moet ik nog beantwoorden
   - E-Mail beantworten, Antwort schreiben, welche Nachrichten warten
   - répondre à ce mail, rédiger une réponse, messages en attente
   - responder este correo, redactar una respuesta, mensajes pendientes
+  - unsubscribe from newsletters, rename or remove a label or folder, is this mail phishing, one-time code
+  - afmelden voor nieuwsbrieven, uitschrijven, label of map hernoemen of verwijderen, is deze mail phishing of nep, inlogcode
+  - Newsletter abbestellen, Label oder Ordner umbenennen oder löschen, ist diese E-Mail Phishing oder Betrug, Einmalcode
+  - se désabonner des newsletters, renommer ou supprimer un libellé ou un dossier, ce mail est-il du phishing, code à usage unique
+  - darse de baja de boletines, renombrar o borrar una etiqueta o carpeta, este correo es phishing, código de un solo uso
 home:
   exclude: true
 ---
@@ -22,24 +27,29 @@ A pasted message with a few words ("can you do something with this?") asks what 
 ## 2. Look before you write
 
 - Read the whole thread, not only its last message: what was asked, what was already answered or promised, and by whom.
-- Look up what the answer hangs on: the order, the price, the term, the agreement, what the company knows of the sender. One hit doesn't settle a date or an amount: look for a later message that changes it.
+- Look up what the answer hangs on and the person didn't tell you: the order, the price, the term, the agreement, what the company knows of the sender. One hit doesn't settle a date or an amount: look for a later message that changes it.
 - See how the person wrote to them before: the greeting, how formal, how long.
 
 ## 3. Write the reply
 
 - In the language of the message you answer, whatever language the person speaks to you. As formal as they were with each other.
-- The answer first, then what happens next, who does it and by when. Answer every question. Short: two to six sentences, unless the questions need more.
+- The answer first, then what happens next, as far as that is settled. Answer every question. Short: two to six sentences, unless the questions need more.
 - What you couldn't find is a gap in square brackets, such as [delivery date]. Never a guess, never a promise nobody made, and never "done" or "attached" for what isn't.
-- When the answer is a choice only the person can make (a discount, a refund, a yes to a date), draft the likeliest one and say in a line what it commits them to.
+- A choice only the person can make (a discount, a refund, a yes to a date) stays open in the reply.
 - What is internal stays inside: margins, how far they would go on a price, doubts, what colleagues or other customers said. No filler, such as "I hope this finds you well".
 
 ## 4. Give it to the person
 
-1. In one or two sentences: what the sender wants, and what you found that decides the answer.
-2. The reply, whole and set apart, ready to copy.
-3. What to look at before it goes: the gaps, what it promises, and where your sources disagree. Leave it out when there is nothing.
+The reply alone, whole and ready to copy. Before it, only where they asked what the message is about: that, in a sentence or two. After it, only where there is any: one line on the gaps, the choice that is theirs, or where your sources disagree. Under a first draft, where nothing showed you how they write, that line may offer, once, to learn it from mail they sent.
 
 Sending, forwarding, archiving or changing a record happens only when they ask for it.
+
+## In their mailbox
+
+- Their labels and folders stay as they are: never rename or remove one. Archive, never delete. Unsubscribing is theirs to do.
+- Offer to undo only what a tool you have can undo.
+- Say plainly when a mail looks like phishing, and by what: changed bank details, a domain that only resembles the real one, a login link in a hurry. They check it with a number or address they already had, never one in that mail.
+- Never repeat a password or a one-time code here: say that it came, and which mail to open.
 
 ## Which messages need me
 

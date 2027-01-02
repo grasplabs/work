@@ -50,6 +50,12 @@ export interface StepData extends Omit<Readable, "source"> {
   known?: KnownData;
   /** Other expressions that read the same. */
   also: readonly string[];
+  /**
+   * Those of `also` that never fail where `expression` doesn't, so a rule may
+   * ask of them too: the rest read past what may be missing unguarded, which
+   * only what is asked before them makes safe.
+   */
+  safe?: readonly string[];
   /** What it is, as the format's descriptor, where the workflow says it. */
   type: JsonRecord | undefined;
   /** It may be missing (`undefined` or `null`) as the step reads it. */
@@ -60,16 +66,16 @@ export interface StepData extends Omit<Readable, "source"> {
   loose?: true;
 }
 
-const kindIn = (type: unknown): string | undefined =>
+export const kindIn = (type: unknown): string | undefined =>
   isRecord(type) && typeof type.kind === "string" ? type.kind : undefined;
 
-const fieldsIn = (type: unknown): JsonRecord =>
+export const fieldsIn = (type: unknown): JsonRecord =>
   isRecord(type) && type.kind === "object" && isRecord(type.fields)
     ? type.fields
     : {};
 
 /** Whether a value of `type` may be missing where it is read. */
-const mayMiss = (type: unknown): boolean =>
+export const mayMiss = (type: unknown): boolean =>
   isRecord(type) &&
   (type.nullable === true ||
     (type.optional === true && !Object.hasOwn(type, "default")));
@@ -118,7 +124,8 @@ const decisionData = (source: ReadableSource, id: string): StepData[] => {
       "comment",
       `${answered} ? ${id}.payload?.comment : null`,
       [`${id}.payload?.comment`, `${id}.payload.comment`],
-      maybeText
+      maybeText,
+      { safe: [`${id}.payload?.comment`] }
     ),
     known(
       source,
@@ -176,6 +183,7 @@ const optionally = (item: StepData, id: string): StepData => {
     ...item,
     expression: `${item.expression.slice(0, first)}${link}`,
     also: [item.expression, ...item.also],
+    safe: [],
     maybe: true,
   };
 };
@@ -217,7 +225,7 @@ const declaredType = (
 };
 
 /** A name after `root`, as an expression reads it. */
-const memberOf = (root: string, name: string): string =>
+export const memberOf = (root: string, name: string): string =>
   /^[A-Za-z_$][\w$]*$/u.test(name)
     ? `${root}.${name}`
     : `${root}[${JSON.stringify(name)}]`;

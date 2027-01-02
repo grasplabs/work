@@ -328,13 +328,14 @@ export const shownCheckMs = 250;
 
 /**
  * Whether the person can see `element`: on the page, and not hidden by
- * its styles (none drawn, invisible, or faded out, as a closed chat is).
+ * its styles (none drawn, invisible, or faded out, as a closed chat is),
+ * nor under what fills the page's room, as an open document (frame/stage.tsx).
  * Not merely inert: a menu or dialog over the box makes it inert while
  * it still shows.
  */
 const onScreen = (element: Element): boolean =>
   element.isConnected &&
-  element.closest("[hidden]") === null &&
+  element.closest("[hidden], [data-covered]") === null &&
   (typeof element.checkVisibility !== "function" ||
     element.checkVisibility({
       opacityProperty: true,

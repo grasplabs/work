@@ -1,12 +1,13 @@
 import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
 import { FieldGroup } from "@grasp-os/ui/components/field";
+import { Text } from "@grasp-os/ui/components/text";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { fieldLabel } from "../components/json-fields.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
+import { humanized } from "../humanized.ts";
 import { FactRow, GroupLine, SettingsGroup } from "../settings/section.tsx";
 import { asksOf } from "./trigger-inputs.ts";
 import type { Ask } from "./trigger-inputs.ts";
@@ -136,12 +137,14 @@ const InputRows = ({ form }: { form: WorkflowStartForm }) => {
     return <GroupLine>{t`A run asks for nothing to start.`}</GroupLine>;
   }
   return (
-    <FieldGroup>
+    <FieldGroup controls="fit">
       {asks.map((ask) => {
         const words = kindWords[kindOf(ask)];
         return (
-          <FactRow key={ask.name} label={fieldLabel(ask.name)}>
-            {i18n._(ask.required ? words.required : words.optional)}
+          <FactRow key={ask.name} label={humanized(ask.name)}>
+            <Text as="span" color="muted" size="sm">
+              {i18n._(ask.required ? words.required : words.optional)}
+            </Text>
           </FactRow>
         );
       })}
@@ -185,6 +188,7 @@ export const StartInputs = ({
   return (
     <SettingsGroup
       flush
+      headOnEdge
       info={t`What a run is given as it starts, by hand or by a trigger, as its live version asks for it.`}
       title={t`Inputs`}
     >

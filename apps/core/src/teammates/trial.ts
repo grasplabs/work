@@ -8,7 +8,7 @@ import {
   trialDays,
   trialMailsMax,
 } from "@grasp-os/shared/teammates";
-import type { Input, Sample, TrialMail } from "@grasp-os/shared/teammates";
+import type { Sample, Setup, TrialMail } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
 import { ownSyncedReaderAs, sourceRefSchema } from "../brain/index.ts";
@@ -24,15 +24,19 @@ import { homeConnectionsOf } from "../home/choices.ts";
 import { ownWordsOf, redactMail } from "../home/mail-text.ts";
 import { models } from "../models/models.ts";
 import { inTurns } from "../platform/in-turns.ts";
-import { refuse, requireCreator } from "./access.ts";
+import { excludedAddresses, refuse, requireCreator } from "./access.ts";
 import { targetOf } from "./input.ts";
 
-// Trying a new teammate on mail its person answered themselves, before
-// there is one (`TeammatesApi.trial`): what came in, what they wrote, and,
+// Trying a teammate on mail its person answered themselves, before or
+// after saving it (`TeammatesApi.trial`): what came in, what they wrote, and,
 // asked of `rehearse` for each, what it would have written. Nothing is made
 // or kept.
 //
 // What can go wrong, and what holds it:
+//
+// - A backup uses the owner's rules, a stale playbook is sent after an edit,
+//   or a forgotten contact reaches the model. The same owner, book version
+//   and allowed addresses are required at dispatch and before returning.
 // - Someone's mail is read by another, or from a mailbox they switched off.
 //   Only the person's own store is asked, as they, for what their own
 //   connections synced that are on for Home; asked again as each is written.
@@ -69,9 +73,12 @@ interface Answered {
 
 /** A mail a teammate can be tried on: as it is asked to answer it, and where it is from. */
 interface Weighed extends Answered {
+  hash: string;
   connectionId: ConnectionId;
   sample: Sample;
 }
+
+type CheckTrial = (hashes: string[]) => Promise<void>;
 
 const mailOf = (source: AboutSource): Mail | undefined =>
   "thread" in source.about ? { source, about: source.about } : undefined;
@@ -137,17 +144,17 @@ const sampleOf = async (
 /** Whether `setup` may write to `to`: `rehearse` refuses who it may not. */
 const mayAnswer = async (
   env: Env,
-  { outsideMail }: Input<"trial">["setup"],
+  { outsideMail }: Setup,
   to: string
-): Promise<boolean> => {
+): Promise<string | undefined> => {
   try {
-    await targetOf(env, to, outsideMail);
-    return true;
+    const { hash } = await targetOf(env, to, outsideMail);
+    return hash;
   } catch (error) {
     if (teammateErrors.codeOf(error) === undefined) {
       throw error;
     }
-    return false;
+    return undefined;
   }
 };
 
@@ -171,8 +178,9 @@ Return in fits the index of each mail that asks for the kind of reply this colle
 const fitting = async (
   env: Env,
   by: Identity,
-  { role, playbook }: Input<"trial">["setup"],
-  mails: readonly Weighed[]
+  { role, playbook }: Setup,
+  mails: readonly Weighed[],
+  check: CheckTrial
 ): Promise<ReadonlySet<number>> => {
   const { output } = await models(env).small({
     system: pickSystem,
@@ -203,7 +211,7 @@ const fitting = async (
     timeoutMs: 30_000,
     reauthorize: async () => {
       await requireOn(env, by, mails);
-      await requireCreator(env, by.userId);
+      await check(mails.map(({ hash }) => hash));
     },
   });
   return new Set([...new Set(output.fits)].toSorted((a, b) => a - b));
@@ -213,7 +221,11 @@ const fitting = async (
 export const readTrialMails = async (
   env: Env,
   by: Identity,
-  setup: Input<"trial">["setup"]
+  setup: Setup,
+  check: CheckTrial = async () => {
+    await requireCreator(env, by.userId);
+  },
+  teammateId?: string
 ): Promise<TrialMail[]> => {
   const [{ own, suites }, reader] = await Promise.all([
     readHomeReach(env, by),
@@ -245,15 +257,27 @@ export const readTrialMails = async (
     .slice(0, weighedMax);
   const read = await inTurns(latest, async (each) => {
     const sample = await sampleOf(reader, each.asked);
-    return sample !== undefined && (await mayAnswer(env, setup, sample.to))
-      ? [{ ...each, sample }]
-      : [];
+    if (sample === undefined) {
+      return [];
+    }
+    const hash = await mayAnswer(env, setup, sample.to);
+    return hash === undefined ? [] : [{ ...each, sample, hash }];
   });
-  const mails = read.flat();
+  const candidates = read.flat();
+  const excluded =
+    teammateId === undefined
+      ? undefined
+      : await excludedAddresses(
+          env,
+          teammateId,
+          candidates.map(({ hash }) => hash)
+        );
+  const mails = candidates.filter(({ hash }) => excluded?.has(hash) !== true);
   if (mails.length === 0) {
+    await check([]);
     return [];
   }
-  const fits = await fitting(env, by, setup, mails);
+  const fits = await fitting(env, by, setup, mails, check);
   const picked = [...fits]
     .flatMap((at) => mails[at] ?? [])
     .slice(0, trialMailsMax);
@@ -276,6 +300,7 @@ export const readTrialMails = async (
     }
   );
   await requireOn(env, by, picked);
+  await check(picked.map(({ hash }) => hash));
   return shown.flat();
 };
 

@@ -55,6 +55,8 @@ const styles = stylex.create({
     minWidth: 0,
   },
   head: { paddingInline: space["4"] },
+  // In a dialog or a popover, whose own title stands on the card's edge.
+  headOnEdge: { paddingInline: 0 },
   titleLine: {
     display: "flex",
     alignItems: "baseline",
@@ -148,6 +150,8 @@ interface SettingsGroupProps {
   footer?: ReactNode;
   /** What it holds runs edge to edge: rows, a table, a list of Items. */
   flush?: boolean;
+  /** Its title starts on the card's edge, not on its rows' words: in a dialog or a popover, under a title that does. */
+  headOnEdge?: boolean;
   /** Placeholders where the title and the sentence will be. */
   loading?: boolean;
   children: ReactNode;
@@ -162,6 +166,7 @@ export const SettingsGroup = ({
   actions,
   footer,
   flush = false,
+  headOnEdge = false,
   loading = false,
   children,
 }: SettingsGroupProps) => {
@@ -177,7 +182,7 @@ export const SettingsGroup = ({
     );
   return (
     <section aria-labelledby={id} {...stylex.props(styles.group)}>
-      <div {...stylex.props(styles.head)}>
+      <div {...stylex.props(styles.head, headOnEdge && styles.headOnEdge)}>
         <SectionHeader
           actions={actions}
           badge={aside}

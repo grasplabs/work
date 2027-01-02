@@ -13,7 +13,7 @@ Server functions hold your App's backend logic. Grasp separates them into three 
 | `mutation` | Yes | Yes, atomically when it returns | Post-commit only through `ctx.workflows`, `ctx.sendEvent`, and `ctx.notifyPeople` |
 | `action` | Through `ctx.runQuery` | Through `ctx.runMutation` | Declared bindings, workflows, and notifications |
 
-Both TypeScript types and the runtime host enforce these boundaries. Import schema-typed function constructors (`query`, `mutation`, `action`, `internalQuery`, `internalMutation`, `internalAction`, and `doc`) from `@server/_generated/server`. Import value validators (`v`), `AppError`, `defineApp`, `binding`, and SDK types from `@grasp-os/sdk/app`. Only generated code imports runtime values from `@grasp-os/sdk/app/server`. See the [App API reference](/reference/app) for full type definitions.
+Both TypeScript types and the runtime host enforce these boundaries. Import schema-typed function constructors (`query`, `mutation`, `action`, `internalQuery`, `internalMutation`, `internalAction`, and `doc`) from `@server/_generated/server`. Import value validators (`v`), `KnownError`, `defineApp`, `binding`, and SDK types from `@grasp-os/sdk/app`. Only generated code imports runtime values from `@grasp-os/sdk/app/server`. See the [App API reference](/reference/app) for full type definitions.
 
 ## Declare functions and contracts
 
@@ -79,10 +79,10 @@ export const open = query({
 
 A mutation reads and writes through `ctx.db` and may call the App's queries through `ctx.runQuery` against the same staged state. Every write commits atomically when the handler returns. If the handler throws, Grasp discards all staged writes.
 
-Throw `AppError` for expected domain failures that callers should inspect or display. Pass a stable dotted lowercase `code` outside platform namespaces (such as `task.not_found`) and a user-safe `message`. Any other thrown error reaches callers as an unexpected platform failure.
+Throw `KnownError` for expected domain failures that callers should inspect or display. Pass a stable dotted lowercase `code` outside platform namespaces (such as `task.not_found`) and a user-safe `message`. Any other thrown error reaches callers as an unexpected platform failure.
 
 ```ts server/edits.ts
-import { AppError, v } from "@grasp-os/sdk/app";
+import { KnownError, v } from "@grasp-os/sdk/app";
 import { mutation } from "@server/_generated/server";
 
 export const rename = mutation({
@@ -91,7 +91,7 @@ export const rename = mutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get("tasks", args.id);
     if (task === null) {
-      throw new AppError("task.not_found", "The task is gone.");
+      throw new KnownError("task.not_found", "The task is gone.");
     }
     await ctx.db.patch("tasks", task._id, { title: args.title });
     return null;
@@ -499,9 +499,9 @@ An organization admin can permanently erase a removed App's retained records, fi
 
 This section applies only to chat agents and chat code, not to App server functions. Because a single connection can expose hundreds of tools, chats discover and inspect tools dynamically.
 
-- `tools.connectionsSearch({ queries, connection, kind })` searches up to 10 queries at once, optionally filtered to one `connection` or to `"read"` or `"change"` tools. Each query returns its top 5 matches (`connection`, `action`, one-line `summary`, `class`, and top-level `input` type) plus `related` matches.
+- `tools.connectionsSearch({ queries, connection, kind })` searches up to 10 queries at once, optionally filtered to one `connection` or to `"read"` or `"change"` tools. Each query returns its top 5 matches (`connection`, `action`, one-line `summary`, `class`, top-level `input` type and, for a built-in mail tool, `mailbox`) plus `related` matches. `mailbox` says where the address the tool takes is found. When you search one of the user's own connections for `"read"` tools, it is that input itself, such as `{ userId: "…" }`, and the result is marked as read from that connection.
 - `tools.connectionsDescribe({ connection, actions })` returns full declarations for the named actions, including behavior, `class`, and input and output types.
-- `tools.connectionsList()` returns one summary line per connection showing `name`, `account`, `resource`, and callable tool counts by class.
+- `tools.connectionsList()` returns one summary line per connection showing `name`, `account`, `mailbox`, `resource`, and callable tool counts by class. `account` is a label for people. `mailbox` is the address of the account's own mailbox, or `null` when it has none or the connection covers one `resource` only.
 
 Discovery returns only tools the chat's user can currently call (on connections they may use with that tool class enabled) plus tools on requestable connections marked `ask`, which become callable after `tools.requestConnection` is granted for that binding. Automated turns started without a user see no `ask` tools, and external chat-app conversations see no personal connections because personal grants happen only in Grasp chats.
 

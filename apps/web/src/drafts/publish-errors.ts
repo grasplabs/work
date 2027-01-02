@@ -8,7 +8,7 @@ import { codeText } from "../errors/error-words.ts";
 
 // What the page says when core refuses to publish the draft of an App or
 // a workflow (share-with-team.tsx), or to restore or discard it
-// (draft-history.tsx, Undo in share-with-team.tsx): the page's words for
+// (draft-history.tsx, Discard in publish-popover.tsx): the page's words for
 // the refusal's code (errors/error-words.ts), or core's.
 
 /**

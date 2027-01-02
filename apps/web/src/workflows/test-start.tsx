@@ -6,9 +6,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { fieldLabel } from "../components/json-fields.tsx";
 import { formatList, formatSince } from "../format.ts";
 import { useAdmin } from "../hooks/use-admin.ts";
+import { humanized } from "../humanized.ts";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
 import { stepName } from "./canvas/step-words.ts";
 import { SampleEmailFields } from "./sample-email-fields.tsx";
@@ -201,7 +201,7 @@ export const useOtherWayWords = () => {
         if (field === undefined || value === undefined) {
           return t`Try the other path`;
         }
-        const name = fieldLabel(field);
+        const name = humanized(field);
         return {
           over: t`Try ${name} above ${value}`,
           atLeast: t`Try ${name} from ${value}`,
@@ -222,7 +222,7 @@ const useBranchWords = () => {
   const { t } = useLingui();
   const valueWords = useValueWords();
   return ({ step, name: field, turn }: Branch): string => {
-    const name = field === undefined ? undefined : fieldLabel(field);
+    const name = field === undefined ? undefined : humanized(field);
     const value = valueWords(turn?.from.value);
     let words = t`A sample answer decides “${step}”.`;
     if (name !== undefined) {
@@ -281,7 +281,7 @@ export const PathChoice = ({
   const { shape } = part;
   const { name: field, answered, turn } = branch;
   const turned =
-    turn?.to.name === undefined ? undefined : fieldLabel(turn.to.name);
+    turn?.to.name === undefined ? undefined : humanized(turn.to.name);
   const next = valueWords(turn?.sample);
   const from = part.step === undefined ? "" : stepName(part.step);
   const fixed = takesInput

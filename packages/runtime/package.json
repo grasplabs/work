@@ -32,6 +32,7 @@
     "./host": "./src/app/host.ts",
     "./definition": "./src/app/definition-entry.ts",
     "./page": "./src/app/page.ts",
+    "./expression-calls": "./src/common/expression-calls.ts",
     "./check": "./src/workflow/check.ts",
     "./server-modules": "./src/app/server-modules.ts",
     "./forms": "./src/app/forms.ts",

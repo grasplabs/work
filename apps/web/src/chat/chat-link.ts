@@ -9,6 +9,9 @@ import { useNavigate } from "@tanstack/react-router";
 export const chatLink = (chatId: string) =>
   ({ to: "/chats/$chatId", params: { chatId } }) as const;
 
+/** The address of the chat's page, for a sign-in to come back to. */
+export const chatPath = (chatId: string): string => `/chats/${chatId}`;
+
 /** Goes to the chat's page; with none, to a new chat (Chat's start). */
 export const useGoToChat = (): ((chatId?: string) => void) => {
   const navigate = useNavigate();

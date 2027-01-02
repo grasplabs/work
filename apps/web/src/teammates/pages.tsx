@@ -1,15 +1,17 @@
 import { authErrors, errorCodeOf } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
-import type { List, TeammatesApi } from "@grasp-os/shared/teammates";
+import type { List } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { isConnectionFailure } from "../core/core.ts";
-import { useCoreAction } from "../core/use-core-action.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
 import { tellDesks } from "./sync.ts";
@@ -70,41 +72,95 @@ interface More<T> {
   pages: Listed<T>[];
 }
 
+/** The last read of the pages after the first: on its way, or why it failed. */
+interface Reading<T> {
+  /** The first page they were read after: once another takes its place, this says nothing of it. */
+  after: Listed<T>;
+  failure?: string;
+}
+
 /**
  * A list read a page at a time. Its first page is the route's, read again
  * as things change; the pages the person asked for after it stay shown, and
  * are read again behind it, so a refresh never folds the list up again.
+ * Until they are, it doesn't say it is whole; where they can't be, it says
+ * why, with the way to try again. Only the last read asked for counts: one
+ * that another, or another first page, took the place of changes nothing.
  */
 export const usePages = <T,>(
   first: Listed<T>,
   idOf: (item: T) => string,
-  load: (api: TeammatesApi, cursor: string) => Promise<Listed<T>>,
+  load: (session: Session, cursor: string) => Promise<Listed<T>>,
   /** What the button for the next page says, where more isn't further down. */
   words?: ReactNode
 ) => {
+  const core = useCore();
   const [more, setMore] = useState<More<T>>({ after: first, pages: [] });
-  const { run, failure, busy } = useCoreAction();
-  const follow = async (from: List<T>, count: number) => {
-    await run(async (session) => {
-      const pages: Listed<T>[] = [];
-      let { next } = from;
-      while (pages.length < count && next !== null) {
-        // oxlint-disable-next-line no-await-in-loop -- each page names the next
-        const page = await load(session.teammates, next);
-        pages.push(page);
-        ({ next } = page);
+  const [reading, setReading] = useState<Reading<T>>();
+  /** The last read asked for, counted as they are. */
+  const latest = useRef(0);
+  /** How many pages after the first the person asked for, one on its way included. */
+  const wanted = useRef(0);
+  // Nothing follows a first page that is the whole list: what followed
+  // another is gone with it, without asking core.
+  if (first.next === null && more.pages.length > 0) {
+    setMore({ after: first, pages: [] });
+  }
+  /** Reads on from `kept`, the pages after `from` read already, until there are `count`. */
+  const read = async (
+    from: Listed<T>,
+    kept: readonly Listed<T>[],
+    count: number
+  ): Promise<void> => {
+    latest.current += 1;
+    const asked = latest.current;
+    wanted.current = count;
+    setReading({ after: from });
+    try {
+      const pages = await core.withSession(
+        async (session) => {
+          const found = [...kept];
+          let { next } = found.at(-1) ?? from;
+          while (found.length < count && next !== null) {
+            // oxlint-disable-next-line no-await-in-loop -- each page names the next
+            const page = await load(session, next);
+            found.push(page);
+            ({ next } = page);
+          }
+          return found;
+        },
+        undefined,
+        { repeatable: true }
+      );
+      if (asked === latest.current) {
+        wanted.current = pages.length;
+        setMore({ after: from, pages });
+        setReading(undefined);
       }
-      setMore({ after: from, pages });
-    });
-  };
-  const again = useEffectEvent(follow);
-  const stale = more.after !== first && more.pages.length > 0;
-  const { length } = more.pages;
-  useEffect(() => {
-    if (stale) {
-      void again(first, length);
+    } catch (error) {
+      if (asked === latest.current) {
+        setReading({ after: from, failure: failureText(error) });
+      }
     }
-  }, [stale, first, length]);
+  };
+  const follow = useEffectEvent((from: Listed<T>) => {
+    if (from.next === null) {
+      wanted.current = 0;
+    } else if (wanted.current > 0) {
+      void read(from, [], wanted.current);
+    }
+  });
+  useEffect(() => {
+    follow(first);
+    return () => {
+      // What was read after this first page, or for a page left, is late.
+      latest.current += 1;
+    };
+  }, [first]);
+  const stale = more.after !== first && more.pages.length > 0;
+  const current = reading?.after === first ? reading : undefined;
+  const failure = current?.failure;
+  const busy = current !== undefined && failure === undefined;
   const seen = new Set(first.items.map(idOf));
   const items = [
     ...first.items,
@@ -118,41 +174,39 @@ export const usePages = <T,>(
       }),
   ];
   const last = more.pages.at(-1) ?? first;
-  const showMore = async (cursor: string) => {
-    const page = await run(
-      async (session) => await load(session.teammates, cursor)
-    );
-    if (page !== undefined) {
-      setMore({ after: first, pages: [...more.pages, page] });
-    }
-  };
   const unread = [first, ...more.pages].some((page) => page.unread === true);
-  const { next } = last;
-  const further =
-    next === null ? null : (
-      <>
-        <Button
-          disabled={busy}
-          focusableWhenDisabled
-          onClick={() => {
-            // Pages that couldn't be read again are, with the next one.
-            void (stale ? follow(first, length + 1) : showMore(next));
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {words ?? <Trans>Show more</Trans>}
-        </Button>
-        <Failed why={failure} />
-      </>
-    );
+  // The last page read before says nothing of where the list ends now.
+  const whole = !stale && last.next === null;
+  const further = whole ? null : (
+    <>
+      <Button
+        disabled={busy}
+        focusableWhenDisabled
+        onClick={() => {
+          // Pages that couldn't be read again are, before any after them.
+          void (stale
+            ? read(first, [], wanted.current)
+            : read(first, more.pages, more.pages.length + 1));
+        }}
+        size="sm"
+        variant="outline"
+      >
+        {stale && failure !== undefined ? (
+          <Trans>Try again</Trans>
+        ) : (
+          (words ?? <Trans>Show more</Trans>)
+        )}
+      </Button>
+      <Failed why={failure} />
+    </>
+  );
   return {
     items,
-    /** The next page, whether or not some of what was read is missing. */
+    /** The next page, or those shown read again, whether or not some of what was read is missing. */
     further,
     /** The way to the rest: the next page, or the list itself where it couldn't be read. */
     button: unread ? <Unread /> : further,
     unread,
-    whole: !unread && last.next === null,
+    whole: !unread && whole,
   };
 };

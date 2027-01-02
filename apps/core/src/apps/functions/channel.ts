@@ -1,7 +1,7 @@
 import type { FunctionChannel } from "@grasp-os/runtime/host";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
-import { isAppErrorCode } from "@grasp-os/shared/function-limits";
+import { isKnownErrorCode } from "@grasp-os/shared/function-limits";
 import { jsonOf, functionErrors } from "@grasp-os/shared/functions";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -48,7 +48,7 @@ import {
 //   logged under the request ID.
 // It remembers the expected errors it raised, so the host can tell one
 // App code rethrew from a code it made up (`raised`). A domain failure of
-// a function this one called passes through as the `AppError` it was.
+// a function this one called passes through as the `KnownError` it was.
 
 /**
  * Each capability of a channel, by whether it counts against the
@@ -143,11 +143,11 @@ const copyOf = (error: CodedError): CodedError => {
   return copy;
 };
 
-/** An `AppError` as the host rebuilt it for App code (failures.ts). */
-const isAppFailure = (error: unknown): boolean =>
+/** A `KnownError` as the host rebuilt it for App code (failures.ts). */
+const isDomainFailure = (error: unknown): boolean =>
   error instanceof Error &&
-  error.name === "AppError" &&
-  isAppErrorCode(Reflect.get(error, "code"));
+  error.name === "KnownError" &&
+  isKnownErrorCode(Reflect.get(error, "code"));
 
 /** What a channel and the host that made it share. */
 interface ChannelState {
@@ -238,7 +238,7 @@ class Channel extends ChannelTarget implements FunctionChannel {
       }
       // A domain failure of a function this one called, as the host
       // rebuilt it: App code may handle it, or throw it on.
-      if (isAppFailure(error)) {
+      if (isDomainFailure(error)) {
         throw error;
       }
       const { requestId, path } = this.#capabilities;

@@ -19,6 +19,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
+import { useConnectionReturn } from "../connections/connection-return.ts";
 import { connectorsOf, stateOf } from "../connections/connectors.ts";
 import type { Connector } from "../connections/connectors.ts";
 import { logoGround } from "../connections/logo-ground.ts";
@@ -30,7 +31,6 @@ import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
 import { CalmStep } from "./calm-frame.tsx";
-import { useConnectionReturn } from "./connection-return.ts";
 import { ConnectorSearch } from "./connector-search.tsx";
 import { sourcesFor } from "./setup.ts";
 import type { DocumentSource } from "./setup.ts";

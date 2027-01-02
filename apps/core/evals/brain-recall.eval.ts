@@ -136,7 +136,7 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
     says("Done.")
   );
   if (turn.before !== undefined) {
-    chat.provider.analysisReplies.push(recallDecision("skip"));
+    // A greeting alone asks for no decision.
     const greeted = await chat.ask("Hello");
     expect(greeted.outcome).toBe("answered");
   }
@@ -169,9 +169,7 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
   ).isPrivateRead();
   if (turn.external === true) {
     expect(privateRead).toBeFalsy();
-    expect(chat.provider.analyses).toHaveLength(
-      turn.before === undefined ? 1 : 2
-    );
+    expect(chat.provider.analyses).toHaveLength(1);
   }
   return {
     id: turn.id,

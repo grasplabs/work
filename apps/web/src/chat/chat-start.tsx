@@ -51,7 +51,7 @@ const STARTER_LIT = ":is(:hover, :focus-visible):not([aria-disabled=true])";
 const STARTER_LEAVE = "70ms";
 // Where the box's + stands in its row: the capsule's own inset, then half
 // of what its button has round its icon (Damsko's compact PromptInput).
-const PLUS_ROOM = `(${size.controlSm} - ${size.iconSm}) / 2`;
+const PLUS_ROOM = `(${size.controlXs} - ${size.iconSm}) / 2`;
 // The box's own text size: 16px on a phone or a touch screen.
 const TYPING = media.maxSmOrCoarse;
 
@@ -76,10 +76,7 @@ const styles = stylex.create({
   // as the page fades (`chat-ask`, styles.css), rather than fade out here
   // and in at another place.
   ask: { display: "grid", gap: space["2"], width: "100%", minWidth: 0 },
-  // On Home, one line, narrower than the column: a focused bar under the
-  // greeting rather than a band across the page.
-  homeAsk: { maxWidth: "38rem" },
-  box: { maxWidth: "100%" },
+  homeAsk: { maxWidth: size.promptInputWidth },
   // Home's column, as tall as the screen, in three rows: the greeting at
   // the foot of the first, the box in the second and what is under it at
   // the head of the third, close together as one group. The first and last
@@ -347,7 +344,6 @@ export const ChatStart = () => {
     >
       <Composer
         placeholder={t`Ask anything, or describe a process`}
-        style={styles.box}
         personalUnavailable={modelsUnavailable?.why === "personal"}
         {...(unavailable === undefined ? {} : { unavailable })}
         onRetry={retry}

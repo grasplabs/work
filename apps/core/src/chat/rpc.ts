@@ -57,7 +57,7 @@ import { chatAboutSchema } from "@grasp-os/shared/subject";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { soulYesSchema } from "@grasp-os/shared/teammates";
 import type { SoulMade, SoulYes } from "@grasp-os/shared/teammates";
-import { chatReactionMax, isOneEmoji } from "@grasp-os/shared/visible-text";
+import { reactionSchema } from "@grasp-os/shared/visible-text";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
@@ -112,19 +112,18 @@ const requestKeySchema = z.uuid();
 /** A reaction as the page sends it (`ChatsApi.rate`). */
 const ratedSchema = z.strictObject({
   messageId: z.int().positive(),
-  rating: z
-    .strictObject({ value: z.string().max(chatReactionMax).refine(isOneEmoji) })
-    .nullable(),
+  rating: z.strictObject({ value: reactionSchema }).nullable(),
 });
 
 /**
  * A question as the page sends it: what it is about, and what it
  * mentions, named by ID alone. What Build it made (`build`), which of its
- * words nobody typed and what they rest on is core's to say, never the page's.
+ * words nobody typed, what they rest on and which message it asks again is
+ * core's to say, never the page's.
  */
 const askedSchema = lazy(() =>
   questionSchema
-    .omit({ built: true, handed: true, rests: true, typed: true })
+    .omit({ again: true, built: true, handed: true, rests: true, typed: true })
     .extend({
       model: questionSchema.shape.model.unwrap(),
       about: chatAboutSchema.optional(),

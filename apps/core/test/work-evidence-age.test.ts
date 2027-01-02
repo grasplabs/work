@@ -2480,7 +2480,6 @@ describe(
       await runInDurableObject(object, () => {
         held.resolve(true);
       });
-      chats.provider.analysisReplies.push(recallDecision("skip"));
       await ask("Thanks!");
       const [recall] = await toolResults(chats.stub, chat.id, {
         recalls: true,

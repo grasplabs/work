@@ -25,8 +25,8 @@ import { ErrorText } from "../errors/error-text.tsx";
 import { codeText, failureText } from "../errors/error-words.ts";
 import { formatSince } from "../format.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
-import { personOf } from "./activity-words.ts";
-import type { Names } from "./activity-words.ts";
+import { personOf, versionName } from "./activity-words.ts";
+import type { Names, VersionLabels } from "./activity-words.ts";
 import { useFocusLanding } from "./focus-landing.ts";
 import {
   holdsSubjectKey,
@@ -38,7 +38,7 @@ import type { RunWatch } from "./run-reads.ts";
 import { ResultValue } from "./run-result.tsx";
 import { runSourceLabels, runStatusLabels, runToneOf } from "./run-status.ts";
 import type { AnyRunStatus } from "./run-status.ts";
-import { durationWords } from "./runs-view.ts";
+import { durationWords, tookMs } from "./runs-view.ts";
 
 // What a run of an independent workflow shows wherever it is shown (its
 // page, run-page.tsx; a test's rows): its status as a Badge, the kept
@@ -49,13 +49,19 @@ import { durationWords } from "./runs-view.ts";
 // (run-reads.ts), with the stop its builders may give it.
 
 const styles = stylex.create({
-  // What stands in a section's card, in its rows' inset.
-  card: {
+  // Why it failed and its details, flush with the alert's title over them.
+  error: {
     display: "grid",
+    justifyItems: "start",
     rowGap: space["2"],
-    paddingBlock: space["3"],
-    paddingInline: space.sidePanelPadding,
     minWidth: 0,
+  },
+  // The ways on from a failed run, side by side while they fit.
+  ways: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
   },
   facts: {
     display: "flex",
@@ -63,6 +69,26 @@ const styles = stylex.create({
     alignItems: "center",
     columnGap: space["3"],
     rowGap: space["1"],
+  },
+  // The facts' line, clipped at its start: what wraps loses the dot before it.
+  factLine: { display: "block", overflow: "hidden", minWidth: 0 },
+  // Each fact after the first set off by the middle dot before it, in one
+  // dot's room, pulled out of sight at the start of every line: no line
+  // ends or starts on a dot alone, and its words keep their dots. A fact
+  // that wraps in itself goes on under its own words, the dot's room
+  // outside them.
+  factList: {
+    display: "flex",
+    flexWrap: "wrap",
+    marginInlineStart: `calc(-1 * ${space["3"]})`,
+  },
+  firstFact: { marginInlineStart: space["3"] },
+  fact: { position: "relative", paddingInlineStart: space["3"] },
+  dot: {
+    position: "absolute",
+    insetInlineStart: 0,
+    width: space["3"],
+    textAlign: "center",
   },
   named: { display: "grid", rowGap: space["3"], minWidth: 0, outline: "none" },
   // Why a read failed, with the press that reads again under it.
@@ -190,15 +216,13 @@ export const StartedWithout = ({
     return null;
   }
   return (
-    <div {...stylex.props(styles.card)}>
-      <Text color="muted" size="sm">
-        {t`${plural(count, {
-          one: "This run started without # kept value: it came from something that has since been removed.",
-          other:
-            "This run started without # kept values: they came from something that has since been removed.",
-        })}`}
-      </Text>
-    </div>
+    <Text color="muted" size="sm">
+      {t`${plural(count, {
+        one: "This run started without # kept value: it came from something that has since been removed.",
+        other:
+          "This run started without # kept values: they came from something that has since been removed.",
+      })}`}
+    </Text>
   );
 };
 
@@ -237,45 +261,63 @@ export const RunFacts = ({
   run,
   waits,
   names,
+  labels,
   title,
 }: {
   run: WorkflowResourceRun;
   /** Whether it waits for an answer the reader may give. */
   waits: boolean;
   names: Names;
+  /** Each version's label, as History names it: its version is named so everywhere. */
+  labels: VersionLabels;
   /** The run's own name, where the title over it says its workflow's. */
   title?: string;
 }) => {
   const { t, i18n } = useLingui();
   const person = useRunPerson(names)(run);
   const shown = waits ? "waiting" : run.status;
-  const { version } = run;
-  const took =
-    run.endedAt === null
-      ? undefined
-      : durationWords(
-          Date.parse(run.endedAt) - Date.parse(run.createdAt),
-          i18n.locale
-        );
+  const version = versionName(labels, run.version);
+  const ms = tookMs(run);
+  const took = ms === undefined ? undefined : durationWords(ms, i18n.locale);
   return (
     <span {...stylex.props(styles.facts)}>
       <Badge dot variant={runToneOf(shown)}>
         {i18n._(runStatusLabels[shown])}
       </Badge>
       <Text as="span" color="muted" size="sm">
-        {[
-          title,
-          took === undefined
-            ? undefined
-            : t({
-                message: `Took ${took}`,
-                context: "how long a workflow run took",
-              }),
-          person,
-          t`Version ${version}`,
-        ]
-          .filter((part) => part !== undefined)
-          .join(" · ")}
+        <span {...stylex.props(styles.factLine)}>
+          <span {...stylex.props(styles.factList)}>
+            {(
+              [
+                ["title", title],
+                [
+                  "took",
+                  took === undefined
+                    ? undefined
+                    : t({
+                        message: `Took ${took}`,
+                        context: "how long a workflow run took",
+                      }),
+                ],
+                ["person", person],
+                ["version", t`Version ${version}`],
+              ] as const
+            )
+              .filter(([, part]) => part !== undefined)
+              .map(([key, part], index) =>
+                index === 0 ? (
+                  <span key={key} {...stylex.props(styles.firstFact)}>
+                    {part}
+                  </span>
+                ) : (
+                  <span key={key} {...stylex.props(styles.fact)}>
+                    <span {...stylex.props(styles.dot)}> · </span>
+                    {part}
+                  </span>
+                )
+              )}
+          </span>
+        </span>
       </Text>
     </span>
   );
@@ -315,7 +357,7 @@ export const FixRun = ({
   const open =
     step === undefined ? t`Fix it in the workflow` : t`Open this step`;
   return (
-    <span {...stylex.props(styles.facts)}>
+    <span {...stylex.props(styles.ways)}>
       <Button asChild size="sm">
         <Link
           params={params}
@@ -332,7 +374,7 @@ export const FixRun = ({
             search={{ testRun: run.id }}
             to="/workflows/$workflow"
           >
-            {t`Test this input in the draft`}
+            {t`Test in draft`}
           </Link>
         </Button>
       ) : null}
@@ -342,7 +384,7 @@ export const FixRun = ({
 
 /**
  * What an ended run returned, or why it failed, as far as the reader may
- * see: its section's card in the panel, or, where core kept it from them,
+ * see, flush with what it stands under; or, where core kept it from them,
  * who sees it.
  */
 export const RunResultView = ({
@@ -370,7 +412,7 @@ export const RunResultView = ({
   }
   if (run.error !== undefined) {
     return (
-      <div {...stylex.props(styles.card)}>
+      <div {...stylex.props(styles.error)}>
         <Text size="sm">{codeText(run.error.code, run.error.message)}</Text>
         {builder && run.error.code !== null ? (
           <Collapsible>
@@ -537,7 +579,8 @@ export const useFollowedRun = (
         if (ended(read)) {
           return { run: read, decision: null };
         }
-        const [asked] = await session.decisions.waiting(workflow, read.id);
+        const waiting = await session.decisions.waiting(workflow, read.id);
+        const [asked] = waiting.items;
         return {
           run: read,
           decision: asked ?? (await endedDecision(session, shown)),

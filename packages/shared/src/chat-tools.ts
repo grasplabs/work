@@ -103,6 +103,7 @@ export const dedicatedToolNames = [
   "answerBefore",
   "askSoul",
   "proposeNote",
+  "proposeName",
   "remember",
   "proposeAddMcp",
   "proposeConnectApp",

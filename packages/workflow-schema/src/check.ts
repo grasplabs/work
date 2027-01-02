@@ -6,7 +6,7 @@ import type {
   RuntimeName,
 } from "@grasp-os/runtime/check";
 import {
-  appErrorProblemOf,
+  knownErrorProblemOf,
   CompactDescriptorError,
   descriptorFromCompact,
   readValueSchema,
@@ -927,7 +927,7 @@ const checkState = (
 };
 
 /**
- * A raise's error must be one `AppError` builds, by `AppError`'s own rules:
+ * A raise's error must be one `KnownError` builds, by `KnownError`'s own rules:
  * its code in no platform namespace (`connect.*`, `workflow.*`, ...),
  * which a catch reads as the platform's, its message and details within
  * their bounds. One it can't build would throw a `TypeError` in the run
@@ -939,7 +939,7 @@ const checkRaise = (
   pointer: string
 ): void => {
   const { code, message, details } = step.error;
-  const invalid = appErrorProblemOf(code, message, details);
+  const invalid = knownErrorProblemOf(code, message, details);
   if (invalid?.part === "code") {
     problem(
       walk,

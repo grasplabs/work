@@ -84,7 +84,7 @@ describe("a chat's history", setUpTime, () => {
         ["connection-1"]
       )
     ).resolves.toBe("ended");
-    await ask("Hi.");
+    await ask("Anything new?");
 
     const modelCalls = (all: AuditEvent[]) =>
       all.filter(

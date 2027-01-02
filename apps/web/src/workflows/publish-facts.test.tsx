@@ -14,6 +14,7 @@ import {
   PublishAnswers,
   PublishFacts,
   PublishNotes,
+  PublishUses,
   useUnfilled,
   waitsForApproval,
 } from "./publish-facts.tsx";
@@ -150,7 +151,11 @@ const Page = ({
     triggers: { state: "ready", data: [] },
     startsWith: { inbox: "in@acme.test", args: null },
     catalog: new Map(),
+    renderPart: () => null,
     onOpen,
+    onPartLeft: () => {
+      // No part is left here.
+    },
     onFill: () => {
       // Goes to the canvas.
     },
@@ -200,6 +205,38 @@ const leave = (): void => {
   document.body.replaceChildren();
 };
 
+/** What its What it may use says of the version `given`, over the live version `live`. */
+const usedBy = (given: WorkflowDraft, live: number | null = 3): string => {
+  const host = document.createElement("div");
+  const used = createRoot(host);
+  act(() => {
+    used.render(
+      <I18nProvider i18n={i18n}>
+        <PublishUses
+          live={live}
+          workflow={{
+            id: "workflow-1",
+            draft: given,
+            triggers: undefined,
+            startsWith: { inbox: null, args: null },
+            catalog: new Map(),
+            renderPart: (part) => <p>{`Live ${part}`}</p>,
+            onOpen: () => {},
+            onPartLeft: () => {},
+            onFill: () => {},
+            onStep: () => {},
+          }}
+        />
+      </I18nProvider>
+    );
+  });
+  const said = host.textContent;
+  act(() => {
+    used.unmount();
+  });
+  return said;
+};
+
 describe("what Publish says of a workflow", () => {
   beforeAll(async () => {
     await loadExpressionParser();
@@ -215,9 +252,25 @@ describe("what Publish says of a workflow", () => {
       }
     });
 
-    expect(text).toContain("What starts itBy hand");
-    expect(text).toContain("What it usesAI, connected apps, and Orders");
+    expect(text).toContain("When it runsBy hand");
+    expect(text).toContain("What it may useAI, connected apps, and Orders");
     expect(opened).toStrictEqual(["triggers", "files"]);
+  });
+
+  it("says in What it may use what the version about to be published works with over what the live one may use, and before a first version only what shows once there is one", () => {
+    const inside = { ...draft, diagram: { tasks: [] } };
+
+    expect([
+      usedBy(draft),
+      usedBy(inside),
+      usedBy(draft, null),
+      usedBy(inside, null),
+    ]).toStrictEqual([
+      "Used by this versionAI, connected apps, and OrdersLive files",
+      "Live files",
+      "Used by this versionAI, connected apps, and OrdersPermissions, apps, and run files show once published.",
+      "Permissions, apps, and run files show once published.",
+    ]);
   });
 
   it("names the files, the Brain and the events it uses as what an admin approves of them", () => {
@@ -258,7 +311,7 @@ describe("what Publish says of a workflow", () => {
       "people’s decisions, events it waits for, files, and the Brain";
 
     expect(document.body.textContent).toContain(
-      "What it usesPeople’s decisions, events it waits for, files, the Brain, Ada, and a Soul"
+      "What it may usePeople’s decisions, events it waits for, files, the Brain, Ada, and a Soul"
     );
     expect(notes()).toBe(
       `Using ${uses} requires admin approval after you publish.`

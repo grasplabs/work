@@ -4,6 +4,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import { Card } from "@grasp-os/ui/components/card";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { ItemGroup } from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
@@ -38,7 +39,15 @@ import { WaitingForAiProvider } from "./runs.tsx";
 
 const styles = stylex.create({
   body: { display: "grid", rowGap: space["6"], minWidth: 0 },
-  section: { display: "grid", rowGap: space["2"], minWidth: 0 },
+  section: { display: "grid", rowGap: space["3"], minWidth: 0 },
+  // What a section's card holds, with the room round it a row's words have.
+  held: {
+    display: "grid",
+    rowGap: space["3"],
+    paddingBlock: space["4"],
+    paddingInline: space["4"],
+    minWidth: 0,
+  },
   // Why it failed, and the way on under it.
   why: { display: "grid", justifyItems: "start", rowGap: space["3"] },
 });
@@ -65,6 +74,13 @@ const RunSection = ({
     </section>
   );
 };
+
+/** What a section holds, on a card of its own. */
+const Held = ({ children }: { children: ReactNode }) => (
+  <Card padding="none">
+    <div {...stylex.props(styles.held)}>{children}</div>
+  </Card>
+);
 
 /** The files it finished writing, for who may download them. */
 const RunFiles = ({
@@ -94,16 +110,18 @@ const RunFiles = ({
       />
       {files.length === 0 ? null : (
         <RunSection level={level} title={label}>
-          <ItemGroup separated aria-label={label}>
-            {files.map((file) => (
-              <FileRow
-                key={file.id}
-                file={file}
-                run={run.id}
-                workflow={workflow}
-              />
-            ))}
-          </ItemGroup>
+          <Card padding="none">
+            <ItemGroup separated aria-label={label}>
+              {files.map((file) => (
+                <FileRow
+                  key={file.id}
+                  file={file}
+                  run={run.id}
+                  workflow={workflow}
+                />
+              ))}
+            </ItemGroup>
+          </Card>
         </RunSection>
       )}
     </>
@@ -167,7 +185,7 @@ const RunReturned = ({
     view
   ) : (
     <RunSection level={level} title={t`What it returned`}>
-      {view}
+      <Held>{view}</Held>
     </RunSection>
   );
 };
@@ -253,12 +271,14 @@ export const RunBody = ({
           level={level}
           title={t({ message: "Run steps", context: "the steps of one run" })}
         >
-          <RunSteps
-            failed={failed}
-            failure={stepsFailure}
-            retry={retrySteps}
-            trace={trace}
-          />
+          <Held>
+            <RunSteps
+              failed={failed}
+              failure={stepsFailure}
+              retry={retrySteps}
+              trace={trace}
+            />
+          </Held>
           {children}
         </RunSection>
       ) : null}

@@ -4,8 +4,6 @@ import type { AppDataApi } from "./app-data.ts";
 import { appLimits, appPathSegmentPattern } from "./app-limits.ts";
 import type { AppReview, AppPreviewApi } from "./app-review.ts";
 import type { AppWebhooksApi } from "./app-webhooks.ts";
-import { businessProcessSchema } from "./business-processes.ts";
-import type { BusinessProcess } from "./business-processes.ts";
 import type { CatalogEntryRef } from "./connector-catalog.ts";
 import type { DataModelChange, DraftDataModel } from "./data-model.ts";
 import type { DefinitionPackage } from "./definition-packages.ts";
@@ -128,11 +126,6 @@ export interface App {
    * live; null while its builders gave it none.
    */
   link: string | null;
-  /**
-   * The business process it serves, if one was set: what the UI shows its
-   * icon for and groups it by. It grants nothing.
-   */
-  process: BusinessProcess | null;
   createdAt: string;
 }
 
@@ -147,7 +140,6 @@ export const appLinkMaxLength = 48;
  */
 export const reservedAppLinks: ReadonlySet<string> = new Set([
   "activity",
-  "teammates",
   "agents",
   "api",
   "apps",
@@ -175,7 +167,10 @@ export const reservedAppLinks: ReadonlySet<string> = new Set([
   "settings",
   "setup",
   "sign-in",
+  "souls",
   "staff",
+  // Where the Souls page was (apps/web/src/routes/_shell.teammates.index.tsx).
+  "teammates",
   "waiting",
   "workflows",
 ]);
@@ -503,9 +498,8 @@ export type AppAudience = z.infer<typeof appAudienceSchema>;
 
 /**
  * What a builder changes of an App's settings (`AppsApi.update`): any of
- * its name, description, who answers for it, whom it is made for (null
- * for nobody in particular), and the business process it serves (null for
- * none). At least one.
+ * its name, description, who answers for it, and whom it is made for (null
+ * for nobody in particular). At least one.
  */
 export const appChangesSchema = z
   .strictObject({
@@ -513,7 +507,6 @@ export const appChangesSchema = z
     description: z.string().max(appLimits.descriptionLength).optional(),
     responsible: identifierSchema.optional(),
     audience: appAudienceSchema.nullable().optional(),
-    process: businessProcessSchema.nullable().optional(),
   })
   .refine((changes) => Object.keys(changes).length > 0, {
     message: "At least one setting",
@@ -793,12 +786,3 @@ export const appErrors = defineErrorFamily({
   "app.preview_no_sample":
     "This part only works on Live. Draft has no made-up data for it, so nothing was read or sent.",
 });
-
-/**
- * The most an App's error carries to its caller besides its code (its
- * details: the version, the method and the App's own message), as UTF-8
- * JSON, in bytes. The App's message is cut to fit, never sent whole: an
- * error reaches a page, which is held to what it may receive whatever
- * the App throws.
- */
-export const appErrorDetailsBytes = 16 * 1024;

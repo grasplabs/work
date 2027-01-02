@@ -29,6 +29,66 @@ export const isBareGreeting = (text: string): boolean => {
   return word !== undefined && greetings.has(word);
 };
 
+/** What only greets or thanks, lowercase, each alone a whole message (`needsNoCheck`). */
+const pleasantries = new Set([
+  ...greetings,
+  "hi there",
+  "hello there",
+  "hey there",
+  "good morning",
+  "good afternoon",
+  "good evening",
+  "thanks",
+  "thanks a lot",
+  "thanks so much",
+  "many thanks",
+  "thank you",
+  "thank you so much",
+  "thank you very much",
+  "guten morgen",
+  "guten tag",
+  "guten abend",
+  "danke",
+  "danke schön",
+  "vielen dank",
+  "goedemorgen",
+  "goeiemorgen",
+  "goedemiddag",
+  "goedenavond",
+  "bedankt",
+  "dank je",
+  "dank je wel",
+  "dankjewel",
+  "dank u",
+  "dank u wel",
+  "buenos días",
+  "buenas tardes",
+  "buenas noches",
+  "gracias",
+  "muchas gracias",
+  "bonsoir",
+  "merci",
+  "merci beaucoup",
+]);
+
+/** The longest message read as only a greeting: far over the longest phrase and its marks. */
+const pleasantryMax = 60;
+
+/** The marks and emoji around a greeting. A question mark asks something, so it stays. */
+const around = /^¡\s*|(?:[\s!.]|\p{RGI_Emoji})+$/gv;
+
+/**
+ * Whether `text` only greets or thanks, so nothing is recalled for it
+ * (chat/assistant/turn-recall.ts). Anything beside it, a name or a question
+ * ("hi, what does it cost?"), may need the Brain, and so may a word that can
+ * accept an offer ("ok", "yes, thanks").
+ */
+export const needsNoCheck = (text: string): boolean =>
+  text.length <= pleasantryMax &&
+  pleasantries.has(
+    text.normalize("NFC").trim().toLowerCase().replaceAll(around, "")
+  );
+
 /** Whether the first question has no extra context around its greeting. */
 export const isBareGreetingTurn = (
   text: string,

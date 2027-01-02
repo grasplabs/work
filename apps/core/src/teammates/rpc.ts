@@ -170,73 +170,69 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#run(
       teammateInputs.create,
       input,
-      async (by, key) => await createProfile(this.#env, by, key)
+      // A page that never heard it was made asks again by the same key, maybe
+      // with another name by then: it gets that one, to rename, and no second.
+      async (by, key) => await createProfile(this.#env, by, key, true)
     );
   }
-  async suggest(input: Input<"suggest">): ReturnType<TeammatesApi["suggest"]> {
-    return await this.#run(teammateInputs.suggest, input, async (by, key) => {
-      await requireCreator(this.#env, by.userId);
-      const { suggestedFor } = await import("./playbook.ts");
-      return await suggestedFor(this.#env, by, key);
-    });
+  /** A saved trial uses the owner's exact playbook version for selection and writing. */
+  async #trying(by: Identity, key: Input<"trial">) {
+    // Whether they may, also for the address it goes to, and what is
+    // rehearsed by what they may: each asked on its own, so that the first
+    // can be asked last.
+    const asked =
+      "setup" in key
+        ? {
+            may: async () => {
+              await requireCreator(this.#env, by.userId);
+              return key.setup;
+            },
+            book: async () => await Promise.resolve(key.setup.playbook),
+          }
+        : {
+            may: async (addresses: string[] = []) => {
+              const row = await requireTeammate(
+                this.#env,
+                by.userId,
+                key,
+                "owner",
+                "working",
+                {
+                  addresses,
+                  acting: true,
+                }
+              );
+              return { ...row, outsideMail: row.outside_mail };
+            },
+            book: async () => {
+              const { teammateId, generation } = key;
+              const { items } = await teammateObject(
+                this.#env,
+                teammateId
+              ).playbook(by.userId, { teammateId, generation, limit: 1 });
+              const [book] = items;
+              return book?.version === key.bookVersion
+                ? book.body
+                : refuse("conflict");
+            },
+          };
+    const { name, role, hue, shape, variant, outsideMail, starter } =
+      await asked.may();
+    const setup = {
+      name,
+      role,
+      hue,
+      shape,
+      variant,
+      outsideMail,
+      starter,
+      playbook: await asked.book(),
+    };
+    return { setup, asked };
   }
   async rehearse(input: Input<"rehearse">): Promise<RehearsalResult> {
     return await this.#run(teammateInputs.rehearse, input, async (by, key) => {
-      // Whether they may, also for the address it goes to, and what is
-      // rehearsed by what they may: each asked on its own, so that the first
-      // can be asked last.
-      const asked =
-        "setup" in key
-          ? {
-              may: async () => {
-                await requireCreator(this.#env, by.userId);
-                return key.setup;
-              },
-              book: async () => await Promise.resolve(key.setup.playbook),
-            }
-          : {
-              may: async (contact: string | null = null) => {
-                const row = await requireTeammate(
-                  this.#env,
-                  by.userId,
-                  key,
-                  "owner",
-                  "working",
-                  {
-                    parties: {
-                      author: null,
-                      participant: null,
-                      contact_hash: contact,
-                    },
-                    acting: true,
-                  }
-                );
-                return { ...row, outsideMail: row.outside_mail };
-              },
-              book: async () => {
-                const { teammateId, generation } = key;
-                const { items } = await teammateObject(
-                  this.#env,
-                  teammateId
-                ).playbook(by.userId, { teammateId, generation, limit: 1 });
-                const [book] = items;
-                return book?.version === key.bookVersion
-                  ? book.body
-                  : refuse("conflict");
-              },
-            };
-      const { name, role, hue, shape, variant, outsideMail, starter } =
-        await asked.may();
-      const setup = {
-        name,
-        role,
-        hue,
-        shape,
-        variant,
-        outsideMail,
-        starter,
-        playbook: await asked.book(),
-      };
+      const { setup, asked } = await this.#trying(by, key);
       const mail = async () => {
         if ("sample" in key) {
           return { sample: key.sample, provenance: [] };
@@ -264,7 +260,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           refuse("changed");
         }
         await asked.book();
-        await asked.may(hash);
+        await asked.may([hash]);
       };
       try {
         const { writeDraft } = await import("./writing.ts");
@@ -313,17 +309,21 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     });
   }
   async trial(input: Input<"trial">): ReturnType<TeammatesApi["trial"]> {
-    return await this.#run(
-      teammateInputs.trial,
-      input,
-      async (by, { setup }) => {
-        await requireCreator(this.#env, by.userId);
-        const { readTrialMails } = await import("./trial.ts");
-        const mails = await readTrialMails(this.#env, by, setup);
-        await requireCreator(this.#env, by.userId);
-        return mails;
-      }
-    );
+    return await this.#run(teammateInputs.trial, input, async (by, key) => {
+      const { setup, asked } = await this.#trying(by, key);
+      const { readTrialMails } = await import("./trial.ts");
+      const check = async (hashes: string[]) => {
+        await asked.book();
+        await asked.may(hashes);
+      };
+      return await readTrialMails(
+        this.#env,
+        by,
+        setup,
+        check,
+        "teammateId" in key ? key.teammateId : undefined
+      );
+    });
   }
   async mailboxes(
     input: Input<"mailboxes">

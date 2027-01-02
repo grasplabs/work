@@ -11,8 +11,8 @@ import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
-  appErrorDetailsMaxBytes,
-  appErrorMessageMaxLength,
+  knownErrorDetailsMaxBytes,
+  knownErrorMessageMaxLength,
   functionResultMaxBytes,
   serverLogLevels,
   serverLogMaxLines,
@@ -89,7 +89,7 @@ import { IsolateLostError } from "./run-handler.ts";
 //   whoever makes it, whatever the App's own code, its packages' and the
 //   sealed SDK's, whether its builders mean it or not, leaves in:
 //   - module state (a cache, a map), and its own classes and the sealed
-//     SDK's (`AppError.prototype`);
+//     SDK's (`KnownError.prototype`);
 //   - every own property of `globalThis`, a platform global a module
 //     replaced as it loaded included;
 //   - what a module set up as it loaded: an accessor it put on a built-in,
@@ -142,7 +142,7 @@ import { IsolateLostError } from "./run-handler.ts";
 //   the package's. Not frozen: what crosses by design (above). Data
 //   merged into a plain object, an array or a Web API's reaches none of
 //   it; merged into an instance of the App's own class or the SDK's
-//   (`AppError`), it reaches that class, as on any server, and into an
+//   (`KnownError`), it reaches that class, as on any server, and into an
 //   error's, the stack-trace limit. Were any of it
 //   changed, it could give wrong results from the
 //   App's own checks, or make the App fail for its users, never change
@@ -154,7 +154,7 @@ import { IsolateLostError } from "./run-handler.ts";
 //   (sandbox/isolate-envelope.ts), so nothing a module planted on
 //   `Object.prototype` as it loaded rides on a platform error. Measured
 //   on local workerd: no difference a typical call shows end to end (a
-//   query that reads and answers a list, a mutation, an `AppError`);
+//   query that reads and answers a list, a mutation, a `KnownError`);
 //   making an `Error` takes about a
 //   microsecond more (Hardened JavaScript's constructor records its
 //   stack twice); an isolate's start about 11 ms more, for the module's
@@ -271,9 +271,9 @@ const described = (error) => {
     const details = given === undefined ? undefined : stringify(given);
     return {
       name: bounded(error?.name, 100) ?? "Error",
-      message: bounded(error?.message, ${appErrorMessageMaxLength + 1}) ?? "",
+      message: bounded(error?.message, ${knownErrorMessageMaxLength + 1}) ?? "",
       ...(typeof code === "string" ? { code: code.slice(0, 200) } : {}),
-      ...(typeof details === "string" && details.length <= ${appErrorDetailsMaxBytes}
+      ...(typeof details === "string" && details.length <= ${knownErrorDetailsMaxBytes}
         ? { details }
         : details === undefined ? {} : { details: "null", detailsTooLarge: true }),
     };
@@ -394,9 +394,9 @@ const settledSchema = z.discriminatedUnion("ok", [
     ok: z.literal(false),
     error: z.strictObject({
       name: z.string().max(100),
-      message: z.string().max(appErrorMessageMaxLength + 1),
+      message: z.string().max(knownErrorMessageMaxLength + 1),
       code: z.string().max(200).optional(),
-      details: z.string().max(appErrorDetailsMaxBytes).optional(),
+      details: z.string().max(knownErrorDetailsMaxBytes).optional(),
       detailsTooLarge: z.literal(true).optional(),
     }),
     lines: z.unknown(),
@@ -1256,7 +1256,7 @@ export const releaseRunner =
           : {
               details:
                 detailsTooLarge === true
-                  ? "x".repeat(appErrorDetailsMaxBytes + 1)
+                  ? "x".repeat(knownErrorDetailsMaxBytes + 1)
                   : parseJson(details),
             }),
       });

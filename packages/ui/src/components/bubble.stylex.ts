@@ -1,5 +1,11 @@
-// The room a Bubble makes for a reaction on its top end corner (BubbleContent's `cut`).
+// The room a Bubble keeps round its words, and makes for a reaction on its top end corner (BubbleContent's `cut`).
 import * as stylex from "@stylexjs/stylex";
+
+/** The room between a Bubble's edge and its words. A page sets a smaller one for tighter Bubbles. */
+export const bubbleRoom = stylex.defineVars({
+  block: "0.625rem",
+  inline: "1rem",
+});
 
 /** Where that reaction's inner end is round: the middle of the cut, and how far the cut reaches. */
 export const bubbleCorner = stylex.defineConsts({

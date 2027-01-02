@@ -248,6 +248,7 @@ const dataSchema = z.object({
   data: z.object({
     previous: z.string().optional(),
     rewritten: z.boolean().optional(),
+    history: z.array(z.object({ reply: z.unknown() })).optional(),
     found: z
       .object({ index: z.int(), records: z.array(z.unknown()) })
       .nullable(),
@@ -1401,6 +1402,75 @@ describe("a skill that looks things up", () => {
     expect(looks).toStrictEqual([
       expect.stringContaining(
         String.raw`\"typed\":[\"Say hi.\",\"Be brief.\"]`
+      ),
+    ]);
+  });
+
+  it("tells no later draft of a reply that rests on what an app said, as not all who check that one may read it", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "sinhalites");
+    await shopped.app.answers({
+      FIND_ORDERS: [
+        finds(order("Shipped")),
+        finds(order("Shipped")),
+        { content: [{ type: "text", text: "No" }], isError: true },
+      ],
+    });
+    const { key, ask } = await soulOf(builder, backup, "sinhalites");
+    const provider = await fakeProvider(
+      answerFor("Your order 10234 has shipped.", "en", { cited: [1] }),
+      answerFor("I'll come back to you on it.")
+    );
+    const api = builder.api.teammates;
+    const { draftId } = await ask();
+    const copied = await copyOut(api, { ...key, draftId });
+    await api.finishDraft({
+      ...pressed(copied),
+      seenCopy: copied.copied?.at ?? null,
+    });
+    await ask(" I need them.");
+
+    expect(told(provider).map(({ history }) => history)).toStrictEqual([
+      undefined,
+      [{ reply: null }],
+    ]);
+    expect(JSON.stringify(provider.requests)).not.toContain(
+      "Your order 10234 has shipped."
+    );
+  });
+
+  it("shows the model nothing of the reply a remark was about once the app says something else", async () => {
+    const { builder, admin, backup } = await people();
+    const shopped = await shop(builder, admin);
+    await shopped.app.answers({ FIND_ORDERS: finds() });
+    await approved(builder, admin, shopped, "spinels");
+    const late = "Held back until the invoice is paid";
+    await shopped.app.answers({ FIND_ORDERS: finds(order(late)) });
+    const { key, ask } = await soulOf(builder, backup, "spinels");
+    await watched(key);
+    const looks: string[] = [];
+    const replies = [`Hello. ${late}.`, "It has shipped."];
+    await answeringProvider((requests) => {
+      const body = requests.at(-1)?.body;
+      if (!isLook(body)) {
+        return answerFor(replies.shift() ?? "", "en", { cited: [1] });
+      }
+      looks.push(JSON.stringify(body));
+      return teachesNothing;
+    });
+    const { draftId } = await ask();
+    const api = builder.api.teammates;
+    const draft = { ...key, draftId };
+    await shopped.app.answers({ FIND_ORDERS: finds(order("Shipped")) });
+    await rewrite(api, draft, "Too stiff.");
+    await copyOut(api, draft);
+    await askedLine(api, key);
+
+    expect(looks).toStrictEqual([
+      expect.stringContaining(
+        String.raw`\"typed\":[\"Too stiff.\"],\"was\":[]`
       ),
     ]);
   });

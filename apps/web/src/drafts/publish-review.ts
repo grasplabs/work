@@ -14,9 +14,8 @@ import type { Unsaved } from "./unsaved-note.tsx";
 import { hasChanges } from "./use-draft.ts";
 
 // What Publish reads of a draft before it may go live, for its popover
-// (publish-popover.tsx) and for the line of unpublished changes over the
-// page (share-with-team.tsx): how the draft's check stands and, for an
-// App, all its changes hold.
+// (publish-popover.tsx): how the draft's check stands and, for an App, all
+// its changes hold.
 
 /**
  * What Publish read of the draft's changes, at the draft's `revision`:

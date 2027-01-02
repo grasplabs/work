@@ -156,7 +156,7 @@ describe(
           recallDecision("subject", "Renewal"),
           recallDecision("skip")
         );
-        await ask("Hello");
+        await ask("Hello again");
         await ask("Yes please");
         await ask("Now translate that into Spanish.");
         const recalls = await toolResults(stub, chat.id, { recalls: true });
@@ -184,7 +184,7 @@ describe(
         says("Good morning.")
       );
       provider.analysisReplies.push({ status: 401 });
-      const turn = await ask("Good morning");
+      const turn = await ask("Good morning all");
       await expect(
         toolResults(stub, chat.id, { recalls: true })
       ).resolves.toStrictEqual([]);
@@ -213,7 +213,7 @@ describe(
         stub,
         ask,
       } = await chatOn("personal", says("Should I find it?"), says("Here."));
-      await ask("Hello");
+      await ask("Hello again");
       await restartObject(chatObjectOf(stub, chat.id));
       const again = async (turnId: string, text: string) =>
         await chatObjectOf(stub, chat.id).run({

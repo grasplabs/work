@@ -83,7 +83,7 @@ export const sampleSender = "alex@example.com";
 /** The draft a test's Soul answers: none is made. */
 const sampleDraft = {
   id: "tmdraft_00000000-0000-4000-8000-000000000000",
-  url: "https://example.com/teammates",
+  url: "https://example.com/souls",
 };
 
 /** What a person says a file holds, as bytes in base64. */

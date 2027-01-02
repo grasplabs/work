@@ -11,11 +11,14 @@ export const SearchField = ({
   placeholder = label,
   sought,
   onSeek,
+  autoFocus = false,
 }: {
   label: string;
   placeholder?: string;
   sought: string;
   onSeek: (sought: string) => void;
+  /** Somebody just asked for it. */
+  autoFocus?: boolean;
 }) => (
   <InputGroup>
     <InputGroupAddon>
@@ -23,6 +26,7 @@ export const SearchField = ({
     </InputGroupAddon>
     <InputGroupInput
       aria-label={label}
+      autoFocus={autoFocus}
       onValueChange={onSeek}
       placeholder={placeholder}
       type="search"

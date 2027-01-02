@@ -623,7 +623,7 @@ export const toldAllowed = async (
     binding,
     decision: "granted",
   });
-  await stub.goOnAllowed(chatId, personId, id);
+  await stub.goOn(chatId, personId, id);
 };
 
 /** A message as a chat's objects keep it (pi's), by its role. */

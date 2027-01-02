@@ -36,7 +36,7 @@ import {
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
@@ -99,7 +99,11 @@ const styles = stylex.create({
   answer: { display: "flex", flexDirection: "column", gap: space["1"] },
   words: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 },
   actions: { display: "flex", alignItems: "center", gap: space["1"] },
+  // What is said goes under its line.
   foot: {
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
     display: "flex",
     flexDirection: "column",
     gap: space["2"],
@@ -107,7 +111,7 @@ const styles = stylex.create({
     maxWidth: "48rem",
     marginInline: "auto",
     paddingInline: gutter,
-    paddingBlockEnd: space["4"],
+    paddingBlock: `${space["3"]} ${space["4"]}`,
   },
 });
 

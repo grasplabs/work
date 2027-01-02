@@ -206,7 +206,7 @@ export const SoulCard = ({
           }
         >
           <Button asChild size="sm" variant="outline">
-            <Link search={{ item: made.teammateId }} to="/teammates">
+            <Link search={{ item: made.teammateId }} to="/souls">
               <Trans>Open {name}</Trans>
             </Link>
           </Button>

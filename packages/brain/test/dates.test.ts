@@ -85,6 +85,8 @@ describe("the days a text mentions", () => {
       "3 ago",
       "4 mar",
       "page 14 of 2026",
+      "March 2026",
+      "order 48213",
     ];
     expect(none.map((text) => [text, read(text)])).toStrictEqual(
       none.map((text) => [text, []])

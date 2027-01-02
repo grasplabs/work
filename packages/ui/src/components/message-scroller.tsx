@@ -84,8 +84,8 @@ export interface MessageScrollerProviderProps {
    */
   defaultScrollPosition?: MessageScrollerPosition;
   /**
-   * How near an edge, in pixels, still counts as at it: for following, the edge fades, the button
-   * and `useMessageScrollerScrollable`.
+   * How near an edge, in pixels, still counts as at it: for following, the button and
+   * `useMessageScrollerScrollable`.
    * @default 8
    */
   scrollEdgeThreshold?: number;
@@ -97,7 +97,7 @@ export interface MessageScrollerProviderProps {
   scrollMargin?: number;
   /**
    * How much of the row before a newly sent turn stays in view above it, in pixels, added to
-   * `scrollMargin`. Left out, it is more than the top's fade, so the sent turn stands whole below it.
+   * `scrollMargin`.
    * @default the space-16 token (64px)
    */
   scrollPreviousItemPeek?: number;
@@ -305,9 +305,9 @@ const styles = stylex.create({
     outlineStyle: { default: "none", ":has(> :focus-visible)": "solid" },
     outlineOffset: `calc(-1 * ${size.ringWidth})`,
   },
-  // The log: it holds the rows, and the keys scroll it. An edge with rows past it fades out
-  // (`data-scrollable` marks it), so a row is never cut hard at the edge. No transition: the fade
-  // is there or not as the scroll moves. Forced colours keep it: a mask only fades what it covers.
+  // The log: it holds the rows, and the keys scroll it. A row goes on, sharp, to the log's edge and
+  // behind what floats over its foot (`messageScrollerVars.foot`), which a row the focus reaches is
+  // clear of.
   viewport: {
     gridRow: 2,
     minHeight: 0,
@@ -315,12 +315,7 @@ const styles = stylex.create({
     overscrollBehaviorY: "none",
     borderRadius: "inherit",
     cornerShape: "inherit",
-    maskImage: {
-      default: null,
-      ":is([data-scrollable='start'])": `linear-gradient(to bottom, ${messageScrollerVars.fadeTop}, black)`,
-      ":is([data-scrollable='end'])": `linear-gradient(to bottom, ${messageScrollerVars.fadeBottom})`,
-      ":is([data-scrollable='start end'])": `linear-gradient(to bottom, ${messageScrollerVars.fadeTop}, ${messageScrollerVars.fadeBottom})`,
-    },
+    scrollPaddingBottom: messageScrollerVars.foot,
   },
   // While the transcript loads: nothing to scroll to, the placeholders stand at the foot.
   still: {
@@ -345,6 +340,13 @@ const styles = stylex.create({
     boxSizing: "border-box",
     minHeight: "100%",
     marginBlockEnd: "auto",
+    // The room under the last row for what floats over the foot: a part of the rows, not padding
+    // round them, so the follower sees it grow and goes along.
+    "::after": {
+      content: '""',
+      flexShrink: 0,
+      height: messageScrollerVars.foot,
+    },
   },
   item: {
     boxSizing: "border-box",
@@ -376,7 +378,7 @@ const styles = stylex.create({
     pointerEvents: "none",
   },
   jumpStart: { gridRow: 1 },
-  // It floats over the log's faded end and takes no room, so the rows never move as it comes or goes.
+  // It floats over the log's end and takes no room, so the rows never move as it comes or goes.
   jumpEnd: {
     gridRow: 3,
     position: "relative",
@@ -413,7 +415,9 @@ const styles = stylex.create({
     transitionDuration: duration.mark,
     transitionDelay: duration.hover,
   },
-  jumpButtonEnd: { marginBlockEnd: space["3"] },
+  jumpButtonEnd: {
+    marginBlockEnd: `calc(${space["3"]} + ${messageScrollerVars.foot})`,
+  },
   // The arrow points up for the way to the start.
   up: {
     display: "inline-flex",
@@ -651,6 +655,12 @@ const toEnd = (
 const paddingOf = (element: HTMLElement) =>
   // oxlint-disable-next-line unicorn/prefer-number-coercion -- Number() reads no unit
   Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0;
+
+/** How much of the log can be read: its height, less what floats over its foot. */
+const readableOf = (element: HTMLElement) =>
+  element.clientHeight -
+  // oxlint-disable-next-line unicorn/prefer-number-coercion -- Number() reads no unit
+  (Number.parseFloat(getComputedStyle(element).scrollPaddingBottom) || 0);
 
 /** The scroll that brings `row` to where a row brought into view stands. */
 const placeFor = (element: HTMLElement, row: Element) =>
@@ -1014,7 +1024,7 @@ export const MessageScrollerContent = ({
   );
 
   // Rows that came, grew or left, and a view that changed height, without a scroll: the edges are
-  // marked again. An attribute, not state: its mask moves nothing, so nothing renders again.
+  // marked again. An attribute, not state: nothing renders again.
   useLayoutEffect(() => {
     markEdges(state);
   });
@@ -1312,12 +1322,12 @@ export const useMessageScroller = (): MessageScrollerCommands => {
       const above = topOf() - gap < viewport.scrollTop;
       const below =
         topOf() + row.offsetHeight + gap >
-        viewport.scrollTop + viewport.clientHeight;
+        viewport.scrollTop + readableOf(viewport);
       if (align === "nearest" && !above && !below) {
         return true;
       }
       const placeOf = () => {
-        const room = viewport.clientHeight - row.offsetHeight;
+        const room = readableOf(viewport) - row.offsetHeight;
         let to = topOf() - gap;
         if (align === "center") {
           to = topOf() - room / 2;
@@ -1385,12 +1395,13 @@ export const useMessageScrollerVisibility = (): MessageScrollerVisibility => {
       frame = 0;
       const view = viewport.getBoundingClientRect();
       const line = view.top + margin + 1;
+      const end = view.top + readableOf(viewport);
       const visibleMessageIds: string[] = [];
       let currentAnchorId: string | null = null;
       for (const row of rowsOf(viewport)) {
         const id = row.dataset.messageId ?? "";
         const box = row.getBoundingClientRect();
-        if (box.bottom > view.top && box.top < view.bottom) {
+        if (box.bottom > view.top && box.top < end) {
           visibleMessageIds.push(id);
         }
         if (row.dataset.scrollAnchor === "true" && box.top <= line) {

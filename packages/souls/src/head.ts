@@ -29,8 +29,6 @@ export interface Head {
   readonly ready: boolean;
   /** Someone points at it, or there is something new beside it: a glance, a small start. */
   notice: () => void;
-  /** It turns into three dots and back, over a wait: under way it is never broken off. */
-  dots: () => void;
   /** Starts no act of its own for so many seconds. */
   quiet: (seconds: number) => void;
   /** Whether it has its own small movement, which comes and goes gently, and whether it starts acts of its own. */
@@ -64,12 +62,7 @@ export const mountHead = (
     // Facing front it is one picture, always the same: there is nothing to wait for.
     ready: true,
     notice: () => {
-      if (head.act !== "dots") {
-        head.do("notice");
-      }
-    },
-    dots: () => {
-      head.do("dots");
+      head.do("notice");
     },
     quiet: head.quiet,
     live: (on, acts) => {

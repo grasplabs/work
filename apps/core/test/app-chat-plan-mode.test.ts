@@ -119,6 +119,7 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
         access: { read: "appMembers", write: "appMembers" },
       }),
       toolStep("proposePlan", { title: "Build it", steps: ["Build"] }),
+      toolStep("buildWrite", { app: app.id, changes: change, revision: 0 }),
       toolStep("writeAppPlan", plan),
       // Never asked for: the plan ends the turn.
       says("Built.")
@@ -153,6 +154,8 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
         tool,
         isError,
         ...(tool === "writeAppPlan" ? { text } : {}),
+        // Never sent on to code, which can't write here either.
+        ...(tool === "buildWrite" ? { toCode: text.includes("codemode") } : {}),
       })),
     }).toStrictEqual({
       outcome: "answered",
@@ -176,7 +179,7 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
         ].join(","),
       ],
       // The plan ended the turn: its model was not asked again.
-      requests: 7,
+      requests: 8,
       listed: { read: "number", reachable: [] },
       wrote: { failed: true, missing: true },
       results: [
@@ -186,6 +189,7 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
         { tool: "writeFile", isError: true },
         { tool: "addTable", isError: true },
         { tool: "proposePlan", isError: true },
+        { tool: "buildWrite", isError: true, toCode: false },
         {
           tool: "writeAppPlan",
           isError: false,

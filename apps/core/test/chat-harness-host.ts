@@ -256,6 +256,9 @@ export const withHostedHarness = async <T>(
         teammate: async () => {
           // No chat of these is with one.
         },
+        ownedBy: async (person) => {
+          await conversation.ownedBy(person);
+        },
         write: conversation.write,
         contextWithheld: (runs) => {
           conversation.runs.markContextWithheld(runs);

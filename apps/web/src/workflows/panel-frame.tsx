@@ -11,13 +11,19 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
-import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { InlineEdit } from "@grasp-os/ui/components/inline-edit";
 import { SidePanel } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
 import { useScrollEdges } from "@grasp-os/ui/hooks/use-scroll-edges";
-import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { EllipsisIcon, Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { scrollbarHidden } from "@grasp-os/ui/lib/styles";
 import {
@@ -30,12 +36,14 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { StepApp } from "./canvas/step-app.tsx";
 import { Mark, kindIconOf, toneOf } from "./canvas/step-mark.tsx";
 import type { StepTone } from "./canvas/step-mark.tsx";
+import { corners } from "./corners.stylex.ts";
+import { followOpening } from "./follow-opening.ts";
 import { panelStyles } from "./panel.styles.ts";
 import { ownKind } from "./step-fields.tsx";
 
@@ -68,10 +76,18 @@ const HAS_FOOT = ":has([data-slot='trigger-foot'])";
 const styles = stylex.create({
   // No taller than what it holds, and scrolling past the room it has. Its
   // corner is a block's on the canvas; what stands in it takes that less the
-  // room between them, so the two run round one middle.
+  // room between them (`corners`), so the two run round one middle.
   frame: {
-    "--damsko-radius-xl": radius["2xl"],
-    "--damsko-side-panel-pad": space["3"],
+    "--damsko-radius-xl": corners.panel,
+    // On a touch screen every field and default-size button in it a
+    // finger's 44px, its words in the middle: one rhythm, a one-line
+    // Textarea's, never 36px boxes beside 44px ones.
+    "--damsko-control-default": {
+      default: null,
+      [media.pointerCoarse]: size.tapTarget,
+    },
+    // Its edges never nearer what it holds than its fields are to each other.
+    "--damsko-side-panel-pad": space["4"],
     "--damsko-side-panel-gap": space["4"],
     height: "auto",
     maxHeight: "100%",
@@ -80,7 +96,7 @@ const styles = stylex.create({
   // More under its end fades out there (`useScrollEdges`), as no scrollbar shows:
   // not where a form's buttons stay there, which part themselves from it.
   body: {
-    "--damsko-radius-xl": `calc(${radius["2xl"]} - ${space["3"]})`,
+    "--damsko-radius-xl": corners.field,
     minWidth: 0,
     flexShrink: 1,
     minHeight: 0,
@@ -120,7 +136,11 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: 0,
   },
+  // What opens from its head (the actions menu, a tooltip) stands over the
+  // panel, not in it: Damsko's own corners (10px round 6px items), not the
+  // panel's.
   top: {
+    "--damsko-radius-xl": "var(--damsko-radius)",
     flexShrink: 0,
     paddingBlockStart: space.sidePanelPad,
     paddingBlockEnd: space["2"],
@@ -143,7 +163,8 @@ const styles = stylex.create({
     justifyContent: "center",
     flexGrow: 1,
     minWidth: 0,
-    minHeight: size.avatarSm,
+    // As tall as its mark and its close button, so one line sits level with them.
+    minHeight: size.controlXs,
   },
   tools: {
     // The 28px faces share the gap so each still has a 32px target.
@@ -155,16 +176,30 @@ const styles = stylex.create({
     gap: space["1"],
     flexShrink: 0,
   },
+  // The panel's title in the ink of the names of its fields, never fainter.
+  // A flex box, so a title renamed where it stands (InlineEdit) sits on its
+  // line exactly as one that is only read: no line box round it to grow.
   title: {
+    display: "flex",
     margin: 0,
     minWidth: 0,
     fontSize: font.textBase,
     lineHeight: font.textBaseTightLine,
     fontWeight: font.weightMedium,
+    color: colors.foreground,
     overflowWrap: "anywhere",
   },
-  // The hover of a row that opens, round as its buttons are.
-  rowTrigger: { "--damsko-radius-lg": radius.full, minWidth: 0 },
+  // The hover and ring of a row that opens, round as the panel is inside
+  // its edge (the body's corner), never a pill across the panel.
+  rowTrigger: {
+    "--damsko-radius-lg": radius.xl,
+    minWidth: 0,
+    // A finger's 44px on a touch screen, as the fields in it.
+    minHeight: {
+      default: size.collapsibleTrigger,
+      [media.pointerCoarse]: size.tapTarget,
+    },
+  },
   shape: {
     display: "flex",
     flexDirection: "column",
@@ -174,7 +209,7 @@ const styles = stylex.create({
     borderWidth: size.hairline,
     borderStyle: "solid",
     borderColor: colors.border,
-    borderRadius: radius.md,
+    borderRadius: radius.xl,
     cornerShape: radius.shape,
     listStyle: "none",
   },
@@ -206,13 +241,23 @@ const styles = stylex.create({
   // Its name whole; what is set gives way.
   rowName: { flexShrink: 0, maxWidth: "70%" },
   rowSummary: { minWidth: 0, flexShrink: 1, marginInlineEnd: space["1"] },
+  // What a row holds, set in under its name behind a hairline, so it reads
+  // as the row's and not as another row.
   rowBody: {
     display: "flex",
     flexDirection: "column",
     gap: space["4"],
+    marginInlineStart: space["1"],
+    paddingInlineStart: space["3"],
     paddingBlockStart: space["2"],
     paddingBlockEnd: space["3"],
+    borderInlineStartWidth: size.hairline,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colors.border,
   },
+  // The last row's runs to the panel's own foot, which has room enough:
+  // only a focus ring's, as what opens clips what stands past it.
+  lastBody: { paddingBlockEnd: space["1"] },
 });
 
 /** A problem of the draft, as core says it. */
@@ -272,7 +317,7 @@ export const useStepKind = (): ((
     }),
     forEach: t({ message: "Loop", context: "a workflow step that repeats" }),
     wait: t({ message: "Wait", context: "a workflow step" }),
-    waitForEvent: t({ message: "Wait", context: "a workflow step" }),
+    waitForEvent: t({ message: "Wait for event", context: "a workflow step" }),
     try: t({
       message: "Try",
       context: "a workflow step with a way when it fails",
@@ -294,6 +339,51 @@ export const useStepKind = (): ((
 };
 
 /**
+ * A panel's menu: its actions in groups, a line between each two (what is
+ * done with the step, its formulas, then what deletes it), so an everyday
+ * action never stands beside a destructive one.
+ */
+const ActionsMenu = ({
+  groups,
+}: {
+  groups: readonly (readonly DropdownMenuMoreItem[])[];
+}) => {
+  const { t } = useLingui();
+  const shown = groups.filter((group) => group.length > 0);
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label={t`More actions`} size="icon-xs" variant="ghost">
+          <Icon icon={EllipsisIcon} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {shown.map((group, at) => [
+          at === 0 ? null : <DropdownMenuSeparator key={`line ${at}`} />,
+          // The items have no id of their own: their place is it.
+          ...group.map((item, index) => (
+            <DropdownMenuItem
+              disabled={item.disabled}
+              icon={item.icon}
+              key={`${at} ${index}`}
+              onSelect={() => {
+                item.onSelect?.();
+              }}
+              variant={item.variant}
+            >
+              {item.label}
+            </DropdownMenuItem>
+          )),
+        ])}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/**
  * A panel's head: its mark, its title over what kind of thing it is,
  * quietly, and its actions (a menu) and Close at the end.
  */
@@ -307,8 +397,8 @@ export const PanelHead = ({
   kind: PanelKind;
   /** Its title (`PanelTitle`), over its kind; none where it stands under the head. */
   title?: ReactNode;
-  /** What its menu offers: none for a panel that is only read. */
-  actions?: readonly DropdownMenuMoreItem[];
+  /** What its menu offers, in groups: none for a panel that is only read. */
+  actions?: readonly (readonly DropdownMenuMoreItem[])[];
   /** Before the actions: a state, as a badge. */
   extra?: ReactNode;
   onClose: () => void;
@@ -327,13 +417,7 @@ export const PanelHead = ({
       </div>
       <span {...stylex.props(styles.tools)}>
         {extra}
-        {actions === undefined ? null : (
-          <DropdownMenuMore
-            aria-label={t`More actions`}
-            items={actions}
-            size="icon-xs"
-          />
-        )}
+        {actions === undefined ? null : <ActionsMenu groups={actions} />}
         <Button
           aria-label={t`Close`}
           onClick={onClose}
@@ -370,42 +454,14 @@ export const PanelTitle = ({
   </h2>
 );
 
-/** How long a row is followed as it opens: past its opening, which is over within it. */
-const OPENING_MS = 300;
-
-/**
- * Keeps all of `row` in view in its panel as it opens, its name first where
- * it has more than the panel shows. Only the panel's own body scrolls, never
- * the canvas or the page, only as far as it takes and only as either changes
- * its size.
- */
-const followOpening = (row: HTMLElement): void => {
-  const scroller = row.closest('[data-slot="panel-body"]');
-  if (scroller === null) {
-    return;
-  }
-  const sizes = new ResizeObserver(() => {
-    const { top, bottom } = row.getBoundingClientRect();
-    const box = scroller.getBoundingClientRect();
-    const by = Math.min(bottom - box.bottom, top - box.top);
-    if (by > 0) {
-      scroller.scrollTop += by;
-    }
-  });
-  sizes.observe(row);
-  sizes.observe(scroller);
-  setTimeout(() => {
-    sizes.disconnect();
-  }, OPENING_MS);
-};
-
 /**
  * A row of a panel that opens: its name, and what is set in it at its end.
  * Closed as the panel opens, unless it waits for its builder (`opens`) or
  * holds what doesn't read (`flagged`), which it then shows. It opens too as
  * one more of its fields is to be seen (`shows`): asked for as its text, or
  * changed by someone else while it was typed in. Opened by a press, what it
- * holds comes into view; opened any other way, nothing moves.
+ * holds comes into view; opened any other way, nothing moves. The panel's
+ * `last` row runs to its foot.
  */
 export const PanelRow = ({
   label,
@@ -413,6 +469,7 @@ export const PanelRow = ({
   opens = false,
   flagged = false,
   shows = 0,
+  last = false,
   children,
 }: {
   label: string;
@@ -420,9 +477,18 @@ export const PanelRow = ({
   opens?: boolean;
   flagged?: boolean;
   shows?: number;
+  last?: boolean;
   children: ReactNode;
 }) => {
   const row = useRef<HTMLDivElement>(null);
+  // Following it as it opens stops as it closes again, or goes.
+  const following = useRef<() => void>(undefined);
+  useEffect(
+    () => () => {
+      following.current?.();
+    },
+    []
+  );
   const [open, setOpen] = useState(opens || shows > 0);
   const [shown, setShown] = useState(shows);
   if (shows !== shown) {
@@ -436,9 +502,11 @@ export const PanelRow = ({
       <Collapsible
         onOpenChange={(next) => {
           setOpen(next);
-          if (next && row.current !== null) {
-            followOpening(row.current);
-          }
+          following.current?.();
+          following.current =
+            next && row.current !== null
+              ? followOpening(row.current)
+              : undefined;
         }}
         open={open || flagged}
       >
@@ -465,7 +533,9 @@ export const PanelRow = ({
         </CollapsibleTrigger>
         <CollapsibleContent asChild>
           <div>
-            <div {...stylex.props(styles.rowBody)}>{children}</div>
+            <div {...stylex.props(styles.rowBody, last && styles.lastBody)}>
+              {children}
+            </div>
           </div>
         </CollapsibleContent>
       </Collapsible>

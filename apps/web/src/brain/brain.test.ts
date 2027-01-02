@@ -740,7 +740,7 @@ describe(mentionParts, () => {
   });
 });
 
-describe("processIds", () => {
+describe("logoSrc", () => {
   const ws = testWorkspace();
   const note = (id: string) => noteIn(ws, id);
 
@@ -748,11 +748,6 @@ describe("processIds", () => {
     expect(note("tool-crm").logoSrc).toMatch(/salesforce\.svg$/u);
     expect(note("tool-portal").logoSrc).toBeUndefined();
     expect(note("team-onboarding").logoSrc).toBeUndefined();
-  });
-
-  it("gives a note the standard processes of the workflows it leads to, once each", () => {
-    expect(note("team-onboarding").processIds).toStrictEqual(["o2c"]);
-    expect(note("vision").processIds).toStrictEqual([]);
   });
 });
 

@@ -18,6 +18,8 @@ import {
   sidebarTriggerFade,
   sidebarTriggerPlace,
 } from "../frame/sidebar-trigger-place.ts";
+import { ownSide } from "./chat-soul.stylex.ts";
+import { useChatEdge, useChatToggles } from "./global-chat.tsx";
 import { chatPage, reading } from "./reading.stylex.ts";
 
 // The bar over a chat's page (chat-page.tsx). It floats over the thread,
@@ -30,9 +32,11 @@ import { chatPage, reading } from "./reading.stylex.ts";
 // the way back to its page stands at the start.
 
 // Narrower than this, the column runs under the parts at the bar's ends.
-const narrow = "@container chat-page (width < 54rem)";
+const narrow = "@container chat-page (width < 58rem)";
 
 const PILL = "2.5rem";
+const LED_BAR = "3.5rem";
+const SIDE = `calc((${LED_BAR} - ${PILL}) / 2)`;
 // How far a small button reaches to fill its pill.
 const TO_PILL = `calc((${size.controlXs} - ${PILL}) / 2)`;
 // The sidebar's button as Damsko has it, and as large as its pill on one;
@@ -107,6 +111,15 @@ const styles = stylex.create({
   },
   triggerButton: { width: TRIGGER, height: TRIGGER, minHeight: TRIGGER },
   menu: { gridColumn: "3", justifySelf: "end" },
+  // Round the button the frame lays over the card's corner (app-frame.tsx).
+  corner: {
+    position: "absolute",
+    insetBlockStart: `calc((${size.appShellBar} - ${PILL}) / 2)`,
+    insetInlineEnd: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${PILL}) / 2)`,
+    width: PILL,
+    height: PILL,
+    pointerEvents: "none",
+  },
   name: {
     gridColumn: "2",
     gridRow: "1",
@@ -138,12 +151,15 @@ const styles = stylex.create({
   led: {
     "--chat-bar-side": PILL,
     display: "grid",
-    height: "3.5rem",
+    height: LED_BAR,
     gridTemplateColumns:
       "minmax(var(--chat-bar-side), 1fr) minmax(0, auto) minmax(var(--chat-bar-side), 1fr)",
     justifyContent: null,
     gap: space["2"],
-    paddingInline: space["3"],
+    // As far from the side as from the top, so a button is in the middle of
+    // its corner. Each side by its own name, as the bar's own sides are.
+    paddingInlineStart: SIDE,
+    paddingInlineEnd: SIDE,
   },
   ledByTwo: { "--chat-bar-side": `calc(2 * ${PILL})` },
   // One pill under both, each in the middle of its own round.
@@ -170,28 +186,28 @@ const styles = stylex.create({
   },
 });
 
-/** What a pill over the thread looks like, for one that is a button itself. */
+/**
+ * The pill over a chat with a Soul: a flat, soft tone of that Soul's colour,
+ * with no edge and no lift.
+ */
 export const chatPill = stylex.create({
   pill: {
     display: "flex",
     alignItems: "center",
-    gap: space["2"],
+    gap: "0.375rem",
     boxSizing: "border-box",
     maxWidth: "100%",
     height: PILL,
     margin: 0,
-    paddingInlineStart: space["2"],
+    paddingInlineStart: "0.375rem",
     paddingInlineEnd: space["4"],
-    borderWidth: EDGE,
-    borderStyle: "solid",
-    borderColor: colors.border,
+    borderWidth: 0,
     borderRadius: radius.full,
     backgroundColor: {
-      default: colors.card,
-      ":hover": { default: null, [media.hover]: colors.muted },
+      default: ownSide.pill,
+      ":hover": { default: null, [media.hover]: ownSide.pillHover },
     },
-    boxShadow: LIFT,
-    color: colors.foreground,
+    color: ownSide.pillInk,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -199,6 +215,15 @@ export const chatPill = stylex.create({
     cursor: "pointer",
   },
 }).pill;
+
+/** What the frame's own button stands on, in a chat with no menu in its place. */
+const CornerGround = () => {
+  const toggles = useChatToggles();
+  const { mode: edge } = useChatEdge();
+  return toggles && !edge ? (
+    <span {...stylex.props(styles.end, styles.corner)} />
+  ) : null;
+};
 
 /**
  * The bar over a chat's page: the chat's name as `children`, and its `menu`
@@ -231,8 +256,12 @@ export const ChatBar = ({
           <span {...stylex.props(styles.round)}>{back}</span>
         </div>
         <div {...stylex.props(styles.middle)}>{children}</div>
-        {menu === undefined ? null : (
-          <div {...stylex.props(styles.end, styles.menu)}>{menu}</div>
+        {menu === undefined ? (
+          <CornerGround />
+        ) : (
+          <div {...stylex.props(styles.end, styles.menu, styles.round)}>
+            {menu}
+          </div>
         )}
       </header>
     );

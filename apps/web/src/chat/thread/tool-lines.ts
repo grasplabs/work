@@ -75,6 +75,7 @@ const toolKinds: Readonly<Record<LineToolName, StepKind>> = {
   answerBefore: "read",
   proposeRoutine: "write",
   proposeNote: "write",
+  proposeName: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
@@ -203,6 +204,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       done ? t`Saved to memory` : t`Saving to memory`,
     proposeNote: (_input, done) =>
       done ? t`Asked what to keep` : t`Asking what to keep`,
+    proposeName: (_input, done) =>
+      done ? t`Asked about the new name` : t`Asking about the new name`,
     connectionsList: (_input, done) =>
       done ? t`Checked connected apps` : t`Checking connected apps`,
     connectionsSearch: (_input, done) =>
@@ -222,6 +225,10 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
         : t`Preparing custom MCP ${name}`;
     },
     proposeConnectApp: (input, done) => {
+      // They named none: it looks for their mail, calendar or files in any.
+      if (input.app === null) {
+        return done ? t`Checked connected apps` : t`Checking connected apps`;
+      }
       const app = fieldOf(input, "app");
       return done
         ? t`Checked ${app} in the catalog`

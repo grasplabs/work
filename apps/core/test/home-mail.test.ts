@@ -60,7 +60,13 @@ import type { Mail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, connectorConnection } from "./mail-connection.ts";
 import { paidSearches, searchedFor } from "./sample-lookup.ts";
-import { outcome, signedIn, signedInApi, staffPerson } from "./sign-in.ts";
+import {
+  openRpc,
+  outcome,
+  signedIn,
+  signedInApi,
+  staffPerson,
+} from "./sign-in.ts";
 import { storeHomeSkills, storeSkill } from "./stored-skills.ts";
 import { setup } from "./teammate-review.ts";
 import { connectDb } from "./test-env.ts";
@@ -360,6 +366,45 @@ const offeredSlots = (asked: string) =>
         )?.groups?.slots ?? "[]"
       )
     );
+
+const onBrainVersion = (
+  namespace: Env["BRAIN_STORE"],
+  beforeRead: () => Promise<void>
+): Env["BRAIN_STORE"] =>
+  new Proxy(namespace, {
+    get: (target, property): unknown => {
+      if (property === "jurisdiction") {
+        return (jurisdiction: DurableObjectJurisdiction) =>
+          onBrainVersion(target.jurisdiction(jurisdiction), beforeRead);
+      }
+      if (property === "getByName") {
+        return (name: string) => {
+          const stub = target.getByName(name);
+          return new Proxy(stub, {
+            get: (stubTarget, stubProperty): unknown => {
+              if (stubProperty === "readVersion") {
+                return async (
+                  ...args: Parameters<typeof stubTarget.readVersion>
+                ) => {
+                  await beforeRead();
+                  return await stubTarget.readVersion(...args);
+                };
+              }
+              const member: unknown = Reflect.get(stubTarget, stubProperty);
+              return typeof member === "function"
+                ? (...args: unknown[]): unknown =>
+                    Reflect.apply(member, stubTarget, args)
+                : member;
+            },
+          });
+        };
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
 
 const rewriteCase = async (answer: () => unknown, mail: Mail = contract) => {
   const requests: string[] = [];
@@ -2067,6 +2112,228 @@ describe("a mail card on Home", slow, () => {
       shown: null,
       again: "I'll ask.",
       known: [true, true, true, true, true, true, false],
+    });
+  });
+
+  it("offers only the owner's requested Home rule and keeps the mail off the shared desk", async () => {
+    const person = await signedInApi(idp, "builder");
+    const ada = await payingSoul(person, "Ada");
+    const { home, teammates } = person.api;
+    await teammates.tell({
+      teammateId: ada.key.teammateId,
+      about: "bob@customer.test",
+      says: "Bob's account limit is 7300.",
+      replaces: null,
+    });
+    let during: (() => Promise<unknown>) | null = null;
+    const rewrites: string[] = [];
+    await homeModel({
+      triage: () => ({
+        cards: [
+          triaged("t1", {
+            consultSkills: [ada.skill],
+            relatedThreads: ["t2"],
+            title: "Contract for 61200 units",
+          }),
+        ],
+      }),
+      draft: () => drafted("Home wrote this."),
+      rewrite: async (asked) => {
+        rewrites.push(asked);
+        return (
+          (await during?.()) ?? { replacement: "Please keep replies short." }
+        );
+      },
+      soul: () => ({
+        ...soulsAnswer,
+        body: "You can pay in two parts.",
+        asks: [{ ask: "whether he may split 5400", sources: [], open: true }],
+      }),
+    });
+    const gmail = await ownGmail(person);
+    await gmail.receive({
+      ...contract,
+      body: "Our order number is 91402.",
+      ago: 30,
+    });
+    await gmail.receive(contract);
+    await gmail.receive(quote);
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    const relatedKey =
+      card?.entry.kind === "reply"
+        ? (card.entry.related[0]?.cite.key ?? "")
+        : "";
+    const itemId = card?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    const renamed = await teammates.update({
+      ...ada.key,
+      profile: {
+        name: "Bea",
+        role: "Answers customers who can't pay at once",
+        hue: setup.hue,
+        shape: setup.shape,
+        variant: setup.variant,
+        outsideMail: "review",
+      },
+    });
+    const key = {
+      teammateId: ada.key.teammateId,
+      generation: renamed.generation,
+    };
+    const request = {
+      itemId,
+      revision,
+      body: "You can pay in two parts.",
+      selection: null,
+    };
+    const text = "Keep replies short.";
+    const instruction = { tone: "other", text } as const;
+    const plain = await home.rewriteDraft({ ...request, instruction });
+    const rejected: string[] = [
+      "Always email customer@example.com.",
+      "Always thank Bob Vos.",
+      "Always thank Lena Smit.",
+      "Keep replies short. Send the signed contract.",
+      "Keep replies short. Keep replies short.",
+      "Never quote below 48,250.",
+      "Mention order 91402.",
+      "Keep limits under 7300.",
+      "Always confirm 61200 units.",
+      "Always split 5400.",
+    ];
+    const rejectedProposals: unknown[] = [];
+    for (const candidate of rejected) {
+      // oxlint-disable-next-line no-await-in-loop -- independent cases on one card
+      const result = await home.rewriteDraft({
+        ...request,
+        instruction: { ...instruction, text: candidate, suggestRule: true },
+      });
+      rejectedProposals.push(result.proposal ?? null);
+    }
+    const { proposal } = await home.rewriteDraft({
+      ...request,
+      instruction: { ...instruction, suggestRule: true },
+    });
+    const before = await teammates.playbook({ ...key, limit: 1 });
+    if (proposal !== undefined) {
+      const { teammateId, about, says, replaces } = proposal;
+      await teammates.tell({ teammateId, about, says, replaces });
+    }
+    const after = await teammates.playbook({ ...key, limit: 1 });
+    const desk = await teammates.threads(key);
+
+    let nextVersion = after.items[0]?.version ?? 0;
+    const saveBook = async (nextBody: string) => {
+      const saved = await teammates.savePlaybook({
+        ...key,
+        version: nextVersion,
+        body: nextBody,
+      });
+      nextVersion = saved.version;
+    };
+    const beforeRetry = rewrites.length;
+    during = async () => {
+      await saveBook("Always answer in one line.");
+      return [];
+    };
+    const staleRetry = await outcome(
+      home.rewriteDraft({ ...request, instruction })
+    );
+    const retryCalls = rewrites.length - beforeRetry;
+    during = async () => {
+      await saveBook("Always answer in two lines.");
+      return { replacement: "Please keep replies short." };
+    };
+    const staleInference = await outcome(
+      home.rewriteDraft({ ...request, instruction })
+    );
+    during = null;
+
+    let duringContext: (() => Promise<void>) | null = null;
+    const { core: racingCore } = await openRpc(person.session, {
+      coreEnv: {
+        ...env,
+        BRAIN_STORE: onBrainVersion(env.BRAIN_STORE, async () => {
+          const hook = duringContext;
+          duringContext = null;
+          await hook?.();
+        }),
+      },
+    });
+    const racingHome = racingCore.authenticate().home;
+    duringContext = async () => {
+      await saveBook("Always answer in three lines.");
+    };
+    const staleContext = await outcome(
+      racingHome.rewriteDraft({
+        ...request,
+        instruction: {
+          tone: "other",
+          text: "Always stay polite.",
+          suggestRule: true,
+        },
+      })
+    );
+    await removeSource(env, {
+      source: { producer: "sync", id: relatedKey.slice("sync:".length) },
+      readers: { kind: "owner", personId: person.userId },
+    });
+    const incomplete = await home.rewriteDraft({
+      ...request,
+      instruction: { ...instruction, suggestRule: true },
+    });
+    duringContext = async () => {
+      await saveBook("Always answer in four lines.");
+    };
+    const staleContextSuppressed = await outcome(
+      racingHome.rewriteDraft({
+        ...request,
+        instruction: {
+          tone: "other",
+          text: "Always stay polite.",
+          suggestRule: true,
+        },
+      })
+    );
+    expect({
+      related:
+        card?.entry.kind === "reply"
+          ? card.entry.related.map(({ subject }) => subject)
+          : [],
+      plain: plain.proposal,
+      rejected: rejectedProposals,
+      beforeVersion: before.items[0]?.version,
+      proposal,
+      incomplete,
+      learned: after.items[0]?.body.includes(text),
+      desk: desk.items,
+      staleRetry,
+      retryCalls,
+      staleInference,
+      staleContext,
+      staleContextSuppressed,
+    }).toStrictEqual({
+      related: [quote.subject],
+      plain: undefined,
+      rejected: rejected.map(() => null),
+      beforeVersion: 1,
+      proposal: {
+        teammateId: ada.key.teammateId,
+        name: "Bea",
+        quote: text,
+        says: text,
+        about: null,
+        replaces: null,
+      },
+      incomplete: { replacement: "Please keep replies short." },
+      learned: true,
+      desk: [],
+      staleRetry: "home.thread_moved",
+      retryCalls: 1,
+      staleInference: "home.thread_moved",
+      staleContext: "home.thread_moved",
+      staleContextSuppressed: "home.thread_moved",
     });
   });
 

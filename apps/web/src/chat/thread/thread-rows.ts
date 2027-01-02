@@ -19,6 +19,7 @@ import type {
   UnsentQuestion,
 } from "../composer/pending-question.ts";
 import { quoteOf } from "../composer/quote.ts";
+import { visibleTool } from "./answer-parts.ts";
 import type { RailQuestion } from "./question-rail.tsx";
 import type { Turn } from "./turns.ts";
 import { signOf } from "./work-state.ts";
@@ -73,6 +74,8 @@ export type Row =
       asked: Answer["asked"];
       /** Asked after the step whose change waits: answered once it is decided. */
       waits?: boolean;
+      /** The emoji the Soul it was said to put on it. */
+      reaction?: string;
     }
   | {
       kind: "pending";
@@ -298,6 +301,14 @@ const addReply = (rows: Row[], reply: Answer, again: boolean): AnswerTurn => {
   return answer;
 };
 
+/** Puts the emoji a Soul gave (`reacted`), if it did, on the question it answers: the last one given stands. */
+const putReaction = (rows: readonly Row[], { reacted }: Result): void => {
+  const asked = rows.findLast((row) => row.kind === "question");
+  if (reacted !== undefined && asked !== undefined) {
+    asked.reaction = reacted;
+  }
+};
+
 /** The person's own words in a question: without what they quote, and its files. */
 const wordsAsked = ({
   text,
@@ -340,6 +351,7 @@ export const rowsOf = (
       answering = undefined;
     }
     if (message.role === "result") {
+      putReaction(rows, message);
       const { reply, ...result } = message;
       const at = replied.get(reply?.draftId ?? "") ?? message.id;
       answering?.results.push(at === message.id ? message : result);
@@ -511,6 +523,36 @@ export const answersAbove = (
 ): boolean => running && (pending === undefined || pending.queues);
 
 /**
+ * Whether all an answer that is over gave is an emoji on the question, which
+ * shows there: no words, no step its person sees (`visibleTool`), and nothing
+ * else that came of a call.
+ */
+const onlyReacted = ({ live, replies, results }: AnswerTurn): boolean => {
+  const steps = new Set(
+    replies.flatMap(({ tools }) => tools.map(({ callId }) => callId))
+  );
+  return (
+    !live &&
+    results.some(({ reacted }) => reacted !== undefined) &&
+    results.every(
+      ({ callId, failed, reacted }) =>
+        reacted !== undefined || failed || steps.has(callId)
+    ) &&
+    replies.every(
+      ({ text, code, tools, end }) =>
+        text.trim() === "" &&
+        code.length === 0 &&
+        !tools.some(visibleTool) &&
+        end === "done"
+    )
+  );
+};
+
+/** `items` without the answers that are only an emoji on their question: nothing is left to draw of them. */
+export const withoutReacted = (items: readonly Row[]): Row[] =>
+  items.filter((row) => row.kind !== "answer" || !onlyReacted(row));
+
+/**
  * `items` with what waits for the person in the last answer, where the
  * thread's last messages are one; else a row of its own after them.
  */
@@ -565,6 +607,21 @@ export const queuedRowsOf = (
       running && !waits && index === queued.length - 1 ? onSendNow : undefined,
     waits,
   }));
+
+/** The row of the answer to the last question; none while that has none yet. */
+export const answeringRow = (rows: readonly Row[]): string | undefined => {
+  const last = rows.findLast(
+    (row) =>
+      row.kind === "answer" ||
+      row.kind === "question" ||
+      (row.kind === "pending" && row.unsent === undefined)
+  );
+  return last?.kind === "answer" ? last.id : undefined;
+};
+
+/** The last answer among `rows`. */
+export const lastAnswerIn = (rows: readonly Row[]): AnswerTurn | undefined =>
+  rows.findLast((row) => row.kind === "answer");
 
 /** What the thread shows after its messages, as a row, if anything. */
 export const afterRow = (children: ReactNode): Row | undefined =>
@@ -742,7 +799,7 @@ const saidAt = (row: Row): string | undefined => {
 };
 
 /** Whether `turn` proposed the App's plan that stands, the one whose card acts. */
-export const holdsPlan = (
+const holdsPlan = (
   { replies }: AnswerTurn,
   plan: ThreadAppPlan | undefined
 ): boolean => {
@@ -752,6 +809,16 @@ export const holdsPlan = (
     replies.some(({ appPlan }) => appPlan?.callId === standing)
   );
 };
+
+/**
+ * Whether `turn` is drawn as any answer at rest: neither written now, nor the
+ * last one (`isLast`), nor the one whose plan stands.
+ */
+export const isAsAtRest = (
+  turn: AnswerTurn,
+  isLast: boolean,
+  plan: ThreadAppPlan | undefined
+): boolean => !turn.live && !isLast && !holdsPlan(turn, plan);
 
 /**
  * When each row was said, and what came before it, where the thread `talks`:

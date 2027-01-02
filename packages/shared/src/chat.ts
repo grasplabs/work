@@ -27,7 +27,11 @@ import type {
   ChatPlanApproval,
   ChatBuild,
 } from "./chat-plans.ts";
-import type { ChatDocumentWritten, ChatSteps } from "./chat-task.ts";
+import type {
+  ChatDocumentWritten,
+  ChatSteps,
+  ChatWorkWritten,
+} from "./chat-task.ts";
 import type { ChatCode, ChatToolCall, ChatToolEvent } from "./chat-tools.ts";
 import type { ChatConnectionProposal } from "./connector-catalog.ts";
 import type { DependencyRequest } from "./dependencies.ts";
@@ -43,7 +47,12 @@ import type {
 import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
 import type { ChatAbout, ChatSubjectKind, ChatSubject } from "./subject.ts";
-import type { NoteProposal, SoulYes, SoulMade } from "./teammates.ts";
+import type {
+  NameProposal,
+  NoteProposal,
+  SoulYes,
+  SoulMade,
+} from "./teammates.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import type { WebSource } from "./web-sources.ts";
 
@@ -244,6 +253,12 @@ export interface ChatBinding {
   mode: ChatMode;
   /** None before its agent wrote one. */
   plan: ChatPlanStanding | null;
+  /**
+   * The Soul it is with had no set work yet as the chat began, and asked its
+   * own person what to help with. Set once: that stands over the chat also
+   * once the Soul has work.
+   */
+  askedFirst?: true;
 }
 
 /**
@@ -452,8 +467,10 @@ export type ChatMessage =
        */
       appPlan?: ChatAppPlanned;
       /**
-       * The documents it wrote (`writeDocument`), each once its call's result
-       * says it was: shown as a card that opens it and saves it as a file.
+       * The documents and spreadsheets it wrote whole (`writeDocument`,
+       * `writeSheet`), each once its call's result says it was: shown as a
+       * card that opens it and saves it as a file. What a change left
+       * (`changeDocument`) is on its result (`wrote`).
        */
       documents?: ChatDocumentWritten[];
       /**
@@ -464,7 +481,7 @@ export type ChatMessage =
       end: ChatReplyEnd;
       /** It stopped to call something: the turn goes on with what comes of it. */
       calls?: true;
-      /** It called `showSteps` or `writeDocument`: words beside the call are a progress note. */
+      /** It showed its steps or wrote a document (`showSteps`, `writeDocument` and its kin): words beside the call are a progress note. */
       taskCall?: true;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
@@ -505,6 +522,11 @@ export type ChatMessage =
       /** The steps of its work as it showed them (`showSteps`); none for any other call. */
       steps?: ChatSteps;
       /**
+       * Which version of a document its call wrote, and what a change of
+       * one left (`changeDocument`); none for any other call.
+       */
+      wrote?: ChatWorkWritten;
+      /**
        * A memory the agent saved for the person (`remember`, see
        * `ChatSavedMemory`), for the result of a call that saved one; none
        * for any other.
@@ -527,8 +549,15 @@ export type ChatMessage =
       routine?: RoutineAnswer;
       /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
       note?: NoteProposal;
+      /** Another name a Soul proposed for itself (`proposeName`); none for any other. */
+      rename?: NameProposal;
       /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
       reply?: ChatReply;
+      /**
+       * The emoji a Soul put on the question before it (`react`), the last
+       * of a question's the one that stands; none for any other.
+       */
+      reacted?: string;
       webSources?: WebSource[];
       /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
       webQueries?: string[];
@@ -551,7 +580,7 @@ export interface ChatPartial {
   reasoning: string;
   /** How long it thought so far (`ChatReasoning.ms`); none for one that hasn't. */
   thinkingMs?: number;
-  /** It called `showSteps` or `writeDocument` so far: words beside it are a progress note. */
+  /** It called a tool of `taskCall`'s so far: words beside it are a progress note. */
   taskCall?: true;
 }
 
@@ -583,7 +612,7 @@ export interface ChatPartialUpdate {
   reasoning: { from: number; text: string };
   /** How long it thought so far (`ChatPartial.thinkingMs`). */
   thinkingMs?: number;
-  /** It called `showSteps` or `writeDocument` so far (`ChatPartial.taskCall`). */
+  /** It called a tool of `taskCall`'s so far (`ChatPartial.taskCall`). */
   taskCall?: true;
 }
 

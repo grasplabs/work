@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { decisionErrors } from "@grasp-os/shared/decisions";
-import type { DecisionView } from "@grasp-os/shared/decisions";
+import type { DecisionPage, DecisionView } from "@grasp-os/shared/decisions";
 import {
   runIdSchema,
   workflowIdSchema,
@@ -18,7 +18,6 @@ import {
   Outlet,
   RouterProvider,
   useLoaderData,
-  useSearch,
 } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
 import { act } from "react";
@@ -33,21 +32,23 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { onceMoreIfDropped } from "../core/core-connection.ts";
+import type { Repeat } from "../core/core-connection.ts";
+import { CoreDroppedError } from "../core/core-dropped-error.ts";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { PageWithPanel } from "../frame/page-panel.tsx";
+import { ReaderActions } from "./reader-actions.tsx";
 import { WorkflowRunsPanel } from "./runs-panel.tsx";
-import { WorkflowMenu } from "./workflow-menu.tsx";
+import { pageOf } from "./test-waiting.ts";
 
-// A workflow's runs beside its canvas, as the frame seats them, with the
-// workflow menu that shows and hides them and says how many answers wait:
-// open beside the canvas for readers where the card has room, on request
-// for builders who need the room for editing, never laid over it
-// unasked where it hasn't (a phone, or beside the docked chat), and there
-// Recent runs opens them in a sheet. The menu shows a check while it
-// does, however it went (the sheet closed, the card narrowed, All runs
-// opened), and All runs leaves what the person chose for a wide card as it
-// was. A wait answered in it, against core's decisions faked as core
-// answers them, is said to a screen reader, its card goes at once, and
+// A workflow's runs beside its canvas for those who don't build it, as the
+// frame seats them, with Recent runs in the bar, which shows and hides them
+// and says how many answers wait: open beside the canvas where the card has
+// room, never laid over it unasked where it hasn't (a phone, or beside the
+// docked chat), and there Recent runs opens them in a sheet. Recent runs says
+// it is pressed while they show, however they went (the sheet closed, the card
+// narrowed). A wait answered in it, against core's decisions faked
+// as core answers them, is said to a screen reader, its card goes at once, and
 // focus that went with it goes on in the panel once the page is read
 // again: to its heading when nothing in it is left to use, beside the
 // canvas as in the sheet, and nowhere when the person moved on meanwhile.
@@ -96,11 +97,11 @@ const wait: DecisionView = {
 /** What the page reads of core: the waits on the reader, as core lists them now, or how that read failed. */
 let waiting: DecisionView[] = [];
 let waitingUnread:
-  | Exclude<Loaded<DecisionView[]>, { state: "ready" }>
+  | Exclude<Loaded<DecisionPage>, { state: "ready" }>
   | undefined;
 
-/** Whether the reader builds the workflow, who has All runs. */
-let builds = false;
+/** Why core can't be reached, while it can't. */
+let outOfReach: Error | undefined;
 
 /** The workflow's runs the reader sees. */
 let listed: WorkflowResourceRun[] = [];
@@ -111,57 +112,32 @@ let reading: Promise<unknown> | undefined;
 /** The router the page is open in. */
 let opening: AnyRouter | undefined;
 
-/** The workflow's page, as its route lays it: on its canvas the workflow menu in its bar and the runs in its panel; Runs and tests as its view. */
-const WorkflowPage = ({
-  view,
-  decisions,
-}: {
-  view: string | undefined;
-  decisions: Loaded<DecisionView[]>;
-}) => {
-  if (view === "runs") {
-    return <p>Runs and tests</p>;
-  }
-  return (
-    <>
-      <WorkflowMenu
-        workflow="wf-invoices"
-        name="Invoices"
-        view={undefined}
-        admin={false}
-        builder={builds}
-        paused={false}
-        blocked={null}
-        waiting={decisions.state === "ready" ? decisions.data.length : 0}
-      />
-      <p>The canvas</p>
-      <WorkflowRunsPanel
-        builder={builds}
-        decisions={decisions}
-        failure={undefined}
-        names={{ people: new Map([["ada", "Ada"]]), me: "max" }}
-        onAllRuns={() => {
-          void opening?.navigate({
-            to: "/workflows/$workflow",
-            params: { workflow: "wf-invoices" },
-            search: { view: "runs" },
-          });
-        }}
-        onRetry={() => {
-          // Nothing failed here.
-        }}
-        runs={{ state: "ready", data: listed }}
-        workflow="wf-invoices"
-      />
-    </>
-  );
-};
+/** The workflow's page, as its route lays it for who doesn't build it: the ways to its runs and Settings in its bar and the runs in its panel. */
+const WorkflowPage = ({ decisions }: { decisions: Loaded<DecisionPage> }) => (
+  <>
+    <ReaderActions
+      view={undefined}
+      waiting={decisions.state === "ready" ? decisions.data.total : 0}
+      workflow="wf-invoices"
+    />
+    <p>The canvas</p>
+    <WorkflowRunsPanel
+      decisions={decisions}
+      failure={undefined}
+      names={{ people: new Map([["ada", "Ada"]]), me: "max" }}
+      onRetry={() => {
+        // Nothing failed here.
+      }}
+      runs={{ state: "ready", data: listed }}
+      workflow="wf-invoices"
+    />
+  </>
+);
 
 /** The page, with what its route read and asked for, as the workflow's route reads them. */
 const OnItsPage = () => {
   const { decisions } = useLoaderData({ from: "/_shell/workflows/$workflow" });
-  const { view } = useSearch({ from: "/_shell/workflows/$workflow" });
-  return <WorkflowPage decisions={decisions} view={view} />;
+  return <WorkflowPage decisions={decisions} />;
 };
 
 /** What watches the card's size: told when the window changes under a drawn frame. */
@@ -209,8 +185,19 @@ const opened = async (
   cardOf(width);
   const core = {
     withSession: async <T,>(
-      action: (session: { decisions: typeof decisions }) => Promise<T>
-    ): Promise<T> => await action({ decisions }),
+      action: (session: { decisions: typeof decisions }) => Promise<T>,
+      _signal?: AbortSignal,
+      repeat: Repeat = {}
+    ): Promise<T> => {
+      if (outOfReach !== undefined) {
+        throw outOfReach;
+      }
+      // A call that drops is made again as the connection makes it.
+      return await onceMoreIfDropped(
+        async () => await action({ decisions }),
+        repeat
+      );
+    },
   };
   const top = createRootRoute({ component: Outlet });
   // The app's shell, as the workflow's route is seated in it.
@@ -226,14 +213,11 @@ const opened = async (
   const page = createRoute({
     getParentRoute: () => shell,
     path: "workflows/$workflow",
-    validateSearch: (search: Record<string, unknown>) => ({
-      view: typeof search.view === "string" ? search.view : undefined,
-    }),
     loader: async () => {
       await reading;
-      const read: Loaded<DecisionView[]> = waitingUnread ?? {
+      const read: Loaded<DecisionPage> = waitingUnread ?? {
         state: "ready",
-        data: waiting,
+        data: pageOf(waiting),
       };
       return { decisions: read };
     },
@@ -291,35 +275,27 @@ const alerts = (): (string | null)[] =>
     (alert) => alert.textContent
   );
 
-/** The menu's count stays in the bar even when the panel is in a sheet. */
+/** Recent runs, in the bar whether the panel is beside the canvas or in a sheet. */
 const toggle = (): HTMLButtonElement => {
-  const menu = document.querySelector<HTMLButtonElement>(
-    'button[aria-label^="Workflow menu"]'
+  const runs = document.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Recent runs"]'
   );
-  if (menu === null) {
-    throw new Error("No workflow menu");
+  if (runs === null) {
+    throw new Error("No Recent runs");
   }
-  return menu;
+  return runs;
 };
 
+/** Presses Recent runs; whether it said they showed before. */
 const toggleRuns = async (): Promise<string | null> => {
+  const pressed = toggle().getAttribute("aria-pressed");
   await act(async () => {
     toggle().focus();
     toggle().click();
     await Promise.resolve();
   });
   await settled();
-  const item = document.querySelector<HTMLElement>('[role="menuitemcheckbox"]');
-  if (item === null || !item.textContent.includes("Recent runs")) {
-    throw new Error("No Recent runs in the workflow menu");
-  }
-  const checked = item.getAttribute("aria-checked");
-  await act(async () => {
-    item.click();
-    await Promise.resolve();
-  });
-  await settled();
-  return checked;
+  return pressed;
 };
 
 /** Where the runs stand: beside the canvas, in the card in its place, in a sheet over it, or nowhere in reach, gone or on their way out. */
@@ -410,30 +386,46 @@ const waitingCards = (): string[] =>
     (heading) => heading.textContent
   );
 
-/** What the menu, opened on a phone, names and leads to. */
-const menuItems = async () => {
-  await opened(390);
+/** `count` waits on the reader, each its own. */
+const waitsOf = (count: number): DecisionView[] =>
+  Array.from({ length: count }, (_, index) => ({
+    ...wait,
+    id: `decision-${index + 1}`,
+    description: `Pay supplier ${index + 1}?`,
+  }));
+
+/** Core's decisions past the first page, as it lists them when asked. */
+const paging = {
+  waiting: async (_workflow: string, _run?: string, cursor?: string) =>
+    await Promise.resolve(pageOf(waiting, cursor)),
+};
+
+/** The page read again, as when core tells it something changed. */
+const refreshed = async (): Promise<void> => {
   await act(async () => {
-    toggle().click();
-    await Promise.resolve();
+    await opening?.invalidate({ sync: true });
   });
   await settled();
-  const menu = document.querySelector('[role="menu"]');
-  return {
-    named: menu?.textContent.includes("Invoices"),
-    links: [...(menu?.querySelectorAll("a") ?? [])].map((link) => [
-      link.textContent.trim(),
-      link.getAttribute("href"),
-    ]),
-  };
 };
+
+/** What the panel shows of what waits: its headings, how many cards, what went wrong, and the way to more. */
+const waitingShown = () => ({
+  sections: [...document.querySelectorAll('aside[aria-label="Runs"] h3')]
+    .map((heading) => heading.textContent)
+    .filter((words) => words === "Waiting for you").length,
+  cards: waitingCards().length,
+  alerts: alerts(),
+  ways: [...document.querySelectorAll('aside[aria-label="Runs"] button')]
+    .map((each) => each.textContent.trim())
+    .filter((words) => words === "Show more" || words === "Try again"),
+});
 
 describe("a workflow's runs beside its canvas", () => {
   beforeEach(() => {
     vi.stubGlobal("ResizeObserver", Watching);
     waiting = [];
     waitingUnread = undefined;
-    builds = false;
+    outOfReach = undefined;
     listed = [ran];
     reading = undefined;
   });
@@ -477,27 +469,16 @@ describe("a workflow's runs beside its canvas", () => {
     });
   });
 
-  it("say to a reader without any that only their own show, and to a builder that tests show in Flow", async () => {
+  it("say to a reader without any that only their own show, and Settings is a press away", async () => {
     listed = [];
     await opened(1200);
-    const own = document.querySelector('aside[aria-label="Runs"]')?.textContent;
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    builds = true;
-    await opened(1200);
-    await toggleRuns();
-    const live = document.querySelector(
-      'aside[aria-label="Runs"]'
-    )?.textContent;
 
-    expect(own).toContain(
-      "You haven't run it yetOnly your own runs show here."
-    );
-    expect(live).toContain(
-      "No live runs yetEach run of the published workflow shows here. Tests use sample answers and show their results in Flow."
-    );
+    expect(
+      document.querySelector('aside[aria-label="Runs"]')?.textContent
+    ).toContain("You haven't run it yetOnly your own runs show here.");
+    expect(
+      document.querySelector('a[aria-label="Settings"]')?.getAttribute("href")
+    ).toBe("/workflows/wf-invoices?view=settings");
   });
 
   it("never cover the canvas unasked where the card is narrow: Runs opens them in a sheet, and Escape closes it", async () => {
@@ -565,97 +546,11 @@ describe("a workflow's runs beside its canvas", () => {
     });
   });
 
-  it("share their menu with the workflow's name and, for a builder alone, Share, apart from Publish", async () => {
-    builds = true;
-    const builder = await menuItems();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    builds = false;
-
-    expect({ builder, reader: await menuItems() }).toStrictEqual({
-      builder: {
-        named: true,
-        links: [["Share", "/workflows/wf-invoices?section=sharing"]],
-      },
-      reader: {
-        named: true,
-        links: [["Settings", "/workflows/wf-invoices?view=settings"]],
-      },
-    });
-  });
-
-  it("go with their sheet as a builder opens All runs, and say so back on the canvas, where Recent runs opens them again", async () => {
-    builds = true;
-    await opened(390);
-    await toggleRuns();
-    await press("All runs");
-    const away = {
-      view: document.body.textContent.includes("Runs and tests"),
-      sheet: document.querySelector('[role="dialog"]') !== null,
-    };
-    await act(async () => {
-      await opening?.navigate({
-        to: "/workflows/$workflow",
-        params: { workflow: "wf-invoices" },
-      });
-    });
-    await settled();
-    const back = seen();
-    await toggleRuns();
-    expect({ away, back, asked: seen() }).toStrictEqual({
-      away: { view: true, sheet: false },
-      back: "none",
-      asked: "sheet",
-    });
-  });
-
-  it("go from the card in the canvas's place as a builder opens All runs there, focus left where the press put it", async () => {
-    builds = true;
-    await opened(1200);
-    await resizedTo(766, 1440);
-    await toggleRuns();
-    const asked = seen();
-    await press("All runs");
-    expect({
-      asked,
-      view: document.body.textContent.includes("Runs and tests"),
-      after: seen(),
-      menu:
-        document.activeElement
-          ?.getAttribute("aria-label")
-          ?.startsWith("Workflow menu") === true,
-    }).toStrictEqual({ asked: "card", view: true, after: "none", menu: false });
-  });
-
-  it("leave the wider canvas to a builder returning from All runs until they ask for Recent runs", async () => {
-    builds = true;
-    await opened(390);
-    await toggleRuns();
-    await press("All runs");
-    await act(async () => {
-      await opening?.navigate({
-        to: "/workflows/$workflow",
-        params: { workflow: "wf-invoices" },
-      });
-    });
-    await settled();
-    await resizedTo(1200);
-    const wider = seen();
-    const checked = await toggleRuns();
-    expect({ wider, checked, asked: seen() }).toStrictEqual({
-      wider: "none",
-      checked: "false",
-      asked: "beside",
-    });
-  });
-
   it.each([
     ["Approve", "approved", "Approved by Max"],
     ["Decline", "rejected", "Declined by Max"],
   ] as const)(
-    "take the answer %s to a wait: the menu counts it, the answer is said, the card goes and focus goes on to the runs",
+    "take the answer %s to a wait: Recent runs counts it, the answer is said, the card goes and focus goes on to the runs",
     async (given, status, words) => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       waiting = [wait];
@@ -671,8 +566,8 @@ describe("a workflow's runs beside its canvas", () => {
         card: card(),
         focus: document.activeElement?.getAttribute("href"),
       }).toStrictEqual({
-        counted: "Workflow menu, 1 thing waiting for you",
-        now: "Workflow menu",
+        counted: "Recent runs, 1 thing waiting for you",
+        now: "Recent runs",
         said: true,
         card: null,
         focus: "/workflows/wf-invoices/runs/run-1",
@@ -735,7 +630,7 @@ describe("a workflow's runs beside its canvas", () => {
     reading = read;
     await answer("Approve");
     const whileRead = card();
-    // The person goes on to the workflow menu before the page is read again.
+    // The person goes on to Recent runs before the page is read again.
     const menu = toggle();
     await act(async () => {
       menu.focus();
@@ -755,7 +650,7 @@ describe("a workflow's runs beside its canvas", () => {
       whileRead: null,
       card: null,
       focus: true,
-      name: "Workflow menu",
+      name: "Recent runs",
     });
   });
 
@@ -769,7 +664,7 @@ describe("a workflow's runs beside its canvas", () => {
     const { promise: read, reject } = Promise.withResolvers<never>();
     vi.spyOn(opening, "invalidate").mockReturnValue(read);
     await answer("Approve");
-    // The person goes on to the workflow menu before the read fails.
+    // The person goes on to Recent runs before the read fails.
     await act(async () => {
       toggle().focus();
       await Promise.resolve();
@@ -876,7 +771,7 @@ describe("a workflow's runs beside its canvas", () => {
     });
   });
 
-  it("say what waits didn't load where it shows, not that nothing waits, and the menu counts none", async () => {
+  it("say what waits didn't load where it shows, not that nothing waits, and Recent runs counts none", async () => {
     waitingUnread = { state: "refused", message: "Grasp can't be reached." };
     await opened(1200);
     const section = [
@@ -889,7 +784,129 @@ describe("a workflow's runs beside its canvas", () => {
     }).toStrictEqual({
       section: ["Waiting for you", "This page didn't load", "Recent runs"],
       alert: ["Grasp can't be reached."],
-      counted: "Workflow menu",
+      counted: "Recent runs",
+    });
+  });
+
+  it("never call what waits all of it when another came and the rest couldn't be read again, and read every one on Try again", async () => {
+    waiting = waitsOf(51);
+    await opened(1200, paging);
+    await press("Show more");
+    const all = waitingShown();
+    waiting = waitsOf(52);
+    outOfReach = new Error("Grasp can't be reached");
+    await refreshed();
+    const behind = waitingShown();
+    outOfReach = undefined;
+    await press("Try again");
+    expect({ all, behind, again: waitingShown() }).toStrictEqual({
+      all: { sections: 1, cards: 51, alerts: [], ways: [] },
+      behind: {
+        sections: 1,
+        cards: 51,
+        alerts: ["Grasp can't be reached"],
+        ways: ["Try again"],
+      },
+      again: { sections: 1, cards: 52, alerts: [], ways: [] },
+    });
+  });
+
+  it("drop the pages after the first once one page holds all that waits, or it couldn't be read, without asking core", async () => {
+    waiting = waitsOf(51);
+    await opened(1200, paging);
+    await press("Show more");
+    // Core is out of reach of every read but the page's own.
+    outOfReach = new Error("Grasp can't be reached");
+    waiting = waitsOf(2);
+    await refreshed();
+    const fewer = waitingShown();
+    outOfReach = undefined;
+    waiting = waitsOf(51);
+    await refreshed();
+    await press("Show more");
+    const more = waitingShown();
+    outOfReach = new Error("Grasp can't be reached");
+    waitingUnread = { state: "refused", message: "What waits wasn't read" };
+    await refreshed();
+    expect({ fewer, more, unread: waitingShown() }).toStrictEqual({
+      fewer: { sections: 1, cards: 2, alerts: [], ways: [] },
+      more: { sections: 1, cards: 51, alerts: [], ways: [] },
+      unread: {
+        sections: 1,
+        cards: 0,
+        alerts: ["What waits wasn't read"],
+        ways: [],
+      },
+    });
+  });
+
+  it("show the page asked for as the last read of it found it, whatever earlier reads of it say after that", async () => {
+    waiting = waitsOf(51);
+    const reads: PromiseWithResolvers<DecisionPage>[] = [];
+    await opened(1200, {
+      waiting: async () => {
+        const read = Promise.withResolvers<DecisionPage>();
+        reads.push(read);
+        return await read.promise;
+      },
+    });
+    await press("Show more");
+    waiting = waitsOf(52);
+    await refreshed();
+    waiting = waitsOf(53);
+    await refreshed();
+    const [asked, once, twice] = reads;
+    // The last is on its way still, whatever an earlier one says meanwhile.
+    asked?.reject(new Error("Too late"));
+    await settled();
+    const before = {
+      ...waitingShown(),
+      busy: button("Show more").getAttribute("aria-disabled"),
+    };
+    twice?.resolve(pageOf(waiting, "50"));
+    await settled();
+    const read = waitingShown();
+    once?.resolve(pageOf(waitsOf(52), "50"));
+    await settled();
+    const last = { sections: 1, cards: 53, alerts: [], ways: [] };
+    expect({
+      reads: reads.length,
+      before,
+      read,
+      after: waitingShown(),
+    }).toStrictEqual({
+      reads: 3,
+      before: {
+        sections: 1,
+        cards: 50,
+        alerts: [],
+        ways: ["Show more"],
+        busy: "true",
+      },
+      read: last,
+      after: last,
+    });
+  });
+
+  it("read the next page once more when the connection drops under it, saying nothing of it", async () => {
+    waiting = waitsOf(51);
+    let drops = 1;
+    await opened(1200, {
+      waiting: async (_workflow: string, _run?: string, cursor?: string) => {
+        if (drops > 0) {
+          drops -= 1;
+          throw new CoreDroppedError(new Error("Socket closed"));
+        }
+        return await Promise.resolve(pageOf(waiting, cursor));
+      },
+    });
+    await press("Show more");
+    expect({ drops, ...waitingShown() }).toStrictEqual({
+      drops: 0,
+      sections: 1,
+      cards: 51,
+      alerts: [],
+      ways: [],
     });
   });
 
@@ -930,7 +947,7 @@ describe("a workflow's runs beside its canvas", () => {
       reviews: [false],
       why: "You aren't one of the people asked to answer this.",
       kept: true,
-      counted: "Workflow menu, 1 thing waiting for you",
+      counted: "Recent runs, 1 thing waiting for you",
       said: false,
     });
   });

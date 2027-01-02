@@ -16,80 +16,91 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { usePlain } from "../souls/drawing.ts";
+import { outlines } from "../souls/outlines.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { colours, shapes } from "./look.ts";
 import type { Colour, DrawnShape, Look } from "./look.ts";
 
-// What a teammate looks like, chosen by sight: a row of its colours and a
-// row of its shapes, each shape in the colour it has now. Two groups of
-// radios: one tab stop each, and arrows to move.
+// What a Soul looks like, chosen by sight: its eight shapes, each in the colour
+// it has now, and under a line its ten colours. Two groups of radios: one tab
+// stop each, and arrows to move. A line of the page's ink follows the chosen
+// head's own shape, and goes round the chosen colour.
 
 /** Only under a pointer that hovers, and where motion is welcome. */
 const grows =
   "@media (hover: hover) and (prefers-reduced-motion: no-preference)";
 
-/** Less room than all eight shapes in a row take: Details' panel, or a phone. */
-const narrow = "@container (width < 24rem)";
+/** The page's ink, so it reads on any colour and any ground. */
+const ink = {
+  default: colors.foreground,
+  [media.forcedColors]: "Highlight",
+};
 
 const styles = stylex.create({
-  // Its rows ask how wide it is.
   root: {
-    containerType: "inline-size",
-    width: "100%",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: space["3"],
-  },
-  row: {
     display: "grid",
-    justifyItems: "center",
-    gap: space["1"],
+    rowGap: space["3"],
+    width: "100%",
+    paddingInline: space["3"],
+    paddingBlock: space["3"],
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
   },
-  // Where it is narrow each row is two even ones.
+  row: { display: "grid", justifyItems: "center" },
+  shapes: { gridTemplateColumns: "repeat(4, 1fr)", rowGap: space["2"] },
   colours: {
-    gridTemplateColumns: {
-      default: "repeat(10, auto)",
-      [narrow]: "repeat(5, auto)",
-    },
-  },
-  shapes: {
-    gridTemplateColumns: {
-      default: "repeat(8, auto)",
-      [narrow]: "repeat(4, auto)",
-    },
+    gridTemplateColumns: "repeat(10, 1fr)",
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+    marginInline: `calc(-1 * ${space["3"]})`,
+    paddingInline: space["3"],
+    paddingBlockStart: space["3"],
   },
   pick: {
     position: "relative",
     display: "grid",
-    padding: size.ringOffsetMark,
-    borderWidth: size.ringWidth,
-    borderStyle: "solid",
-    borderColor: "transparent",
+    placeItems: "center",
     cursor: "pointer",
-    transitionProperty: "background-color, border-color, transform",
+    transitionProperty: "transform",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
     transform: {
       default: null,
-      ":hover": { default: null, [grows]: "scale(1.08)" },
-      ":active": { default: "scale(0.92)", [media.reducedMotion]: null },
+      ":hover": { default: null, [grows]: "scale(1.06)" },
+      ":active": { default: "scale(0.94)", [media.reducedMotion]: null },
     },
   },
-  colour: { borderRadius: radius.circle },
+  // Shown as it is, for no press.
+  still: { cursor: "default", transform: "none" },
   shape: {
-    padding: space["1"],
+    width: "3.75rem",
+    height: "3.5rem",
     borderRadius: radius.lg,
     cornerShape: radius.shape,
   },
-  // The page's ink round the chosen one, so it reads on any colour and any ground.
-  on: {
-    borderColor: {
-      default: colors.foreground,
-      [media.forcedColors]: "Highlight",
-    },
+  colour: {
+    width: "100%",
+    maxWidth: "2.25rem",
+    height: "2.25rem",
+    borderRadius: radius.circle,
   },
-
+  // Over the head's own box, past whose edges a horn or a leaf goes.
+  outline: {
+    position: "absolute",
+    width: "2.5rem",
+    height: "2.5rem",
+    overflow: "visible",
+    pointerEvents: "none",
+    fill: "none",
+    stroke: ink,
+    strokeWidth: size.ringWidth,
+    strokeLinejoin: "round",
+  },
   // The radio itself, unseen over what it stands for: it keeps the role, the keys and the press.
   native: {
     position: "absolute",
@@ -102,11 +113,17 @@ const styles = stylex.create({
   },
   dot: {
     display: "block",
-    width: "1.375rem",
-    height: "1.375rem",
+    width: "1.5rem",
+    height: "1.5rem",
     borderRadius: radius.circle,
     // A sample of a colour: it is the colour in forced colours too.
     forcedColorAdjust: "none",
+  },
+  dotOn: {
+    outlineWidth: size.ringWidth,
+    outlineStyle: "solid",
+    outlineColor: ink,
+    outlineOffset: size.ringOffsetMark,
   },
   sample: (light: string, middle: string, deep: string) => ({
     backgroundImage: `linear-gradient(${light}, ${middle} 55%, ${deep})`,
@@ -143,49 +160,90 @@ const Pick = ({
   name,
   group,
   on,
-  shape,
+  disabled,
+  style,
   onChoose,
   children,
 }: {
   name: string;
   group: string;
   on: boolean;
-  /** It stands for a shape, rather than for a colour. */
-  shape: boolean;
+  disabled: boolean;
+  style: stylex.StyleXStyles;
   onChoose: () => void;
   children: ReactNode;
 }) => (
   <label
-    {...stylex.props(
-      styles.pick,
-      shape ? styles.shape : styles.colour,
-      on && styles.on,
-      focusWithin
-    )}
+    {...stylex.props(styles.pick, style, focusWithin, disabled && styles.still)}
   >
     {children}
     <input
       aria-label={name}
       checked={on}
+      disabled={disabled}
       name={group}
       onChange={onChoose}
       type="radio"
-      {...stylex.props(styles.native)}
+      {...stylex.props(styles.native, disabled && styles.still)}
     />
   </label>
 );
 
 export const LookPicker = ({
   look: { shape: chosenShape, hue: chosenHue },
+  disabled = false,
   onLook,
 }: {
   look: Look;
+  /** Shows the look, and takes no other for now. */
+  disabled?: boolean;
   onLook: (look: Look) => void;
 }) => {
   const { i18n, t } = useLingui();
   const id = useId();
+  const plain = usePlain();
   return (
     <div {...stylex.props(styles.root)}>
+      <div
+        aria-label={t`Shape`}
+        role="radiogroup"
+        {...stylex.props(styles.row, styles.shapes)}
+      >
+        {shapes.map((shape) => (
+          <Pick
+            disabled={disabled}
+            group={`${id}-shape`}
+            key={shape}
+            name={i18n._(shapeSays[shape])}
+            on={shape === chosenShape}
+            onChoose={() => {
+              onLook({ shape, hue: chosenHue });
+            }}
+            style={styles.shape}
+          >
+            <SoulHead look={{ shape, hue: chosenHue }} size="md" tried />
+            {shape === chosenShape ? (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 100 100"
+                {...stylex.props(styles.outline)}
+              >
+                {/* Where no shape can be drawn, every head is round (souls/plain-head.tsx). */}
+                {plain ? (
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="53"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ) : (
+                  <path d={outlines[shape]} vectorEffect="non-scaling-stroke" />
+                )}
+              </svg>
+            ) : null}
+          </Pick>
+        ))}
+      </div>
       <div
         aria-label={t`Colour`}
         role="radiogroup"
@@ -198,6 +256,7 @@ export const LookPicker = ({
           }).colours;
           return (
             <Pick
+              disabled={disabled}
               group={`${id}-colour`}
               key={hue}
               name={i18n._(colourSays[hue])}
@@ -205,37 +264,18 @@ export const LookPicker = ({
               onChoose={() => {
                 onLook({ shape: chosenShape, hue });
               }}
-              shape={false}
+              style={styles.colour}
             >
               <span
                 {...stylex.props(
                   styles.dot,
-                  styles.sample(light, middle, deep)
+                  styles.sample(light, middle, deep),
+                  hue === chosenHue && styles.dotOn
                 )}
               />
             </Pick>
           );
         })}
-      </div>
-      <div
-        aria-label={t`Shape`}
-        role="radiogroup"
-        {...stylex.props(styles.row, styles.shapes)}
-      >
-        {shapes.map((shape) => (
-          <Pick
-            group={`${id}-shape`}
-            key={shape}
-            name={i18n._(shapeSays[shape])}
-            on={shape === chosenShape}
-            onChoose={() => {
-              onLook({ shape, hue: chosenHue });
-            }}
-            shape
-          >
-            <SoulHead look={{ shape, hue: chosenHue }} size="pick" tried />
-          </Pick>
-        ))}
       </div>
     </div>
   );

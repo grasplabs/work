@@ -15,23 +15,27 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
-import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Suspense, lazy, useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../../brain/thinking/play.ts";
 import { formatDuration } from "../../format.ts";
 import type { ThreadAppPlan } from "../cards/app-plan-card.tsx";
 import type { ThreadBuild } from "../cards/build-progress.tsx";
 import { pendingCard } from "../cards/make-card.tsx";
+import { lastRename } from "../cards/name-card.tsx";
 import { pendingSoul } from "../cards/soul-card.tsx";
 import type { HeldStatus } from "../chat-states.ts";
 import { modelName } from "../composer/model-names.ts";
 import type { PendingQuestion } from "../composer/pending-question.ts";
+import { startOf } from "../composer/quote.ts";
+import type { OverDocument } from "../documents/documents.ts";
+import { ChatDocuments } from "../documents/reader.tsx";
+import type { TalkNow } from "../documents/talk-over.tsx";
 import { readingStyles } from "../reading.stylex.ts";
 import { useAnswerThinking, useThinkingStep } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
@@ -44,6 +48,8 @@ import { useSendFlight } from "./send-flight.ts";
 import type { SoulAsking } from "./soul-asks.tsx";
 import { SoulLine } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
+import { soulWorkOf } from "./soul-work.ts";
+import type { ToldWork } from "./soul-work.ts";
 import type { SourceName } from "./sources.tsx";
 import { TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import { AnswerRow, onlyThinks } from "./thread-answer.tsx";
@@ -53,10 +59,12 @@ import type { ThreadOlder } from "./thread-older.tsx";
 import { Question, QueuedQuestion, questionOf } from "./thread-question.tsx";
 import {
   afterRow,
+  answeringRow,
   answersAbove,
   askedOver,
   flyingRowId,
-  holdsPlan,
+  isAsAtRest,
+  lastAnswerIn,
   lastAnswerOf,
   progressOf,
   questionsOf,
@@ -67,10 +75,12 @@ import {
   withForYou,
   withLast,
   withLive,
+  withoutReacted,
   withUnsent,
 } from "./thread-rows.ts";
 import type { AnswerTurn, NotTaken, Row } from "./thread-rows.ts";
 import { turnsOf, workedFor } from "./turns.ts";
+import { linesOf } from "./web-citations.ts";
 import { readingFileOf } from "./work-state.ts";
 import type { WorkState } from "./work-state.ts";
 
@@ -93,8 +103,6 @@ const styles = stylex.create({
   },
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
-    // Its rows run up to the message box, whose edge alone ends them.
-    [messageScrollerVars.fadeBottom]: "black, black",
     containerType: "size",
     position: "relative",
     display: "flex",
@@ -192,6 +200,36 @@ const noTools: readonly ChatToolEvent[] = [];
 
 /** Where nothing is queued. */
 const noQueued: readonly ChatQueued[] = [];
+
+/** The Soul the chat is with, at what it does now, under the thread's rows; nothing in Grasp's own chats. */
+const SoulFoot = ({
+  soul,
+  withSoul,
+  row,
+  told,
+  drafts,
+  pending,
+  running,
+}: {
+  soul: ThreadSoul | undefined;
+  withSoul: boolean;
+  row: string | undefined;
+  told: ToldWork | undefined;
+  drafts: string | undefined;
+  pending: PendingQuestion | undefined;
+  running: boolean;
+}) => {
+  const { t } = useLingui();
+  const asked = pending !== undefined && !pending.queues;
+  const work = soulWorkOf({
+    row,
+    told,
+    drafts,
+    busy: asked || running,
+    thinking: t`Thinking`,
+  });
+  return withSoul ? <SoulLine fresh={asked} soul={soul} work={work} /> : null;
+};
 
 /** The keys of the loading pairs: the same each time. */
 const loadingPairs = ["first", "second"] as const;
@@ -345,6 +383,37 @@ const isWithSoul = (
   soul: ThreadSoul | undefined
 ): boolean => soulId !== undefined || soul !== undefined;
 
+/** What the Soul does in the answer `row`, where that is told. */
+const workIn = (
+  told: ToldWork | undefined,
+  row: string | undefined
+): string | undefined => (told?.row === row ? told?.work : undefined);
+
+/** What is done now, in words, while something is. */
+const nowOf = (
+  isSettled: boolean,
+  works: string | undefined,
+  label: string
+): string | undefined => (isSettled ? undefined : (works ?? label));
+
+/** The answers that say something, and how the last of them starts. */
+const saidIn = (messages: readonly ChatMessage[]): TalkNow["said"] => {
+  const answers = messages.filter(
+    ({ role, text }) => role === "assistant" && text.trim() !== ""
+  );
+  return {
+    ids: answers.map(({ id }) => id),
+    words: linesOf(startOf(answers.at(-1)?.text ?? "")).split("\n")[0] ?? "",
+  };
+};
+
+/** What `renderOver` draws over an open document, where that is given: with what goes on `now`. */
+const overOf = (
+  renderOver: ((about: OverDocument & TalkNow) => ReactElement) | undefined,
+  now: TalkNow
+): ((about: OverDocument) => ReactElement) | undefined =>
+  renderOver && ((about) => renderOver({ ...about, ...now }));
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
@@ -380,6 +449,7 @@ export const ChatThread = ({
   greeting,
   forYou,
   onQuote,
+  renderOver,
   openedUnread,
   unreadOpen,
   children,
@@ -476,6 +546,8 @@ export const ChatThread = ({
    * it, nothing offers to.
    */
   onQuote?: ((text: string) => void) | undefined;
+  /** The chat itself, going on over a document of its own that is open. */
+  renderOver?: ((about: OverDocument & TalkNow) => ReactElement) | undefined;
   /** Open at the latest unread turn. Undecided while catching up. */
   openedUnread?: boolean | undefined;
   unreadOpen?: number | undefined;
@@ -483,8 +555,8 @@ export const ChatThread = ({
   children?: ReactNode;
 }) => {
   const { t } = useLingui();
-  /** What the Soul does now. */
-  const [works, setWorks] = useState<string | null>();
+  const [told, setTold] = useState<ToldWork>();
+  const [drafts, setDrafts] = useState<string>();
   const workingLabelOf = useWorkingLabel();
   const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
@@ -497,9 +569,7 @@ export const ChatThread = ({
   const liveRow = rows.findLast(
     (row): row is AnswerTurn => row.kind === "answer" && row.live
   );
-  const lastAnswerRow = rows.findLast(
-    (row): row is AnswerTurn => row.kind === "answer"
-  );
+  const lastAnswerRow = lastAnswerIn(rows);
   const thinkingOf = ({ replies }: AnswerTurn): ThinkingOf | undefined =>
     replies[0] === undefined
       ? undefined
@@ -520,6 +590,7 @@ export const ChatThread = ({
   const waiting = pendingCard(messages, running)?.callId;
   const withSoul = isWithSoul(soulId, soul);
   const soulWaiting = pendingSoul(messages, running, readOnly);
+  const renaming = lastRename(messages);
   const replyAsked = askedOver(messages, running, pending, queued);
   // What every answer is drawn from, and all that one at rest is. It goes to
   // the rows as it is: spread in `ownOf`, the React Compiler would make it
@@ -528,7 +599,9 @@ export const ChatThread = ({
     chatId,
     soul,
     withSoul,
-    onWorks: setWorks,
+    onTold: setTold,
+    tells: false,
+    onDrafts: setDrafts,
     isNewest: false,
     sourceNames,
     recovered,
@@ -541,6 +614,7 @@ export const ChatThread = ({
     built,
     waiting,
     soulWaiting,
+    renaming,
     replyAsked,
     thinkingOnly: false,
     workingLabel: "",
@@ -555,9 +629,40 @@ export const ChatThread = ({
     asking: undefined,
   };
   const isSettled = !running && pending === undefined;
+  const logId = useId();
+  const talk = useTalk(chatId, withSoul, soul, onQuote);
+  // The question just sent flies from the box to its place in the thread.
+  useSendFlight(logId, flyingRowId(pending));
+  const waitingRows = queuedRowsOf(queued, {
+    running,
+    waits: changeWaits === true,
+    onSendNow,
+  });
+  const thread = withForYou(
+    // Only now: whether a question is asked again goes by the answer before it.
+    withoutReacted(
+      withLast(
+        waitsOnDecision(rows, changeWaits === true, running),
+        pending,
+        { running, partial: shown },
+        waitingRows,
+        // Continue under the answer it cut off, else after the thread.
+        afterRow(
+          withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
+        )
+      )
+    ),
+    forYou
+  );
+  const items = withUnsent(thread, notSent, pending);
+  const answering = answeringRow(items);
+  // What the chat read stands under the last answer there is to see: one that
+  // is only an emoji has no row.
+  const lastSeen = lastAnswerIn(items);
   const ownOf = (turn: AnswerTurn): Partial<RowContext> | undefined => {
     const isLast = turn.id === lastAnswerRow?.id;
-    if (!turn.live && !isLast && !holdsPlan(turn, appPlan)) {
+    const isLastSeen = turn.id === lastSeen?.id;
+    if (isAsAtRest(turn, isLast || isLastSeen, appPlan)) {
       return undefined;
     }
     // It holds the answer to the last question, done: what is asked again,
@@ -581,34 +686,19 @@ export const ChatThread = ({
       onContinue: answersLastHere && lastFailed ? onContinue : undefined,
       build,
       appPlan,
-      sources: isLast && !turn.live ? sources : undefined,
+      sources: isLastSeen && !turn.live ? sources : undefined,
       asking: isLast ? asking : undefined,
       isNewest: isLast && isSettled,
+      tells: turn.id === answering,
     };
   };
-  const logId = useId();
-  const talk = useTalk(withSoul, onQuote);
-  // The question just sent flies from the box to its place in the thread.
-  useSendFlight(logId, flyingRowId(pending));
-  const waitingRows = queuedRowsOf(queued, {
-    running,
-    waits: changeWaits === true,
-    onSendNow,
+  const overDocument = overOf(renderOver, {
+    soul,
+    // Asked again: sharing `withSoul` has every answer drawn anew with each word.
+    withSoul: isWithSoul(soulId, soul),
+    works: nowOf(isSettled, workIn(told, answering), workingLabel),
+    said: saidIn(messages),
   });
-  const thread = withForYou(
-    withLast(
-      waitsOnDecision(rows, changeWaits === true, running),
-      pending,
-      { running, partial: shown },
-      waitingRows,
-      // Continue under the answer it cut off, else after the thread.
-      afterRow(
-        withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
-      )
-    ),
-    forYou
-  );
-  const items = withUnsent(thread, notSent, pending);
   // What it shows after its last message is no row of the log: a question
   // sent after it is still the newest, which the log goes to wherever the
   // reader is.
@@ -625,86 +715,101 @@ export const ChatThread = ({
     <div {...stylex.props(styles.room)}>
       <AnswerLinks>
         <TalkContext value={talk}>
-          <MessageScrollerProvider
-            autoScroll
-            defaultScrollPosition={position}
-            key={scrollerKey}
-            loading={!loaded}
-          >
-            {loaded && (
-              <KeepReadingPlace
-                chatId={chatId}
-                logId={logId}
-                openedUnread={openedUnread}
-              />
-            )}
-            <MessageScroller>
-              <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
-                <MessageScrollerContent
-                  aria-busy={running}
-                  foot={footOf(
-                    items.slice(last),
-                    loaded,
-                    <SoulLine soul={soul} words={works} />
-                  )}
-                  flows={talk !== undefined}
-                  style={
-                    (!compact && readingStyles.column) satisfies LayoutStyle
-                  }
-                >
-                  <div
-                    data-aside=""
-                    key="top"
-                    {...stylex.props(readingStyles.topRoom)}
-                  />
-                  <QuestionRail key="questions" questions={questionsOf(rows)} />
-                  <OlderRow
-                    key="older"
-                    older={loaded ? older : undefined}
-                    rows={items}
-                  />
-                  <GreetingRow
-                    at={times.first}
-                    greeting={greeting}
-                    key="greeting"
-                    older={older}
-                  />
-                  {loaded
-                    ? items
-                        .slice(0, last)
-                        .map((row, index) => (
-                          <ThreadRow
-                            at={times.rows[index]?.at}
-                            before={times.rows[index]?.before}
-                            chatId={chatId}
-                            context={row.kind === "answer" ? rest : undefined}
-                            key={row.id}
-                            own={row.kind === "answer" ? ownOf(row) : undefined}
-                            queuedAfter={items[index - 1]?.kind === "queued"}
-                            queuedBefore={items[index + 1]?.kind === "queued"}
-                            row={row}
-                            thinking={
-                              row.kind === "answer"
-                                ? thinkingOf(row)
-                                : undefined
-                            }
-                          />
-                        ))
-                    : loadingPairs.map((key) => (
-                        <MessageScrollerItem key={key}>
-                          <div {...stylex.props(styles.pair)}>
-                            <MessageSkeleton align="end" />
-                            <MessageSkeleton />
-                          </div>
-                        </MessageScrollerItem>
-                      ))}
-                </MessageScrollerContent>
-              </MessageScrollerViewport>
-              <MessageScrollerButton style={styles.toEnd} />
-            </MessageScroller>
-            {/* In the provider, so it starts again with the log it reads. */}
-            <QuoteSelection logId={logId} onQuote={onQuote} />
-          </MessageScrollerProvider>
+          <ChatDocuments messages={messages} over={overDocument}>
+            <MessageScrollerProvider
+              autoScroll
+              defaultScrollPosition={position}
+              key={scrollerKey}
+              loading={!loaded}
+            >
+              {loaded && (
+                <KeepReadingPlace
+                  chatId={chatId}
+                  logId={logId}
+                  openedUnread={openedUnread}
+                />
+              )}
+              <MessageScroller>
+                <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
+                  <MessageScrollerContent
+                    aria-busy={running}
+                    foot={footOf(
+                      items.slice(last),
+                      loaded,
+                      <SoulFoot
+                        pending={pending}
+                        row={answering}
+                        running={running}
+                        soul={soul}
+                        told={told}
+                        withSoul={withSoul}
+                        drafts={drafts}
+                      />
+                    )}
+                    flows={talk !== undefined}
+                    style={
+                      (!compact && readingStyles.column) satisfies LayoutStyle
+                    }
+                  >
+                    <div
+                      data-aside=""
+                      key="top"
+                      {...stylex.props(readingStyles.topRoom)}
+                    />
+                    <QuestionRail
+                      key="questions"
+                      questions={questionsOf(rows)}
+                    />
+                    <OlderRow
+                      key="older"
+                      older={loaded ? older : undefined}
+                      rows={items}
+                    />
+                    <GreetingRow
+                      at={times.first}
+                      greeting={greeting}
+                      key="greeting"
+                      older={older}
+                    />
+                    {loaded
+                      ? items
+                          .slice(0, last)
+                          .map((row, index) => (
+                            <ThreadRow
+                              at={times.rows[index]?.at}
+                              before={times.rows[index]?.before}
+                              chatId={chatId}
+                              context={row.kind === "answer" ? rest : undefined}
+                              key={row.id}
+                              own={
+                                row.kind === "answer" ? ownOf(row) : undefined
+                              }
+                              queuedAfter={items[index - 1]?.kind === "queued"}
+                              queuedBefore={items[index + 1]?.kind === "queued"}
+                              row={row}
+                              thinking={
+                                row.kind === "answer"
+                                  ? thinkingOf(row)
+                                  : undefined
+                              }
+                            />
+                          ))
+                      : loadingPairs.map((key) => (
+                          <MessageScrollerItem key={key}>
+                            <div {...stylex.props(styles.pair)}>
+                              <MessageSkeleton align="end" />
+                              <MessageSkeleton />
+                            </div>
+                          </MessageScrollerItem>
+                        ))}
+                  </MessageScrollerContent>
+                </MessageScrollerViewport>
+                <MessageScrollerButton style={styles.toEnd} />
+              </MessageScroller>
+              {/* In the provider, so it starts again with the log it reads. */}
+              <QuoteSelection logId={logId} onQuote={onQuote} />
+            </MessageScrollerProvider>
+          </ChatDocuments>
         </TalkContext>
       </AnswerLinks>
     </div>

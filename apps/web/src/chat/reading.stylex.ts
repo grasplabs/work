@@ -3,10 +3,11 @@ import * as stylex from "@stylexjs/stylex";
 
 /**
  * How wide the conversation reads full screen, as one column in the
- * middle: one place until Grasp UI has a measure token for it.
+ * middle: its words and the box under them are as wide as a box is
+ * everywhere, with room at both sides.
  */
 export const reading = stylex.defineConsts({
-  width: "48rem",
+  width: "calc(var(--damsko-prompt-input-width) + 4rem)",
 });
 
 /**
@@ -14,7 +15,7 @@ export const reading = stylex.defineConsts({
  * reading column (chat-bar.tsx); under it, the name stands over the column.
  */
 export const chatPage = stylex.defineConsts({
-  wide: "@container chat-page (width >= 68rem)",
+  wide: "@container chat-page (width >= 72rem)",
 });
 
 /**
@@ -29,12 +30,6 @@ export const threadTop = stylex.defineVars({ room: "0px" });
  */
 export const talkMarker = stylex.defineMarker();
 
-/**
- * From the start of whoever speaks' head to the start of what they say
- * (chat/thread/speaker.tsx): a head and a space-2.
- */
-export const speaking = stylex.defineConsts({ room: "2.25rem" });
-
 export const readingStyles = stylex.create({
   // The same inset as the foot around the composer. The viewport
   // itself stays full width so both margins scroll the conversation. On a
@@ -47,7 +42,7 @@ export const readingStyles = stylex.create({
     maxWidth: `calc(${reading.width} - 2 * ${space["4"]})`,
     marginInline: "auto",
   },
-  /** On a page with a bar over it, the first row starts clear of that bar and its fade. */
+  /** On a page with a bar over it, the first row starts clear of that bar. */
   underBar: {
     [threadTop.room]: {
       default: space["16"],

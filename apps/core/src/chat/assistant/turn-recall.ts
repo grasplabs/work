@@ -19,16 +19,19 @@ import type { Reads } from "../../brain/search.ts";
 import { models } from "../../models/models.ts";
 import type { AdmittedSession } from "../../models/models.ts";
 import type { CodeRunStatus } from "../../platform/code-run-statuses.ts";
+import { needsNoCheck } from "../greetings.ts";
 import { textOf, withheldResponse, withheldResult } from "./agent.ts";
 import type { CodeTurn } from "./agent.ts";
 import { questionText, withheldSummary } from "./chat-agent.ts";
 import { describeRun } from "./run-result.ts";
 import { auditToolCall, chatWork, endedBy, recordToolCall } from "./scope.ts";
 
-// One bounded analysis decides whether the latest request needs the
-// Brain and resolves references from the edited conversation. It never
-// chooses a reader or authorizes a tool. In a private chat, defer to
-// explicit search on failure. A short reply can match private text.
+// A message that only greets or thanks is answered at once
+// (`needsNoCheck`). For any other, one bounded analysis decides whether the
+// latest request needs the Brain and resolves references from the edited
+// conversation. It never chooses a reader or authorizes a tool. In a private
+// chat, defer to explicit search on failure. A short reply can match private
+// text.
 //
 // What it hands over is the pack as recall packs it (`recallAs`): passages
 // and memories within the one budget, each memory with what it rests on
@@ -245,7 +248,7 @@ export const recallForTurn = async (
   question: string
 ): Promise<TurnRecall | undefined> => {
   const reads = readsAs(recalling);
-  if (reads === undefined) {
+  if (reads === undefined || needsNoCheck(question)) {
     return undefined;
   }
   const { env, turn } = recalling;

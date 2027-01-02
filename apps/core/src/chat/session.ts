@@ -57,7 +57,7 @@ import { changedSince } from "./assistant/targets.ts";
 import { sameSubject } from "./binding.ts";
 import type { MadePart } from "./binding.ts";
 import { chatRequests, goOnOnceDecided } from "./connections.ts";
-import { secretAnswerPrefix } from "./entries.ts";
+import { ownTurnOf, secretAnswerPrefix } from "./entries.ts";
 import { ChatFileRecords } from "./file-records.ts";
 import type { FileCard } from "./file-records.ts";
 import {
@@ -81,6 +81,7 @@ import {
   pushChatUpdates,
 } from "./sockets.ts";
 import { keepSoulMade, soulMadeOf, soulsMadeIn } from "./souls.ts";
+import { asksFirst } from "./teammate.ts";
 import { frameBytes, shownBytes, turnToldSchema } from "./transcript.ts";
 import type {
   ChatListed,
@@ -88,7 +89,6 @@ import type {
   SaidPage,
   Shown,
   TurnTold,
-  Typed,
 } from "./transcript.ts";
 import { memberTakingTurn, proposedTitle, stopReason } from "./turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./turn.ts";
@@ -1029,15 +1029,22 @@ export class ChatSession extends ConversationObject {
    * (`AgentConversation.partMade`); but for a Soul, which its chat is
    * never about: it makes one, and doesn't become it. One that has made
    * something, with nothing settled, is about nothing. A question about something else is refused
-   * (`agent.chat_about_other`).
+   * (`agent.chat_about_other`). `asker`: whose own words it is asked in, for
+   * whether a Soul asked them something first; none for one core asks.
    */
   async #bind(
     about: ChatAbout | undefined,
-    { make }: TurnListed
+    { make }: TurnListed,
+    asker: string | undefined
   ): Promise<void> {
     const { binding, transcript } = this.conversation;
     if (binding.about() === undefined) {
       const asked = (await transcript.lastId()) > 0;
+      const askedFirst =
+        !asked &&
+        asker !== undefined &&
+        about?.kind === "teammate" &&
+        (await asksFirst(this.ownEnv, asker, about.id));
       this.conversation.stillHere();
       // One that came to make something, and may still.
       const makes =
@@ -1047,7 +1054,7 @@ export class ChatSession extends ConversationObject {
           ? this.conversation.workedNow().length === 0
           : about === undefined);
       if (!makes) {
-        binding.settle(asked ? null : (about ?? null));
+        binding.settle(asked ? null : (about ?? null), askedFirst);
         // Its list finds it by its subject from now on.
         this.#tellList();
         this.#watchChanged();
@@ -1262,12 +1269,6 @@ export class ChatSession extends ConversationObject {
       this.conversation.runs.noteAttachmentRead();
     }
     return files;
-  }
-
-  /** What `personId` typed of each question of the chat, the latest last (`ChatTranscript.typed`). */
-  async typed(personId: string): Promise<Typed[]> {
-    await this.conversation.ownedBy(personId);
-    return await this.conversation.transcript.typed();
   }
 
   /**
@@ -1670,13 +1671,13 @@ export class ChatSession extends ConversationObject {
     this.#showStopped(stopped);
   }
 
-  /** Shows why `personId`'s own chat didn't go on by itself (`Workspace.goOnAllowed`). */
+  /** Shows why `personId`'s own chat didn't go on by itself (`Workspace.goOn`). */
   async notGoneOn(personId: string, stopped: ChatStop): Promise<void> {
     await this.conversation.ownChat(personId);
     this.#showStopped(stopped);
   }
 
-  /** Has the agent go on by itself with what was allowed while its turn, over now, still ran (`goOnOnceDecided`). */
+  /** Has the agent go on by itself with what was allowed or connected while its turn, over now, still ran (`goOnOnceDecided`). */
   async #goOnOnceEnded(): Promise<void> {
     if (!(await this.conversation.allowedMeanwhile())) {
       return;
@@ -1723,7 +1724,11 @@ export class ChatSession extends ConversationObject {
       // Refused before it settles what the chat is about.
       throw agentErrors.create("agent.invalid_question");
     }
-    await this.#bind(about, listed);
+    await this.#bind(
+      about,
+      listed,
+      ownTurnOf(key) === undefined ? personId : undefined
+    );
     // Its own ID in its turn: the same however often it is sent there, as
     // the page's key is.
     const as = {
@@ -2488,6 +2493,10 @@ export class ChatSession extends ConversationObject {
     await this.conversation.work(async (harness) => {
       await harness.decideRoutine(by, id, approve, timeZone);
     });
+  }
+
+  async connected(...args: Parameters<AgentConversation["connected"]>) {
+    return await this.conversation.connected(...args);
   }
 
   async goesOnWith(...args: Parameters<AgentConversation["goesOnWith"]>) {

@@ -28,7 +28,10 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
+import { catalogOf } from "./canvas/step-app.tsx";
+import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
 import { loadExpressionParser } from "./expression-reads.ts";
+import { TestControl, useTestLink } from "./run-control.tsx";
 import { TestDraft } from "./test-draft.tsx";
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
@@ -182,7 +185,11 @@ const opened = async (
     runner = "ada",
     triggers = [],
     unsaved,
+    refused,
+    canvasWidth = 1280,
   }: {
+    /** How wide the canvas is: from `720`, its window docks beside the frame. */
+    canvasWidth?: number;
     failed?: string;
     truncated?: boolean;
     /** Whether another step ran after its AI step. */
@@ -201,8 +208,14 @@ const opened = async (
     triggers?: WorkflowTrigger[];
     /** What was typed that isn't in the draft yet. */
     unsaved?: Unsaved;
+    /** Why core refuses to start a test, with the reference it gives. */
+    refused?: { message: string; requestId: string };
   } = {}
 ) => {
+  // The page laid out, as happy-dom doesn't.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ width: canvasWidth, height: 800 })
+  );
   const started: { on: "example" | "runs"; input: unknown }[] = [];
   const traces: (WorkflowCandidateTrace | undefined)[] = [];
   const asked: string[] = [];
@@ -223,6 +236,11 @@ const opened = async (
     runs: async () => await Promise.resolve([{ principal: runner }]),
     triggers: { list: async () => await Promise.resolve(triggers) },
     startCandidateRun: async (_workflow: string, input: unknown) => {
+      if (refused !== undefined) {
+        throw Object.assign(new Error(refused.message), {
+          details: { requestId: refused.requestId },
+        });
+      }
       started.push({ on: "example", input });
       return await Promise.resolve({ runId: `test-${String(started.length)}` });
     },
@@ -306,21 +324,62 @@ const opened = async (
   const onTrace = (trace?: WorkflowCandidateTrace): void => {
     traces.push(trace);
   };
+  // On the canvas, whose open step's place its window docks in.
   const Page = () => {
+    const link = useTestLink();
     const [draft, setDraft] = useState(first);
+    const [chosen, setChosen] = useState<string | null>(null);
     useEffect(() => {
       give = setDraft;
     }, []);
+    const steps = draft.diagram?.tasks ?? tasks;
     return (
       <ActionsProvider value={actions}>
-        <TestDraft
-          draft={draft}
-          locked={false}
-          onTrace={onTrace}
-          tasks={draft.diagram?.tasks ?? tasks}
-          testRun={testRun}
-          unsaved={unsaved}
+        <TestControl
+          blocked={undefined}
+          link={link}
+          live={null}
+          name="Invoices"
+          paused={false}
+          onTest={() => {
+            link.toggle.current?.();
+          }}
+          shown
           workflow="workflow-1"
+        />
+        <WorkflowCanvas
+          catalog={catalogOf([])}
+          chosen={chosen}
+          diagram={{ tasks: steps }}
+          label="Diagram"
+          onStep={(_task, id) => {
+            setChosen(id);
+          }}
+          panel={
+            chosen === null
+              ? undefined
+              : {
+                  content: <aside aria-label="Its fields" />,
+                  onClose: () => {
+                    setChosen(null);
+                  },
+                }
+          }
+          toolWindow={
+            <TestDraft
+              draft={draft}
+              link={link}
+              locked={false}
+              onOpen={() => {
+                setChosen(null);
+              }}
+              onTrace={onTrace}
+              tasks={steps}
+              testRun={testRun}
+              unsaved={unsaved}
+              workflow="workflow-1"
+            />
+          }
         />
       </ActionsProvider>
     );
@@ -367,16 +426,54 @@ const opened = async (
   };
 };
 
-/** Presses the first button whose words hold `text`. */
+/** What stands in the open step's place by the canvas, and whether focus is in Test's window. */
+const docked = () => ({
+  panel: document.querySelector('[aria-label="Its fields"]') !== null,
+  test: document.querySelector('[data-slot="test-window"]') !== null,
+  focus: document.activeElement?.closest('[data-slot="test-window"]') !== null,
+});
+
+/** Opens step `name` from its card, as a press on it does. */
+const openStep = async (name: string) => {
+  await act(async () => {
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-slot='workflow-canvas-step']"
+      ),
+    ]
+      .find((card) => card.textContent.startsWith(name))
+      ?.click();
+    await settled();
+  });
+};
+
+/** Presses the first button whose words hold `text`: the test window's first, then the canvas's, whose steps' cards are buttons too. */
 const press = async (text: string): Promise<void> => {
-  const found = [...document.querySelectorAll("button")].find((each) =>
-    each.textContent.includes(text)
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="test-window"] button, [role="dialog"] button'
+    ),
+    ...document.querySelectorAll("button"),
+  ].find((each) =>
+    (each.getAttribute("aria-label") ?? each.textContent).includes(text)
   );
   if (found === undefined) {
     throw new Error(`No button ${text} in: ${document.body.textContent}`);
   }
   await act(async () => {
     found.click();
+    await settled();
+  });
+};
+
+/** Closes the docked test window by its Close: the canvas beside it shows the steps, so it has no way of its own to them. */
+const closeDocked = async (): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector<HTMLElement>(
+        '[data-slot="test-window"] button[aria-label="Close"]'
+      )
+      ?.click();
     await settled();
   });
 };
@@ -464,12 +561,22 @@ const thanks = "Thank you for your message. We'll get back to you today.";
 /** The line of the sample answers, and whether it is open. */
 const answersLine = () => {
   const button = [...document.querySelectorAll("button")].find((each) =>
-    each.textContent.startsWith("Uses fixed sample answers")
+    each.textContent.startsWith("Sample answers")
   );
   return [button?.textContent, button?.getAttribute("aria-expanded")];
 };
 
 const said = (): string => document.body.textContent;
+
+/** What the control in focus is called. */
+const focusedName = (): string | null | undefined =>
+  document.activeElement?.getAttribute("aria-label");
+
+/** What the bar's Test is called: how the last test went is in its name, its word on the bar stays. */
+const testName = (): string | null | undefined =>
+  document
+    .querySelector('button[aria-label^="Test"]')
+    ?.getAttribute("aria-label");
 
 /** Makes the window as narrow as a phone; `widen` makes it wide again. */
 const phoneWidth = () => {
@@ -502,7 +609,7 @@ const sheet = () => {
     panel,
     modal: panel?.getAttribute("aria-modal"),
     title: panel?.querySelector("h2")?.textContent,
-    beside: document.querySelector('[data-slot="popover-content"]') !== null,
+    beside: document.querySelector('[data-slot="test-window"]') !== null,
     footer: panel?.querySelector('[data-slot="dialog-footer"]')?.textContent,
   };
 };
@@ -514,7 +621,7 @@ const stopped = async (message: string) => {
     error: { code: "run.stopped", message },
   });
   await press("Test");
-  await press("Run example");
+  await press("Run test");
   const seen = {
     said: ["It stopped at Late", "It reached a step that stops the run"].filter(
       (words) => said().includes(words)
@@ -532,8 +639,9 @@ const stopped = async (message: string) => {
 const outcome = async (end: Partial<WorkflowCandidateRun>) => {
   await opened(end);
   await press("Test");
-  await press("Run example");
+  await press("Run test");
   const words = said();
+  const name = testName();
   act(() => {
     root?.unmount();
   });
@@ -543,7 +651,7 @@ const outcome = async (end: Partial<WorkflowCandidateRun>) => {
     nothing: words.includes("Nothing, as the draft says"),
     unseen: words.includes("What came of it can't be shown"),
     withheld: words.includes("You can't see its result"),
-    button: /Test · (?:Done|Ended|Failed|Stopped)/u.exec(words)?.[0],
+    button: name,
   };
 };
 
@@ -560,7 +668,7 @@ const endedBy = async (
     trace
   );
   await press("Test");
-  await press("Run example");
+  await press("Run test");
   const words = said();
   act(() => {
     root?.unmount();
@@ -588,10 +696,65 @@ describe("testing a draft from its canvas", () => {
     vi.restoreAllMocks();
   });
 
+  it("takes the open step's place beside the canvas, and gives it back as a step opens", async () => {
+    await opened({ result: null });
+    await openStep("Triage");
+    const stepFirst = docked();
+    await press("Test");
+    const testing = docked();
+    await openStep("Approval");
+    expect({ stepFirst, testing, stepAgain: docked() }).toStrictEqual({
+      stepFirst: { panel: true, test: false, focus: false },
+      testing: { panel: false, test: true, focus: true },
+      stepAgain: { panel: true, test: false, focus: false },
+    });
+  });
+
+  it("is a sheet where the canvas has no rail beside its frame, on a wide window too, with its way back to the steps", async () => {
+    // A laptop's window with the chat docked beside the page: the canvas 640px across.
+    await opened({ result: { replySent: true } }, { canvasWidth: 640 });
+    await press("Test");
+    const setup = sheet();
+    await press("Run test");
+    const back = said().includes("See the steps on the canvas");
+
+    expect({ setup, back }).toMatchObject({
+      setup: { modal: "true", title: "Test this draft", beside: false },
+      back: true,
+    });
+  });
+
+  it("says why a test didn't start in its plain sentence, with core's reference to copy rather than in the words", async () => {
+    await opened(
+      { result: null },
+      {
+        refused: {
+          message: "Grasp couldn't start the test.",
+          requestId: "req-1",
+        },
+      }
+    );
+    await press("Test");
+    await press("Run test");
+    const alert = document.querySelector(
+      '[data-slot="test-window"] [role="alert"]'
+    );
+    expect({
+      said: alert?.querySelector('[data-slot="alert-description"]')
+        ?.textContent,
+      reference: alert?.textContent.includes("req-1"),
+      copy: alert?.querySelector("button")?.textContent,
+    }).toStrictEqual({
+      said: "Grasp couldn't start the test.",
+      reference: false,
+      copy: "Copy reference",
+    });
+  });
+
   it("runs at a press on examples, then on what was typed and picked, and shows what came back in words", async () => {
     const { started, traces } = await opened({ result: { replySent: true } });
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     expect(started).toStrictEqual([
       {
         on: "example",
@@ -618,10 +781,10 @@ describe("testing a draft from its canvas", () => {
     expect(said()).toContain("Reply sentYes");
     await press("Change example");
     await type("Message", "Please help today.");
-    await press("Uses fixed sample answers");
+    await press("Sample answers");
     await press("Approval");
     await press("Decline");
-    await press("Run example");
+    await press("Run test");
     expect(started[1]?.input).toMatchObject({
       args: { message: "Please help today." },
       fixtures: { "review/approval": { result: { approved: false } } },
@@ -714,7 +877,7 @@ describe("testing a draft from its canvas", () => {
     await press("Note");
     await press("Add item");
     shown.push(files());
-    await press("Run example");
+    await press("Run test");
     await press("Change example");
     await act(async () => {
       document
@@ -723,7 +886,7 @@ describe("testing a draft from its canvas", () => {
       await settled();
     });
     shown.push(files());
-    await press("Run example");
+    await press("Run test");
 
     const sample = { id: sampleRunFileId };
     expect({ shown, typed }).toStrictEqual({ shown: [2, 4, 3], typed: 1 });
@@ -734,12 +897,12 @@ describe("testing a draft from its canvas", () => {
         invoice: sample,
         pages: [sample, sample],
         note: sample,
-        order: { id: "Sample Id" },
+        order: { id: "Sample ID" },
       },
       {
         invoice: sample,
         pages: [sample, sample],
-        order: { id: "Sample Id" },
+        order: { id: "Sample ID" },
       },
     ]);
   });
@@ -756,7 +919,7 @@ describe("testing a draft from its canvas", () => {
     const { started, edit } = await opened({ result: null });
     await press("Test");
     await type("Message", "Typed once");
-    await press("Run example");
+    await press("Run test");
     await edit(draftOf(5, ["reply", "reason"]));
     const stale = said().includes(
       "The draft has changed since this test started."
@@ -792,14 +955,14 @@ describe("testing a draft from its canvas", () => {
       kept.push(fieldOf("Amount").value);
     }
     await type("Amount", "-");
-    await press("Run example");
+    await press("Run test");
     const refused = { starts: started.length, said: said() };
     await type("Amount", "1,234.50");
     await edit(
       startDraft(5, { amount: { kind: "number" }, paid: { kind: "boolean" } })
     );
     kept.push(fieldOf("Amount").value);
-    await press("Run example");
+    await press("Run test");
     await press("Change example");
     await edit(startDraft(6, { amount: { kind: "string" } }));
 
@@ -853,9 +1016,9 @@ describe("testing a draft from its canvas", () => {
     });
     const closed = document.querySelector("form") === null;
     await press("Test");
-    await press("Run example");
-    await press("See the steps on the canvas");
-    const away = said();
+    await press("Run test");
+    await closeDocked();
+    const away = { name: testName(), said: said() };
     await press("Test · Done");
     const back = said();
     await press("Change example");
@@ -865,12 +1028,12 @@ describe("testing a draft from its canvas", () => {
 
     expect({
       closed,
-      away: [away.includes("Test · Done"), away.includes("Reply sent")],
+      away: [away.name, away.said.includes("Reply sent")],
       back: back.includes("Reply sentYes"),
       samples,
     }).toMatchObject({
       closed: true,
-      away: [true, false],
+      away: ["Test · Done", false],
       back: true,
       samples: ["Typed once", thanks],
     });
@@ -882,10 +1045,10 @@ describe("testing a draft from its canvas", () => {
     await press("Test");
     const setup = sheet();
     await type("Message", "Typed once");
-    await press("Run example");
+    await press("Run test");
     const result = sheet();
     await press("See the steps on the canvas");
-    const away = [sheet().panel, document.activeElement?.textContent];
+    const away = [sheet().panel, focusedName()];
     await press("Test · Done");
     await press("Change example");
     await act(async () => {
@@ -898,7 +1061,7 @@ describe("testing a draft from its canvas", () => {
       );
       await settled();
     });
-    const escaped = [sheet().panel, document.activeElement?.textContent];
+    const escaped = [sheet().panel, focusedName()];
     await press("Test · Done");
     const kept = fieldOf("Message").value;
     await width.widen();
@@ -908,7 +1071,7 @@ describe("testing a draft from its canvas", () => {
       modal: "true",
       title: "Test this draft",
       beside: false,
-      footer: "Run example",
+      footer: "Run test",
     });
     expect(result).toMatchObject({
       title: "The draft ran to its end",
@@ -975,7 +1138,7 @@ describe("testing a draft from its canvas", () => {
   it("says the draft changed while a test of the earlier one still runs", async () => {
     const { edit } = await opened({ status: "running", endedAt: null });
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     const before = said().includes("The draft has changed since");
     await edit(draftOf(5, ["reply"]));
     expect({
@@ -1024,14 +1187,14 @@ describe("testing a draft from its canvas", () => {
     );
     await press("Test");
     await choose("Bo Jansen");
-    await press("Run example");
+    await press("Run test");
     // Tucked away and back, whoever is picked is still there, by name.
-    await press("See the steps on the canvas");
+    await closeDocked();
     await press("Test · Done");
     await press("Change example");
     const kept = picked();
     await choose("Finance");
-    await press("Run example");
+    await press("Run test");
     const args = started.map(({ input }) =>
       isRecord(input) ? input.args : undefined
     );
@@ -1064,7 +1227,7 @@ describe("testing a draft from its canvas", () => {
       },
     });
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     const words = said();
 
     expect(words).toContain("OwnerBo Jansen");
@@ -1080,7 +1243,7 @@ describe("testing a draft from its canvas", () => {
       { failing: (read) => read === 1 }
     );
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     const before = said();
     await press("Try again");
     const after = said();
@@ -1098,10 +1261,10 @@ describe("testing a draft from its canvas", () => {
     const first = picked();
     await emptyPerson();
     const emptied = picked();
-    await press("Run example");
+    await press("Run test");
     const refused = { starts: started.length, said: said() };
     await choose("Bo Jansen");
-    await press("Run example");
+    await press("Run test");
     const complaints = errors.mock.calls.filter(([words]) =>
       String(words).includes("is not one of its items")
     );
@@ -1126,8 +1289,8 @@ describe("testing a draft from its canvas", () => {
     );
     await press("Test");
     await choose("Bo Jansen");
-    await press("Run example");
-    await press("See the steps on the canvas");
+    await press("Run test");
+    await closeDocked();
     await press("Test · Done");
     await press("Change example");
     const unnamed = [picked(), personInput()?.placeholder];
@@ -1139,7 +1302,7 @@ describe("testing a draft from its canvas", () => {
       await settled();
     });
     await press("Try again");
-    await press("Run example");
+    await press("Run test");
     await press("Change example");
 
     expect(asked).toHaveLength(3);
@@ -1166,11 +1329,10 @@ describe("testing a draft from its canvas", () => {
       starts: started.length,
       failed: said().includes("Grasp couldn't read people's names"),
       inside:
-        document.activeElement?.closest('[data-slot="popover-content"]') !==
-        null,
+        document.activeElement?.closest('[data-slot="test-window"]') !== null,
     };
     await choose("Bo Jansen");
-    await press("Run example");
+    await press("Run test");
 
     expect(failed).toBe(
       "Grasp couldn't read people's names just now. You can still choose a role."
@@ -1184,7 +1346,7 @@ describe("testing a draft from its canvas", () => {
   it("says how many kept values a test started without", async () => {
     await opened({ result: null, stateWithheld: 2 });
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     expect(said()).toContain("started without 2 kept values");
   });
 
@@ -1197,7 +1359,7 @@ describe("testing a draft from its canvas", () => {
       { failed: "workflow.step_failed" }
     );
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     expect(said()).toContain("It stopped at Triage");
     expect(said()).toContain("The answer had no reply.");
   });
@@ -1208,14 +1370,14 @@ describe("testing a draft from its canvas", () => {
       error: { code: "reply.declined", message: "The reply was declined." },
     });
     await press("Test");
-    await press("Uses fixed sample answers");
+    await press("Sample answers");
     await press("Approval");
     await press("No answer in time");
-    await press("Run example");
+    await press("Run test");
     expect(started[0]?.input).toMatchObject({
       fixtures: { "review/approval": { result: { answered: false } } },
     });
-    expect(said()).toContain("Test · Stopped");
+    expect(testName()).toBe("Test · Stopped");
     expect(said()).toContain("The draft stopped this run");
     expect(said()).toContain("It stopped at Declined");
     expect(said()).toContain("The reply was declined.");
@@ -1289,11 +1451,11 @@ describe("testing a draft from its canvas", () => {
       { first: lacking }
     );
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     const refused = [started.length, said().includes("Not ready to test")];
     expect(said()).toContain("finish them first: Approval.");
     await edit(draftOf(5, ["reply"]));
-    await press("Run example");
+    await press("Run test");
 
     expect(refused).toStrictEqual([0, true]);
     expect(started).toHaveLength(1);
@@ -1344,7 +1506,7 @@ describe("testing a draft from its canvas", () => {
     await press("Change Total to 500");
     const turned = { starts: started.length, said: said() };
     await type("Total", "12");
-    await press("Run example");
+    await press("Run test");
     await press("Try Total above 500");
 
     expect(first).toContain("Total is 501, so “Over €500?” goes to Yes.");
@@ -1429,24 +1591,24 @@ describe("testing a draft from its canvas", () => {
       }
     );
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     const words = said();
     await press("Try a decline");
 
     expect(started[0]?.input).toMatchObject({
-      fixtures: { "mail/triage": { result: { id: "Sample Id" } } },
+      fixtures: { "mail/triage": { result: { id: "Sample ID" } } },
     });
     expect(words).toContain(`Re: ${hello}`);
     expect(words).toContain("ada@example.com");
     expect(words).toContain("Worked out as it runs");
-    expect(said()).toContain("Test · Declined");
+    expect(testName()).toBe("Test · Declined");
   });
 
   it("offers recent inputs only where core would take one: never another person's", async () => {
     await opened({ result: null }, { runner: "bo" });
     await press("Test");
     expect(said()).not.toContain("Use recent inputs");
-    expect(said()).toContain("Run example");
+    expect(said()).toContain("Run test");
   });
 
   it("keeps the sample answers to one line that claims only what every test uses, and opens at the one that can't be sent", async () => {
@@ -1474,13 +1636,13 @@ describe("testing a draft from its canvas", () => {
     const folded = answersLine();
     await type("Total", "none");
     const wrong = answersLine();
-    await press("Run example");
+    await press("Run test");
     const refused = answersLine();
 
     expect({ folded, wrong, refused, starts: started.length }).toStrictEqual({
-      folded: ["Uses fixed sample answersTotal: 1", "false"],
-      wrong: ["Uses fixed sample answersNeeds a look", "false"],
-      refused: ["Uses fixed sample answers", "true"],
+      folded: ["Sample answersTotal: 1", "false"],
+      wrong: ["Sample answersNeeds a look", "false"],
+      refused: ["Sample answers", "true"],
       starts: 0,
     });
     expect(said()).toContain("Type a number.");
@@ -1492,7 +1654,7 @@ describe("testing a draft from its canvas", () => {
       { failed: "workflow.call_invalid", wentOn: true }
     );
     await press("Test");
-    await press("Run example");
+    await press("Run test");
     const first = document.querySelector(
       '[aria-label="What was simulated"]'
     )?.textContent;
@@ -1520,6 +1682,6 @@ describe("testing a draft from its canvas", () => {
       { result: { approved: false } },
       { result: { answered: false } },
     ]);
-    expect(opens).toStrictEqual(["Uses fixed sample answers", "Triage"]);
+    expect(opens).toStrictEqual(["Sample answers", "Triage"]);
   });
 });

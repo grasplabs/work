@@ -58,6 +58,9 @@ import { noUsage } from "../../models/models.ts";
 import { questionKind } from "../entries.ts";
 import { answerBeforeApi, routinesApi } from "../routine-proposals.ts";
 import { teammateApi, teammateWriteApi } from "../teammate-tools.ts";
+import type { TypedBy } from "../teammate-tools.ts";
+import { workNotRemembered } from "../teammate-work.ts";
+import type { OwnSoul } from "../teammate-work.ts";
 import {
   askQuestions,
   aboutNotes,
@@ -84,15 +87,16 @@ import type {
 import { callableBy } from "./capabilities.ts";
 import { requestSecret, connectChatSecret } from "./chat-secret.ts";
 import { codeRunHooks } from "./code-runs.ts";
+import { proposeConnectAppTool } from "./connecting.ts";
 import { readDocs, searchDocs } from "./docs.ts";
-import { showStepsName } from "./messages.ts";
-import {
-  proposeAddMcpTool,
-  proposeConnectAppTool,
-} from "./propose-connector.ts";
+import { documentTools } from "./documents.ts";
+import type { ReadLog } from "./documents.ts";
+import { showStepsName, withheldKind } from "./messages.ts";
+import { proposeAddMcpTool } from "./propose-connector.ts";
 import { proposeSoulTool } from "./propose-soul.ts";
+import { reactTool } from "./react.ts";
 import type { AgentApi, AgentScope } from "./scope.ts";
-import { openSteps, showSteps, stepsOpenText, writeDocument } from "./task.ts";
+import { openSteps, showSteps, stepsOpenText } from "./task.ts";
 import { capabilityTools, filesKnownIn } from "./tools.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
@@ -112,7 +116,7 @@ import { capabilityTools, filesKnownIn } from "./tools.ts";
 // is there to stop it (chat/harness.ts `unattendedMostUsd`). Nor a request
 // for an answer in words after a turn that only showed its thinking: a run
 // on pi-durable never ends on such a call, as only a round whose every call
-// asks to (`askQuestions`) ends a run without another request. Whether
+// asks to (`askQuestions`, `react`) ends a run without another request. Whether
 // the person may still take a turn is the host's to check, as the gateway
 // admits each request.
 //
@@ -148,6 +152,12 @@ export interface ChatAgent {
    * which `editFile` may change.
    */
   history: readonly Message[];
+  /** Whether its teammate's desk has work in the chat (teammate-tools.ts `hasDeskWork`). */
+  deskWork?: boolean;
+  /** What the person typed in the chat, as a call of that desk reads it. */
+  typedBy: TypedBy;
+  /** Reads the chat's own log, for what the agent wrote in it (documents.ts). */
+  readLog: ReadLog;
   canRequestSecret: (callId: string) => boolean;
   /** Keeps the plan call `callId` wrote (agent.ts `writeAppPlan`), or throws why there is none to write. */
   planWritten: (callId: string) => void;
@@ -164,7 +174,9 @@ export interface ChatAgent {
    * other chat. Never throws: what it couldn't give refuses the request
    * (`withheld`).
    */
-  teammate?: () => Promise<string | undefined>;
+  teammate?: (signal?: AbortSignal) => Promise<string | undefined>;
+  /** That teammate as it is now, where it is the person's own (`workNotRemembered`). Throws where it can't be read. */
+  ownSoul?: () => Promise<OwnSoul | undefined>;
   /**
    * The tool that reads several of the chat's files, each by itself
    * (read-alone.ts), where it may carry some.
@@ -198,6 +210,11 @@ export interface ChatAgent {
    * replies (chat/teammate-notes.ts), if it may.
    */
   note?: ToolRegistration;
+  /**
+   * The tool that proposes another name for the teammate the chat is with
+   * (chat/teammate-name.ts), if it may.
+   */
+  rename?: ToolRegistration;
   /**
    * The code runs whose results the chat may no longer send
    * (chat/workspace.ts), asked before every model request and every compaction.
@@ -248,9 +265,6 @@ const WithheldDoc = defineDoc<{ runs: string[] }>({
   initial: () => ({ runs: [] }),
   checkpointWhen: () => true,
 });
-
-/** The entry that withholds results from the model: pi's edits alone, nothing shown. */
-const withheldKind = "grasp.withheld";
 
 /** What a summary pi made reads as once it may hold what is withheld. */
 export const withheldSummary =
@@ -1508,18 +1522,49 @@ export const mailAnswererOf = ({
 
 /**
  * The APIs of the teammate the chat is with: its threads and drafts, for who
- * checks them, the one that has it answer a mail, for everyone, where they
- * are there and alone with it, as for a routine, and the person's routines.
+ * checks them, and the person's routines.
  */
-const soulApis = (turn: TurnContext): AgentApi[] => {
-  const { reviews, routines, routine } = turn;
-  const answerer = mailAnswererOf(turn);
-  return [
-    ...(reviews === undefined ? [] : [teammateApi(reviews)]),
-    ...(answerer === undefined ? [] : [teammateWriteApi(answerer)]),
-    ...(routines === undefined ? [] : [routinesApi(routines)]),
-    ...(routine === true ? [answerBeforeApi] : []),
-  ];
+const soulApis = ({ reviews, routines, routine }: TurnContext): AgentApi[] => [
+  ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+  ...(routines === undefined ? [] : [routinesApi(routines)]),
+  ...(routine === true ? [answerBeforeApi] : []),
+];
+
+/**
+ * The tool that has the teammate the chat is with answer a mail, for
+ * everyone, where they are there and alone with it, as for a routine: in an
+ * extension of its own, empty until its desk has `work`, so a question queued
+ * into a turn brings it into that turn (harness.ts `#admitQueued`).
+ */
+export const deskExtension = (
+  {
+    context,
+    env,
+    scope,
+    runs,
+    typedBy,
+  }: Pick<ChatAgent, "context" | "env" | "runs" | "scope" | "typedBy">,
+  work: boolean
+): Extension => {
+  const answerer = work ? mailAnswererOf(context) : undefined;
+  return defineExtension({
+    name: `${chatAgentName(scope.chatId)}:desk`,
+    tools:
+      answerer === undefined
+        ? []
+        : roundTools(
+            capabilityTools(
+              {
+                env,
+                apis: [teammateWriteApi(answerer, typedBy)],
+                scope,
+                runs,
+                known: new Map(),
+              },
+              () => true
+            )
+          ),
+  });
 };
 
 /** Whether `agent` offers `showSteps` and holds a turn to open steps. */
@@ -1531,10 +1576,26 @@ const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
 /**
  * Whether a person is there, in Grasp's own chat, to answer what the turn
  * asks. Nobody is where another chat or a routine asked it: a question
- * would end that turn with its work undone.
+ * would end that turn with its work undone. Nor in a chat with a Soul, which
+ * asks in its own words (`AgentScope.teammate`).
  */
-const hasWhoToAsk = ({ asked, channel, routine }: TurnContext): boolean =>
-  channel === undefined && asked !== true && routine !== true;
+const hasWhoToAsk = ({
+  context: { asked, channel, routine },
+  scope,
+}: Pick<ChatAgent, "context" | "scope">): boolean =>
+  channel === undefined &&
+  asked !== true &&
+  routine !== true &&
+  scope.teammate === undefined;
+
+/**
+ * Whether an admin is there, in Grasp's own chat, to add an MCP server by the
+ * card that proposes it: nobody sees that where another chat asks.
+ */
+const addsMcp = ({
+  context: { admin, asked, channel },
+}: Pick<ChatAgent, "context">): boolean =>
+  channel === undefined && admin === true && asked !== true;
 
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
@@ -1544,8 +1605,9 @@ const hasWhoToAsk = ({ asked, channel, routine }: TurnContext): boolean =>
  * capabilities as tools for scripts and the model as each says, the docs'
  * tools in a chat that builds, those that read a teammate's drafts for who
  * checks them in their chat with it, those for its person's routines
- * (`TurnContext.routines`), the one that asks another Soul of theirs, the thinking tool where it may,
- * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
+ * (`TurnContext.routines`), the one that asks another Soul of theirs, the one that puts an emoji on
+ * their message in a chat with a Soul (`TurnContext.reacts`), the thinking tool where it may,
+ * `askQuestions` in Grasp's own chat only, none with a Soul (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, `proposeSoul`
  * where a new Soul may be proposed (`TurnContext.souls`), and the guards
  * before every request and compaction. A turn in Plan mode
@@ -1596,15 +1658,20 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...[agent.routine, agent.note, agent.readAlone, agent.thinking].filter(
-      (tool) => tool !== undefined
-    ),
+    ...[
+      agent.routine,
+      agent.note,
+      agent.rename,
+      agent.readAlone,
+      agent.thinking,
+    ].filter((tool) => tool !== undefined),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
+    ...(agent.context.reacts === true ? [reactTool] : []),
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    ...(hasWhoToAsk(agent.context)
+    ...(hasWhoToAsk(agent)
       ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
       : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
@@ -1613,17 +1680,23 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(agent.context.channel === undefined && !planning
       ? [
           ...(steps ? [showSteps] : []),
-          writeDocument,
-          proposeConnectAppTool(env, scope),
+          // Not for another chat's part: only its words go back there, and a
+          // file or a card would stay behind, where nobody looks.
+          ...(agent.context.asked === true
+            ? []
+            : [
+                ...documentTools(agent.readLog),
+                proposeConnectAppTool(
+                  env,
+                  scope,
+                  agent.context.routine === true
+                ),
+              ]),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
         ]
       : []),
-    ...(agent.context.channel === undefined &&
-    agent.context.admin === true &&
-    !planning
-      ? [proposeAddMcpTool(env, scope)]
-      : []),
+    ...(addsMcp(agent) && !planning ? [proposeAddMcpTool(env, scope)] : []),
   ];
   return [
     defineExtension({
@@ -1643,15 +1716,16 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           ended: (callId) => sandbox.ended(callId),
         }),
         ...agent.toolHooks,
+        workNotRemembered(agent.ownSoul, agent.note !== undefined),
         hook(GenerationTask, {
           // Each section of the system prompt given only where it was
           // given last, so a stale one (memory a person lost) never
           // reaches the model. Whether the request may go at all, the
           // turn's provider asks (`guardedStream`). Never throws, as pi
           // sends the request unchanged past a hook that throws.
-          beforeRequest: async ({ messages }) => {
+          beforeRequest: async ({ messages }, _api, { abortSignal }) => {
             agent.asking();
-            const teammate = await agent.teammate?.();
+            const teammate = await agent.teammate?.(abortSignal);
             const sent = latestSections(
               questionsShown(
                 // The teammate first: what is open goes with one question
@@ -1689,7 +1763,10 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
               (await mayGoOn(api, context))
               ? {
                   kind: "continue" as const,
-                  continue: open.length > 0 ? stepsOpenText(open) : goOnText,
+                  continue:
+                    open.length > 0
+                      ? stepsOpenText(open, hasWhoToAsk(agent))
+                      : goOnText,
                 }
               : undefined;
           },
@@ -1742,11 +1819,13 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           ),
         })
       ),
-    // The last tool, as it comes with the person's first Soul, in chats under
-    // way too: before another, pi would give the model every tool once more.
+    // The last tools, as each comes to a chat under way, with the person's
+    // first Soul or a mail: before another, pi would give the model every
+    // tool once more.
     defineExtension({
       name: `${chatAgentName(scope.chatId)}:askSoul`,
       tools: roundTools([agent.askSoul].filter((tool) => tool !== undefined)),
     }),
+    deskExtension(agent, agent.deskWork === true),
   ];
 };

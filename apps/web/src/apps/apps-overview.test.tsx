@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { appPicturePath } from "@grasp-os/shared/apps";
-import type { App, AppOverview, AppReach } from "@grasp-os/shared/apps";
+import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { navigation, readAheadFor } from "../navigation.ts";
 import { Route } from "../routes/_shell.apps.index.tsx";
+import { scrolledByHand } from "../testing/scrolled-by-hand.ts";
 import { AppsOverview } from "./apps-overview.tsx";
 
 // The Apps page as people read it, from the Apps core lists
@@ -29,7 +30,8 @@ import { AppsOverview } from "./apps-overview.tsx";
 // mark; its menu's acts, each a link, an act, or out of reach; the Apps in
 // four views by how core says the person reaches each, read in one call; a
 // search over their names and a filter by where an App stands; a grid or a
-// list, kept; and with nothing to show, the same page saying so in a line.
+// list, kept; many Apps a part at a time; and with nothing to show, the same
+// page saying so in a line.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -45,11 +47,9 @@ const overview = (
     role = "builder",
     owner = "user-1",
     picture = null,
-    process = null,
     reach = "mine",
   }: {
     archived?: boolean;
-    process?: App["process"];
     role?: "user" | "builder";
     owner?: string;
     picture?: string | null;
@@ -63,7 +63,6 @@ const overview = (
     owner,
     responsible: owner,
     audience: null,
-    process,
     blueprint: null,
     currentVersion: pages ? 1 : null,
     liveLabel: pages ? "26.11.1" : null,
@@ -168,6 +167,16 @@ const shown = async (
   return calls;
 };
 
+/** `count` Apps, the newest first: "App 001" first. */
+const many = (count: number): AppOverview[] =>
+  Array.from({ length: count }, (_, at) =>
+    overview(
+      `App ${String(at + 1).padStart(3, "0")}`,
+      new Date(Date.UTC(2026, 9, 1) - at * 60_000).toISOString(),
+      true
+    )
+  );
+
 /** Leaves the page and comes back to it, as on a next visit. */
 const again = async (
   listed: AppOverview[],
@@ -184,6 +193,23 @@ const again = async (
 const places = (): Element[] => [
   ...document.querySelectorAll('[role="tabpanel"] article'),
 ];
+
+/** The Apps as drawn: how many, the last one, and the place among them all its list item says. */
+const drawnApps = () => {
+  const last = places().at(-1);
+  const item = last?.closest("li");
+  return {
+    drawn: places().length,
+    last: last?.querySelector("a")?.textContent,
+    place: ["aria-posinset", "aria-setsize"].map(
+      (name) => item?.getAttribute(name) ?? null
+    ),
+    onArticle: ["aria-posinset", "aria-setsize"].some(
+      (name) => last?.hasAttribute(name) === true
+    ),
+    listRole: last?.closest("ul")?.getAttribute("role") ?? null,
+  };
+};
 
 /** Each App shown: its name, where it leads. */
 const tiles = () =>
@@ -320,9 +346,7 @@ describe(AppsOverview, () => {
   });
 
   it("shows each App once, the newest first, each opening the App", async () => {
-    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
-      process: "p2p",
-    });
+    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true);
     const holidays = overview("Holidays", "2026-10-20T08:00:00.000Z", false);
     const old = overview("Old desk", "2026-09-01T08:00:00.000Z", true, {
       archived: true,
@@ -724,6 +748,181 @@ describe(AppsOverview, () => {
       listedRows: ["HolidaysDraft", "InvoicesPublished"],
       next: ["HolidaysDraft", "InvoicesPublished"],
       grid: ["Holidays", "Invoices"],
+    });
+  });
+
+  it("draws many Apps a part at a time as the reader nears their end, as tiles or a list, each saying its place among them all", async () => {
+    const { reachEnd } = scrolledByHand();
+    await shown(many(130));
+    const opened = drawnApps();
+    await reachEnd();
+    const further = drawnApps();
+    await press(named("List"));
+    const asList = drawnApps();
+    await reachEnd();
+
+    expect({ opened, further, asList, end: drawnApps() }).toStrictEqual({
+      opened: {
+        drawn: 60,
+        last: "App 060",
+        place: ["60", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
+      further: {
+        drawn: 120,
+        last: "App 120",
+        place: ["120", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
+      asList: {
+        drawn: 120,
+        last: "App 120",
+        place: ["120", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
+      end: {
+        drawn: 130,
+        last: "App 130",
+        place: ["130", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
+    });
+  });
+
+  it("draws as many Apps as fit one part whole, saying no places", async () => {
+    scrolledByHand();
+    await shown(many(60));
+
+    expect(drawnApps()).toStrictEqual({
+      drawn: 60,
+      last: "App 060",
+      place: [null, null],
+      onArticle: false,
+      listRole: "list",
+    });
+  });
+
+  it("searches and filters every App, those not drawn yet too", async () => {
+    scrolledByHand();
+    const listed = many(130);
+    await shown([
+      ...listed,
+      overview("Attic", "2026-01-01T08:00:00.000Z", false),
+    ]);
+    await search("app 12");
+    const found = names();
+    await search("");
+    await filterBy("Draft");
+
+    expect({ found, drafts: names() }).toStrictEqual({
+      found: Array.from({ length: 10 }, (_, at) => `App 12${at}`),
+      drafts: ["Attic"],
+    });
+  });
+
+  it("deletes an App from past what is drawn, found by search, and counts one fewer", async () => {
+    scrolledByHand();
+    const listed = many(130);
+    await shown([
+      ...listed,
+      overview("Attic", "2026-01-01T08:00:00.000Z", true, { archived: true }),
+    ]);
+    const before = drawnApps();
+    await search("attic");
+    await choose(await menuOf("Attic"), "Delete");
+    await press(
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[role="alertdialog"] button'
+        ),
+      ].find((each) => each.textContent.startsWith("Delete for good"))
+    );
+    const gone = names();
+    await search("");
+
+    expect({ before, gone, after: drawnApps() }).toStrictEqual({
+      before: {
+        drawn: 60,
+        last: "App 060",
+        place: ["60", "131"],
+        onArticle: false,
+        listRole: "list",
+      },
+      gone: [],
+      after: {
+        drawn: 60,
+        last: "App 060",
+        place: ["60", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
+    });
+  });
+
+  it("draws more before the keyboard reaches the last App drawn", async () => {
+    scrolledByHand();
+    await shown(many(130));
+    act(() => {
+      placeOf("App 048").querySelector("a")?.focus();
+    });
+    const before = places().length;
+    act(() => {
+      placeOf("App 055").querySelector("a")?.focus();
+    });
+
+    expect({
+      before,
+      after: places().length,
+      focus: document.activeElement?.textContent,
+    }).toStrictEqual({ before: 60, after: 120, focus: "App 055" });
+  });
+
+  it("keeps the focus on the pin of an App that goes back to past what was drawn once unpinned", async () => {
+    scrolledByHand();
+    const listed = many(130);
+    localStorage.setItem(
+      "grasp.apps.pins:user-1",
+      JSON.stringify([listed[99]?.app.id])
+    );
+    await shown(listed);
+    const [first] = names();
+    const pin = named("Unpin App 100");
+    pin?.focus();
+    await press(pin);
+
+    expect({
+      first,
+      now: names().indexOf("App 100"),
+      focus: document.activeElement?.getAttribute("aria-label"),
+    }).toStrictEqual({ first: "App 100", now: 99, focus: "Pin App 100" });
+
+    // A later search starts over from the first part, without the old unpin pulling it back down.
+    await search("app");
+    expect(places()).toHaveLength(60);
+  });
+
+  it("starts over from the first part when searching or changing filter after scrolling down", async () => {
+    const { reachEnd } = scrolledByHand();
+    await shown(many(130));
+    await reachEnd();
+    expect(places()).toHaveLength(120);
+
+    await search("app");
+    const searched = places().length;
+    await search("");
+    const cleared = places().length;
+    await reachEnd();
+    await filterBy("Published");
+    const filtered = places().length;
+
+    expect({ searched, cleared, filtered }).toStrictEqual({
+      searched: 60,
+      cleared: 60,
+      filtered: 60,
     });
   });
 

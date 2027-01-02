@@ -151,11 +151,16 @@ const styles = stylex.create({
     fontFamily: font.mono,
     fontSize: { default: font.textXs, [TYPING]: size.inputTextTouch },
   },
-  // One line is never under a finger's 44px on a touch screen.
+  // One line is never under a finger's 44px on a touch screen, its words in the middle of that, as
+  // an Input's are.
   rows1: {
     minHeight: {
       default: linesHigh(1),
       [COARSE]: `max(${linesHigh(1)}, ${size.tapTarget})`,
+    },
+    paddingBlock: {
+      default: `calc((${size.controlDefault} - ${font.textSmLine}) / 2)`,
+      [COARSE]: `calc((max(${linesHigh(1)}, ${size.tapTarget}) - ${font.textSmLine}) / 2)`,
     },
   },
   rows2: { minHeight: linesHigh(2) },

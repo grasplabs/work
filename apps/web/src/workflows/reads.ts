@@ -10,7 +10,9 @@ import type {
 
 import type { Session } from "../core/core.ts";
 import { nullIfRefused } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { listedOrNone, readPeople } from "../directory.ts";
+import type { VersionLabels } from "./activity-words.ts";
 
 // Lists core refuses to the user role while sharing Apps is switched off:
 // such a person has no App to list, so a refusal reads as none, not as
@@ -121,3 +123,18 @@ export const workflowVersions = async (
     (version): version is WorkflowResourceVersion => version.kind === "workflow"
   );
 };
+
+/**
+ * Each published version's label, by its number, as History names it;
+ * undefined when the versions couldn't be read.
+ */
+export const labelsOf = (
+  versions: Loaded<WorkflowResourceVersion[]>
+): VersionLabels =>
+  versions.state === "ready"
+    ? new Map(
+        versions.data.flatMap(({ version, label }) =>
+          label === null ? [] : [[version, label] as const]
+        )
+      )
+    : undefined;

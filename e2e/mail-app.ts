@@ -8,7 +8,7 @@ import type { TestApp } from "../apps/core/test/app-definitions.ts";
  * draft makes of them (chat-preview.e2e.ts).
  */
 
-const server = `import { AppError, v } from "@grasp-os/sdk/app";
+const server = `import { KnownError, v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 const mailbox = "office@acme.test";
@@ -68,7 +68,7 @@ export const open = action({
   handler: async (ctx, { id }) => {
     const message = await ctx.connections.gmail.get({ userId: mailbox, id });
     if (message.body === null || message.body === undefined) {
-      throw new AppError("mail.empty", "This message says nothing.");
+      throw new KnownError("mail.empty", "This message says nothing.");
     }
     return message.body.content;
   },

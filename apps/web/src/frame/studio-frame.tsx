@@ -7,10 +7,12 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { use } from "react";
 import type { ReactNode } from "react";
 
 import { ItemShell } from "./item-shell.tsx";
 import { ownCard } from "./own-card.stylex.ts";
+import { followHeight, TellStudioBarHeight } from "./studio-bar-height.ts";
 
 // Apps and workflows use the same frame and bar. The feature supplies
 // the views, actions and stage contents. With reduced motion the bar
@@ -44,10 +46,12 @@ const styles = stylex.create({
     animationTimingFunction: duration.easeDrawer,
   },
   // What the row shows of the bar while it opens: the strip, which comes
-  // in as the row opens.
+  // in as the row opens. Cut above and below alone: its first and last
+  // controls stand on its edges, their shadows past them.
   barClip: {
     minHeight: 0,
-    overflow: "clip",
+    overflowX: "visible",
+    overflowY: "clip",
     animationName: emerge,
     animationDuration: motionVars.open,
     animationTimingFunction: duration.easeDrawer,
@@ -84,16 +88,33 @@ export const StudioShell = ({
 }: {
   bar: ReactNode;
   children: ReactNode;
-}) => (
-  <div data-own-card="" {...stylex.props(styles.page)}>
-    <ItemShell
-      bar={
-        <div {...stylex.props(styles.barRow)}>
-          <div {...stylex.props(styles.barClip)}>{bar}</div>
+}) => {
+  const tellHeight = use(TellStudioBarHeight);
+  // The bar itself, whole from the first frame, not the row opening round it.
+  const followBar = (strip: HTMLDivElement | null) => {
+    const stop = followHeight(strip, tellHeight);
+    return () => {
+      stop?.();
+      tellHeight(null);
+    };
+  };
+  return (
+    <div data-own-card="" {...stylex.props(styles.page)}>
+      <ItemShell
+        bar={
+          <div {...stylex.props(styles.barRow)}>
+            <div {...stylex.props(styles.barClip)}>
+              <div data-slot="studio-bar" ref={followBar}>
+                {bar}
+              </div>
+            </div>
+          </div>
+        }
+      >
+        <div data-slot="studio-stage" {...stylex.props(styles.stage)}>
+          {children}
         </div>
-      }
-    >
-      <div {...stylex.props(styles.stage)}>{children}</div>
-    </ItemShell>
-  </div>
-);
+      </ItemShell>
+    </div>
+  );
+};

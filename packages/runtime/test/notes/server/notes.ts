@@ -1,5 +1,5 @@
 import {
-  AppError,
+  KnownError,
   paginationOptionsValidator,
   paginationResultValidator,
   v,
@@ -59,7 +59,7 @@ export const update = mutation({
     await ctx.db.patch("notes", id, changed);
     const updated = await ctx.db.get("notes", id);
     if (!updated) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     return updated;
   },
