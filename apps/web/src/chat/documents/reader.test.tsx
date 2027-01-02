@@ -297,6 +297,47 @@ describe("where a document is read", () => {
     ]).toStrictEqual(["April  plan", "2"]);
   });
 
+  it("opens a document whose title breaks off its line, not the one with a space there", () => {
+    const broken = "April\nplan";
+    const both = [
+      ...wrote(1, "a1", "April plan", 1),
+      ...wrote(4, "b1", broken, 1),
+    ];
+    const reading = (children: ReactNode) => (
+      <ChatDocuments
+        messages={both}
+        over={({ file }) => (
+          <p data-over={file.name} data-reference={file.reference} />
+        )}
+      >
+        <Opens callId="b1" title={broken} version={1} />
+        {children}
+      </ChatDocuments>
+    );
+    shows(reading(null));
+    press(document.querySelector("[data-title]"));
+    const called = reference() ?? "";
+    escape();
+    act(() => {
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          {reading(
+            <Question
+              asked={undefined}
+              chatId="chat"
+              message={{ text: askedAbout("Shorter.", called), at }}
+            />
+          )}
+        </I18nProvider>
+      );
+    });
+    press(document.querySelector('[title="April plan.docx"]'));
+    expect([
+      called,
+      document.querySelector("[role=dialog] h2")?.textContent,
+    ]).toStrictEqual(["April↵plan", broken]);
+  });
+
   it("knows a document by the name of an earlier file, and names the file that a change goes to over any version", () => {
     shows(
       <ChatDocuments

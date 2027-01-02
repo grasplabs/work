@@ -46,13 +46,15 @@ export const useChatCover = (panels: ChatPanels | undefined) => {
   };
 };
 
-/** The page's card, and the chat beside it, over it as a window, or over it full screen. */
+/** The page's card, and the chat beside it, over it as a window, or over it full screen; `children` go out of reach with them under an open document. */
 export const ChatPanelsBeside = ({
   card,
+  children,
   panels,
   cover,
 }: {
   card: ReactNode;
+  children?: ReactNode;
   panels: ChatPanels;
   cover: ReturnType<typeof useChatCover>;
 }) => {
@@ -105,6 +107,7 @@ export const ChatPanelsBeside = ({
         onClose={handleClose}
         onExpand={handleExpand}
       />
+      {children}
     </Stage>
   );
 };
