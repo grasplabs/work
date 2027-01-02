@@ -420,18 +420,45 @@ describe("static assets", () => {
   });
 });
 
-/** A module that holds only its place. */
-const words = (at: number) => new Blob([String(at)]).stream();
+/** Module `at`, holding its place, whose bytes come once `before` is done. */
+const placed = (
+  at: number,
+  opened: () => void,
+  before: () => Promise<void>
+): WorkerModule => {
+  const module = workerModule(`${at}.js`, "text/plain", String(at));
+  return {
+    ...module,
+    stream: async () => {
+      opened();
+      return await Promise.resolve(
+        new ReadableStream(
+          {
+            pull: async (controller) => {
+              await before();
+              controller.enqueue(encoder.encode(String(at)));
+              controller.close();
+            },
+          },
+          // Nothing is read before someone asks for it.
+          { highWaterMark: 0 }
+        )
+      );
+    },
+  };
+};
 
 describe("a script of many modules", () => {
   const target = { accountId: "", scriptName: "", namespace: "" };
+  const done = { success: true, errors: [], messages: [], result: null };
 
-  /** Uploads `count` modules, each `stream`ed by its place, to an API that only reads them: what it got, in order. */
-  const uploads = async (
-    count: number,
-    stream: (at: number) => Promise<ReadableStream<Uint8Array>>,
-    answers: (attempt: number) => Response = () =>
-      Response.json({ success: true, errors: [], messages: [], result: null })
+  /**
+   * Uploads `modules` to an API that reads each attempt's form and gives it
+   * `answer`'s answer: the modules' contents it got, in order.
+   */
+  const upload = async (
+    modules: readonly WorkerModule[],
+    answer: (attempt: number) => Response = () => Response.json(done)
   ) => {
     const got: string[][] = [];
     const sends = vi
@@ -442,71 +469,103 @@ describe("a script of many modules", () => {
           .filter(([name]) => name !== "metadata")
           .map(async ([, value]) => await new Response(value).text());
         got.push(await Promise.all(texts));
-        return answers(got.length);
+        return answer(got.length);
       });
-    const upload = release("many");
     try {
-      await uploadTargetScript(api, target, {
-        ...upload,
-        modules: Array.from({ length: count }, (_, at) => ({
-          name: `${at}.js`,
-          type: "application/javascript+module",
-          size: String(at).length,
-          stream: async () => await stream(at),
-        })),
-      });
+      await uploadTargetScript(api, target, { ...release("many"), modules });
     } finally {
       sends.mockRestore();
     }
     return got;
   };
-  const inOrder = Array.from({ length: 23 }, (_, at) => String(at));
 
   it("reads five at once and never more, and sends them in order, again in full on a retry", async () => {
+    const count = 12;
+    let asked = Array.from({ length: count }, () =>
+      Promise.withResolvers<true>()
+    );
     let reading = 0;
     let most = 0;
-    const got = await uploads(
-      23,
-      async (at) => {
-        reading += 1;
-        most = Math.max(most, reading);
-        // A later one is there first.
-        await scheduler.wait(at % 2 === 0 ? 4 : 1);
-        reading -= 1;
-        return words(at);
-      },
-      (attempt) =>
-        attempt === 1
-          ? new Response("", { status: 500 })
-          : Response.json({
-              success: true,
-              errors: [],
-              messages: [],
-              result: null,
-            })
+    const modules = Array.from({ length: count }, (_, at) =>
+      placed(
+        at,
+        () => {
+          reading += 1;
+          most = Math.max(most, reading);
+        },
+        async () => {
+          // None comes until the four after it are being read too.
+          asked[at]?.resolve(true);
+          await asked[Math.min(at + 4, count - 1)]?.promise;
+          reading -= 1;
+        }
+      )
     );
+    const got = await upload(modules, (attempt) => {
+      if (attempt > 1) {
+        return Response.json(done);
+      }
+      asked = asked.map(() => Promise.withResolvers<true>());
+      return new Response("", { status: 500 });
+    });
+    const inOrder = modules.map((_, at) => String(at));
     expect(got).toStrictEqual([inOrder, inOrder]);
     expect(most).toBe(5);
   });
 
+  it("reads a large one only in its turn", async () => {
+    const order: string[] = [];
+    const modules = Array.from({ length: 4 }, (_, at) =>
+      placed(
+        at,
+        () => {
+          order.push(`open ${at}`);
+        },
+        async () => {
+          order.push(`read ${at}`);
+          await Promise.resolve();
+        }
+      )
+    );
+    const large = workerModule("large.wasm", "application/wasm", "");
+    const content = "x".repeat(mebibyte + 1);
+    modules.splice(2, 0, {
+      ...large,
+      size: content.length,
+      stream: async () => {
+        order.push("open large");
+        return await Promise.resolve(new Blob([content]).stream());
+      },
+    });
+    await expect(upload(modules)).resolves.toStrictEqual([
+      ["0", "1", content, "2", "3"],
+    ]);
+    expect(order.indexOf("open large")).toBeGreaterThan(
+      order.indexOf("read 1")
+    );
+    expect(order.indexOf("open 2")).toBeLessThan(order.indexOf("open large"));
+  });
+
   it("stops with why one can't be read, and sends nothing again", async () => {
-    const broken = new Error("7.js isn't what the release says");
-    const reads: number[] = [];
-    await expect(
-      uploads(23, async (at) => {
-        reads.push(at);
-        await scheduler.wait(1);
-        return at === 7
-          ? new ReadableStream({
-              pull: (controller) => {
-                controller.error(broken);
-              },
-            })
-          : words(at);
-      })
-    ).rejects.toThrow(broken.message);
-    expect(reads.filter((at) => at === 0)).toHaveLength(1);
-    expect(Math.max(...reads)).toBeLessThan(12);
+    const opened: number[] = [];
+    const modules = Array.from({ length: 23 }, (_, at) =>
+      placed(
+        at,
+        () => {
+          opened.push(at);
+        },
+        async () => {
+          await Promise.resolve();
+          if (at === 7) {
+            throw new Error("7.js isn't what the release says");
+          }
+        }
+      )
+    );
+    await expect(upload(modules)).rejects.toThrow(
+      "7.js isn't what the release says"
+    );
+    expect(opened).toStrictEqual(Array.from({ length: 12 }, (_, at) => at));
   });
 });
 

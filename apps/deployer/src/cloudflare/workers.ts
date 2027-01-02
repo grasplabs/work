@@ -19,8 +19,9 @@ import { D1MigrationError } from "./d1-migration-error.ts";
  * included, is stopped past 128 MB of memory, which its isolate may share
  * with other requests. So a static file is read only when the account
  * lacks it, one file per request, and the modules stream into the
- * script's upload one after another: it holds a chunk at a time, whatever
- * the release's size. FormData can't do that (its files are Blobs, held
+ * script's upload one after another: it holds a few small ones ahead of
+ * their turn (`readAhead`) and a chunk of a large one, whatever the
+ * release's size. FormData can't do that (its files are Blobs, held
  * whole, and workerd builds the whole body again to send it), so the
  * uploads' forms are written as the HTML standard encodes
  * multipart/form-data, their length known up front (`FixedLengthStream`),
