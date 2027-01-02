@@ -3,6 +3,7 @@ import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -41,7 +42,6 @@ import migrations from "../db/teammate/migrations/migrations.js";
 import type { Check, Evidence } from "../home/company-evidence.ts";
 import { wakeFor } from "../platform/alarms.ts";
 import { CoreObject } from "../platform/durable-objects.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import {
   asksOf,
   changeProfile,

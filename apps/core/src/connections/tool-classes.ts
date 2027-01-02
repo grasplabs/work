@@ -9,6 +9,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { connectionOwnersMax } from "@grasp-os/shared/connections";
 import type {
   Connected,
+  ConnectionAccess,
   ConnectionOwner,
   ConsentAsked,
 } from "@grasp-os/shared/connections";
@@ -757,24 +758,29 @@ const requireToolClassOf = async (
  * by the choice stored for it (`toolChoiceGate`). A connection connect
  * doesn't know is `connect.connection_not_found`. Apps and workflows
  * aren't gated: their admins approve each binding, tool by tool. `onHome`:
- * the call is the person's own Home's (`toolChoiceGate`).
+ * the call is the person's own Home's (`toolChoiceGate`). `read`: what
+ * connect just said of the connection, where the caller asked it beside
+ * other checks.
  */
 export const requireToolClassOn = async (
   env: Env,
   authority: Authority,
   connection: ConnectionObject,
   action: string,
-  onHome = false
+  onHome = false,
+  read?: readonly ConnectionAccess[]
 ): Promise<ClassedCall> => {
   if (authority.subject.type !== "agent") {
     return {};
   }
-  const [access] = await connectionAccessOf(env, [connection.connectionId]);
+  const [access] =
+    read ?? (await connectionAccessOf(env, [connection.connectionId]));
   if (access === undefined) {
     throw connectErrors.create("connect.connection_not_found");
   }
   // A connector's tools are classed from its server's list as it is now,
-  // not as it was last kept.
+  // not as it was last kept. The choice is read only after it, as listing
+  // may wait on the connector's own server for seconds.
   const classes =
     access.source === "connector"
       ? await env.CONNECT.connectorToolClasses(access.id)

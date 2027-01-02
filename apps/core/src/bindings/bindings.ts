@@ -13,6 +13,7 @@ import type { ConnectCall, ConnectResult } from "@grasp-os/shared/connect";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { isExpectedError, toOpaqueError } from "@grasp-os/shared/errors";
 import type { ConnectionId, PermissionId } from "@grasp-os/shared/ids";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type {
@@ -29,6 +30,7 @@ import { z } from "zod";
 import { requireWorkContext } from "../chat/assistant/work-contexts.ts";
 import type { ConnectionBinding } from "../connections/binding.ts";
 import { requireOfferedUse } from "../connections/offered.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
 import { mailboxesFor } from "../connections/shared-mailboxes.ts";
 import { classesOn, requireToolClassOn } from "../connections/tool-classes.ts";
 import { authorize, grantedPermissions } from "../permissions/permissions.ts";
@@ -107,21 +109,34 @@ const capabilityFor = async (
   { action, idempotencyKey }: Pick<ConnectCall, "action" | "idempotencyKey">,
   decision?: CapabilityDecision
 ) => {
-  // The context is checked first: a call from a chat or App that isn't
-  // there is refused as that, whatever its class.
-  await requireWorkContext(env, authority, context);
-  // Then the admin's word over every use of the connector: no chat, Home,
-  // App or workflow, and no confirmation of a held call, gets past it.
-  await requireOfferedUse(env, connection.connectionId);
+  const ofAgent = authority.subject.type === "agent";
+  const { 1: read } = await allInOrder([
+    (async () => {
+      // The context is checked first: a call from a chat or App that isn't
+      // there is refused as that, whatever its class.
+      await requireWorkContext(env, authority, context);
+      // Then the admin's word over every use of the connector: no chat,
+      // Home, App or workflow, and no confirmation of a held call, gets past
+      // it. Only once the context is checked, however long that took, as
+      // nothing asks it again: connect doesn't know it.
+      await requireOfferedUse(env, connection.connectionId);
+    })(),
+    // Beside both: core takes from it only what it is a connection to, which
+    // never changes. Whether it is there, whose and active, connect asks
+    // again itself (its connectors/connections.ts `usableConnection`).
+    ofAgent ? connectionAccessOf(env, [connection.connectionId]) : undefined,
+  ]);
   // The chat's agent may call only the classes the company turned on for
   // its person: one that is off never reaches connect
-  // (connections/tool-classes.ts).
+  // (connections/tool-classes.ts). Only once both checks above passed, as
+  // it may ask a connector's own server for its list.
   const classed = await requireToolClassOn(
     env,
     authority,
     connection,
     context.type === "home" ? homeReadPermission(action) : action,
-    context.type === "home"
+    context.type === "home",
+    read
   );
   const scope = {
     connectionId: connection.connectionId,
@@ -149,7 +164,7 @@ const capabilityFor = async (
       // The chat's agent reaches the connection's own mailbox and those
       // its company pointed it at for them, no other
       // (connections/shared-mailboxes.ts).
-      ...(authority.subject.type === "agent"
+      ...(ofAgent
         ? { mailboxes: await mailboxesFor(env, authority.onBehalfOf) }
         : {}),
       ...(classed.toolClass === undefined
@@ -293,6 +308,10 @@ const stubCallSchema = z.tuple([
     .strictObject({ idempotencyKey: connectCallSchema.shape.idempotencyKey })
     .optional(),
 ]);
+
+/** Whether a stub takes a call of `action` with `input`, as far as its shape. */
+export const isStubCall = (action: unknown, input: unknown): boolean =>
+  stubCallSchema.safeParse([action, input]).success;
 
 /** A connection permission, as a stub holds it, and where it works. */
 export interface ConnectionGrant {
