@@ -47,6 +47,7 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain/report-routes.ts";
+import { goOnConnected } from "./chat/connections.ts";
 import { chatFileResponse } from "./chat/file-route.ts";
 import {
   clientMetadataResponse,
@@ -162,16 +163,30 @@ const connectionRouteResponse = async (
   ctx: Pick<ExecutionContext, "waitUntil">
 ): Promise<Response | undefined> => {
   if (pathname === connectionCallbackPath) {
-    // Someone who connected from a chat app is told there, and what they
-    // asked is answered again, after the browser is sent on.
-    return await handleConnectionCallback(request, env, (userId) => {
-      // The channel layer, and the Chat SDK with it, loads when first used,
-      // not as core starts (GRA-1349).
-      const carryOn = async (): Promise<void> => {
-        const { carryOnAfterConnecting } = await import("./channels/answer.ts");
-        await carryOnAfterConnecting(env, userId);
-      };
-      ctx.waitUntil(carryOn());
+    return await handleConnectionCallback(request, env, {
+      // Someone who connected from a chat app is told there, and what they
+      // asked is answered again, after the browser is sent on.
+      connected: (userId) => {
+        // The channel layer, and the Chat SDK with it, loads when first used,
+        // not as core starts (GRA-1349).
+        const carryOn = async (): Promise<void> => {
+          const { carryOnAfterConnecting } =
+            await import("./channels/answer.ts");
+          await carryOnAfterConnecting(env, userId);
+        };
+        ctx.waitUntil(carryOn());
+      },
+      // In a chat of their own that asked for it, it goes on as they are
+      // back. The callback finishes a sign-in once, so each has an ID of its
+      // own here.
+      backInChat: (userId, chatId, provider) => {
+        ctx.waitUntil(
+          goOnConnected(env, userId, chatId, {
+            id: crypto.randomUUID(),
+            provider,
+          })
+        );
+      },
     });
   }
   if (pathname === connectorClientMetadataPath) {

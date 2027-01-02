@@ -166,7 +166,7 @@ const proposesConnector: ReadonlySet<string> = new Set([
  * (chat/assistant/propose-connector.ts), for the chat's inline card; none for
  * any other result, or one that failed.
  */
-const connectorProposalOf = (
+export const connectorProposalOf = (
   message: ToolResultMessage
 ): ChatConnectionProposal | undefined => {
   if (!proposesConnector.has(message.toolName) || message.isError) {

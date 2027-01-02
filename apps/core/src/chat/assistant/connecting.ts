@@ -2,7 +2,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { nullable, obj, oneOf, str } from "@earendil-works/pi-schema";
 import type { Static } from "@earendil-works/pi-schema";
 import { isAppNamedIn, plainName } from "@grasp-os/shared/app-names";
-import { canConnect } from "@grasp-os/shared/connector-catalog";
+import { canConnect, signsInAtOnce } from "@grasp-os/shared/connector-catalog";
 import type {
   CatalogEntry,
   ChatConnectionProposal,
@@ -52,8 +52,11 @@ import type { AgentScope } from "./scope.ts";
 // - One answer shows the same card twice, as it is asked for twice. What a
 //   turn showed is kept for the turn, by its tool. A restart in it forgets
 //   that: then a card may show again, and nothing worse.
-// - A card does more than show. It connects and allows nothing itself: its
-//   page does, as the person presses it there.
+// - A card does more than show. It connects and allows nothing by itself: the
+//   person presses it, and then signs in at the app, or its page does the rest.
+// - One press signs them in to what they weren't told enough of, or with
+//   something still to type. Only an app that takes its sign-in alone is
+//   connected from the card (`signsInAtOnce`), and only as their own.
 
 /** What of a person's own may be needed, in whichever app it is. */
 interface Service {
@@ -280,6 +283,8 @@ interface Stand {
   state: State;
   /** Whether they can connect it themselves. */
   able: boolean;
+  /** Whether its card signs them in to their own account there itself. */
+  signsIn: boolean;
   /** What to use it through: each grant on a connection, or its ID, with its own tools for this. */
   through: {
     name: string;
@@ -350,7 +355,20 @@ const standOf = (
     }
     return able ? "new" : "admin";
   };
-  return { entry, state: state(), able, through };
+  const stands = state();
+  return {
+    entry,
+    state: stands,
+    able,
+    // Grasp's staff have none of their own, and only an admin signs in again
+    // to the company's.
+    signsIn:
+      able &&
+      !identity.staff &&
+      signsInAtOnce(entry) &&
+      (stands === "new" || (stands === "ended" && theirs.some(own))),
+    through,
+  };
 };
 
 /**
@@ -424,24 +442,30 @@ const unable =
 
 /**
  * How the model asks them to do `what`, with what shows under its answer.
- * That starts no turn in Grasp's own chat, where this is said: they write first.
+ * Where they sign in from there, the chat goes on by itself once they did
+ * (`goesOn`; chat/connections.ts `goOnConnected`), but not where a routine
+ * asked. What they do on a page starts no turn either: they write first.
  */
-const asksThem = (what: string): string =>
-  `Your whole answer is one or two short sentences, as to a colleague, in Dutch with "je" and in Spanish with "tú". Ask them to ${what}. If they only wanted that, stop there. Else have them write here once done: a word is enough, never their request again. Name a useful first step you can take then, never as if it starts by itself. If they want it at set times and no routine of theirs does it yet, propose that routine too, where you have \`proposeRoutine\`, and say that it can't read this until they did. Only that you do their work in this chat alone, where you were told to say so, comes after it.`;
+const asksThem = (what: string, goesOn: boolean): string =>
+  `Your whole answer is one or two short sentences, as to a colleague, in Dutch with "je" and in Spanish with "tú". Ask them to ${what}. If they only wanted that, stop there. ${
+    goesOn
+      ? "Else name the useful first step you take then: you go on here by yourself once they did, so never ask them to write here or to ask again."
+      : "Else have them write here once done: a word is enough, never their request again. Name a useful first step you can take then, never as if it starts by itself."
+  } If they want it at set times and no routine of theirs does it yet, propose that routine too, where you have \`proposeRoutine\`, and say that it can't read this until they did. Only that you do their work in this chat alone, where you were told to say so, comes after it.`;
 
 /** What shows for an app that stands so, and what the model says of it. */
-const steps: Partial<Record<State, { shows: string; says: string }>> = {
+const steps: Partial<Record<State, { shows: string; what: string }>> = {
   ended: {
     shows: "What signs them in again",
-    says: asksThem("sign in again under your answer"),
+    what: "sign in again under your answer",
   },
   closed: {
     shows: "Its page",
-    says: asksThem("open its page under your answer and allow a tool there"),
+    what: "open its page under your answer and allow a tool there",
   },
   new: {
     shows: "What connects it",
-    says: asksThem("connect it under your answer"),
+    what: "connect it under your answer",
   },
 };
 
@@ -557,7 +581,7 @@ const readySays = (
 /** The card that offers `stands`; none for none. */
 const cardOf = (stands: readonly Stand[]): ChatConnectionProposal | null => {
   const [card, ...others] = stands.map(
-    ({ entry, state, able }): ConnectApp => ({
+    ({ entry, state, able, signsIn }): ConnectApp => ({
       kind: "connect_app",
       source: entry.source,
       id: entry.id,
@@ -565,6 +589,7 @@ const cardOf = (stands: readonly Stand[]): ChatConnectionProposal | null => {
       offered: entry.offered,
       connected: state === "closed",
       canConnect: able,
+      ...(signsIn ? { signsIn } : {}),
     })
   );
   if (card === undefined || others.length === 0) {
@@ -575,14 +600,16 @@ const cardOf = (stands: readonly Stand[]): ChatConnectionProposal | null => {
 
 /**
  * Web-chat tool that shows what connects an app, or a person's mail, calendar
- * or files, on a card that links straight to its connector page: one for the
- * app they named, or for each suite that has the service, and none where it can
- * be used already. Made once for a turn, which shows each app once. The model
- * hears of no card: told of one, it describes it to them.
+ * or files, on a card that signs them in, or links straight to its connector
+ * page: one for the app they named, or for each suite that has the service,
+ * and none where it can be used already. Made once for a turn, which shows
+ * each app once, asked by a routine or not (`byRoutine`). The model hears of
+ * no card: told of one, it describes it to them.
  */
 export const proposeConnectAppTool = (
   env: Env,
-  scope: Omit<AgentScope, "runId">
+  scope: Omit<AgentScope, "runId">,
+  byRoutine: boolean
 ) => {
   /** The apps this turn shows a card of, and the services it does so for. */
   const shown = new Set<string>();
@@ -658,7 +685,7 @@ export const proposeConnectAppTool = (
     const before = stands.filter(({ entry }) => shown.has(keyOf(entry)));
     const cards = toShow(found, need);
     // Of any other there is a page to open, and nothing to press on it.
-    const { shows, says } = steps[state] ?? { shows: "Its page", says: unable };
+    const { shows, what } = steps[state] ?? { shows: "Its page", what: null };
     return {
       text: [
         ...(cards.length === 0
@@ -667,7 +694,12 @@ export const proposeConnectAppTool = (
               ...searchlessSays(before, service),
             ]
           : [cardSays(state, cards, before, service)]),
-        says,
+        what === null
+          ? unable
+          : asksThem(
+              what,
+              !byRoutine && stands.every(({ signsIn }) => signsIn)
+            ),
       ].join(" "),
       details: cardOf(cards),
     };

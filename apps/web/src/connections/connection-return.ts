@@ -7,12 +7,13 @@ import {
   isKnownConnectionCode,
 } from "../errors/connection-errors.ts";
 
-// A sign-in a setup step started that didn't finish comes back to that
-// step with `connectionError=<code>` (core's connection callback): the step
-// says so as the Connectors page does (errors/connection-errors.ts), with what
-// to do, and the code leaves the address so a reload or a later visit doesn't
-// say it again. Where trying the same sign-in again may not help, the step
-// is told so (`otherWay`), to offer what else it has. Anyone can put anything in a link, so only a known code
+// A sign-in a setup step or a card in a chat started that didn't finish comes
+// back to that step or chat with `connectionError=<code>` (core's connection
+// callback): the page says so as the Connectors page does
+// (errors/connection-errors.ts), with what to do, and the code leaves the
+// address so a reload or a later visit doesn't say it again. Where trying the
+// same sign-in again may not help, the page is told so (`otherWay`), to offer
+// what else it has. Anyone can put anything in a link, so only a known code
 // picks the words, and the value itself is never shown.
 
 const failedSchema = z.object({ connectionError: z.string().min(1).max(64) });
@@ -28,21 +29,21 @@ const otherWayCodes: ReadonlySet<string> = new Set([
   "connection.directory_unreadable",
 ]);
 
-/** A sign-in that came back without connecting: what the step says, and whether another way in may serve better. */
+/** A sign-in that came back without connecting: what the page says, and whether another way in may serve better. */
 export interface ConnectionReturn {
   code: string;
   said: string;
   otherWay: boolean;
 }
 
-/** What a setup step says of a sign-in that came back with `code`, a code from a link: never the code itself. */
+/** What a page says of a sign-in that came back with `code`, a code from a link: never the code itself. */
 export const connectionReturnOf = (code: string): ConnectionReturn => ({
   code,
   said: connectionErrorMessage(code),
   otherWay: otherWayCodes.has(code) || !isKnownConnectionCode(code),
 });
 
-/** What a setup step says of a sign-in that came back without connecting, once; null when it didn't come back so. */
+/** What a page says of a sign-in that came back without connecting, once; null when it didn't come back so. */
 export const useConnectionReturn = (): ConnectionReturn | null => {
   const navigate = useNavigate();
   const search: unknown = useSearch({ strict: false });
@@ -58,7 +59,11 @@ export const useConnectionReturn = (): ConnectionReturn | null => {
       void navigate({
         to: ".",
         search: (previous: Record<string, unknown>) => {
-          const { connectionError: _gone, ...rest } = previous;
+          const {
+            connectionError: _gone,
+            connectionRelease: _release,
+            ...rest
+          } = previous;
           return rest;
         },
         replace: true,

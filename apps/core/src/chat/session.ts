@@ -1671,13 +1671,13 @@ export class ChatSession extends ConversationObject {
     this.#showStopped(stopped);
   }
 
-  /** Shows why `personId`'s own chat didn't go on by itself (`Workspace.goOnAllowed`). */
+  /** Shows why `personId`'s own chat didn't go on by itself (`Workspace.goOn`). */
   async notGoneOn(personId: string, stopped: ChatStop): Promise<void> {
     await this.conversation.ownChat(personId);
     this.#showStopped(stopped);
   }
 
-  /** Has the agent go on by itself with what was allowed while its turn, over now, still ran (`goOnOnceDecided`). */
+  /** Has the agent go on by itself with what was allowed or connected while its turn, over now, still ran (`goOnOnceDecided`). */
   async #goOnOnceEnded(): Promise<void> {
     if (!(await this.conversation.allowedMeanwhile())) {
       return;
@@ -2493,6 +2493,10 @@ export class ChatSession extends ConversationObject {
     await this.conversation.work(async (harness) => {
       await harness.decideRoutine(by, id, approve, timeZone);
     });
+  }
+
+  async connected(...args: Parameters<AgentConversation["connected"]>) {
+    return await this.conversation.connected(...args);
   }
 
   async goesOnWith(...args: Parameters<AgentConversation["goesOnWith"]>) {

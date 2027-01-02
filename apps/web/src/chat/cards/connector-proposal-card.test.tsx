@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import { connectionErrors } from "@grasp-os/shared/connections-api";
 import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import type { ServerCheck } from "@grasp-os/shared/connectors";
@@ -14,7 +15,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatThread } from "../thread/thread.tsx";
 import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
@@ -87,13 +88,24 @@ const type = async (input: HTMLInputElement, text: string): Promise<void> => {
 const advancedOpen = (): boolean =>
   button("Advanced options")?.getAttribute("aria-expanded") === "true";
 
+/** Where a sign-in goes, as core answers it. */
+const providerPage = "https://login.example.com/authorize?state=s1";
+
 const renderCard = async (
   proposal: ChatConnectionProposal,
   addConnector?: (request: unknown) => Promise<{ id: string }>,
-  signIn: ServerCheck["signIn"] = "registers"
+  signIn: ServerCheck["signIn"] = "registers",
+  /** What they have connected by now, and how a sign-in starts. */
+  more: {
+    connected?: Partial<ListedConnection>[];
+    start?: (request: unknown) => Promise<{ url: string }>;
+  } = {}
 ) => {
   const sent: unknown[] = [];
   const asked: string[] = [];
+  const started: unknown[] = [];
+  /** How often the page opened a session with core. */
+  const sessions = { opened: 0 };
   const connections = {
     checkServer: async (url: string): Promise<ServerCheck> => {
       asked.push(url);
@@ -114,15 +126,27 @@ const renderCard = async (
         ? await Promise.resolve({ id: "mcp_0123456789abcdef0123456789abcdef" })
         : await addConnector(request);
     },
+    list: async () => await Promise.resolve(more.connected ?? []),
+    start: async (request: unknown): Promise<{ url: string }> => {
+      started.push(request);
+      return more.start === undefined
+        ? await Promise.resolve({ url: providerPage })
+        : await more.start(request);
+    },
   };
   const core = {
     withSession: async <T,>(
       action: (session: { connections: typeof connections }) => Promise<T>
-    ): Promise<T> => await action({ connections }),
+    ): Promise<T> => {
+      sessions.opened += 1;
+      return await action({ connections });
+    },
   };
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => <ConnectorProposalCard proposal={proposal} />,
+      component: () => (
+        <ConnectorProposalCard chatId="chat-1" proposal={proposal} />
+      ),
     }),
     history: createMemoryHistory(),
     context: { core },
@@ -145,7 +169,51 @@ const renderCard = async (
     });
     await settled();
   }
-  return { asked, sent, router };
+  return { asked, sent, started, sessions, router };
+};
+
+/** An app that takes its sign-in alone. */
+const signsIn = {
+  kind: "connect_app",
+  source: "native",
+  offered: true,
+  connected: false,
+  canConnect: true,
+  signsIn: true,
+} as const;
+const outlook = {
+  ...signsIn,
+  id: "microsoft",
+  name: "Microsoft 365",
+} as const;
+const google = {
+  ...signsIn,
+  id: "google",
+  name: "Google Workspace",
+} as const;
+
+/** The button whose name is `label`, whatever it says. */
+const named = (label: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (each) => each.getAttribute("aria-label") === label
+  );
+
+/** The apps whose card says that Grasp can't connect them now, by the card's own name. */
+const saysWhy = (): (string | null)[] =>
+  [...document.querySelectorAll('[role="group"]')].flatMap((card) =>
+    card.textContent.includes(
+      "Grasp can't connect or change this service right now."
+    )
+      ? [card.getAttribute("aria-label")]
+      : []
+  );
+
+/** Presses `pressed`, and lets what that starts come back. */
+const press = async (pressed: HTMLButtonElement | undefined): Promise<void> => {
+  act(() => {
+    pressed?.click();
+  });
+  await settled();
 };
 
 describe(ConnectorProposalCard, () => {
@@ -157,6 +225,7 @@ describe(ConnectorProposalCard, () => {
       root = undefined;
     }
     document.body.innerHTML = "";
+    vi.restoreAllMocks();
   });
 
   it("discards edits on Cancel and lets the person review the original server again", async () => {
@@ -494,7 +563,7 @@ describe(ConnectorProposalCard, () => {
       connected: false,
       canConnect: true,
     } as const;
-    await renderCard({
+    const { sessions } = await renderCard({
       kind: "connect_one_of",
       apps: [
         { ...app, id: "microsoft", name: "Microsoft 365" },
@@ -502,17 +571,164 @@ describe(ConnectorProposalCard, () => {
       ],
     });
 
-    expect(
-      ["Connect Microsoft 365", "Connect Google Workspace"].map((name) =>
+    expect({
+      to: ["Connect Microsoft 365", "Connect Google Workspace"].map((name) =>
         decodeURIComponent(link(name)?.getAttribute("href") ?? "")
-      )
-    ).toStrictEqual([
-      "/connectors/native:microsoft",
-      "/connectors/native:google",
-    ]);
+      ),
+      // Nothing to read: no card there can change by what they connected.
+      read: sessions.opened,
+    }).toStrictEqual({
+      to: ["/connectors/native:microsoft", "/connectors/native:google"],
+      read: 0,
+    });
+  });
+
+  it("starts the person's own sign-in from the card, to come back to this chat, and no other beside it until the browser left", async () => {
+    const assign = vi
+      .spyOn(window.location, "assign")
+      .mockImplementation(() => {
+        // The test stays on its page.
+      });
+    const core = Promise.withResolvers<{ url: string }>();
+    const { started } = await renderCard(
+      { kind: "connect_one_of", apps: [outlook, google] },
+      undefined,
+      undefined,
+      { start: async () => await core.promise }
+    );
+    const links = [...document.querySelectorAll("a")].length;
+    const connect = named("Connect Google Workspace");
+    await press(connect);
+    // Pressed again, and the other beside it, while core still answers.
+    const other = named("Connect Microsoft 365");
+    await press(connect);
+    await press(other);
+    const waiting = {
+      off: connect?.getAttribute("aria-disabled"),
+      other: other?.getAttribute("aria-disabled"),
+      // Only the one they pressed shows that it starts.
+      starts: [connect, other].map((each) => each?.getAttribute("aria-busy")),
+      left: assign.mock.calls.length,
+    };
+    await act(async () => {
+      core.resolve({ url: providerPage });
+      await core.promise;
+    });
+    await settled();
+
+    expect({ links, started, waiting, to: assign.mock.calls }).toStrictEqual({
+      links: 0,
+      started: [
+        { provider: "google", scope: "personal", returnTo: "/chats/chat-1" },
+      ],
+      waiting: {
+        off: "true",
+        other: "true",
+        starts: ["true", null],
+        left: 0,
+      },
+      to: [[providerPage]],
+    });
+  });
+
+  it("says under the card pressed alone why its sign-in didn't start, and takes another press on either", async () => {
+    const assign = vi
+      .spyOn(window.location, "assign")
+      .mockImplementation(() => {
+        // The test stays on its page.
+      });
+    const { started } = await renderCard(
+      { kind: "connect_one_of", apps: [outlook, google] },
+      undefined,
+      undefined,
+      {
+        start: async () =>
+          await Promise.reject(
+            connectionErrors.create("connection.provider_unavailable")
+          ),
+      }
+    );
+    await press(named("Connect Microsoft 365"));
+    const first = saysWhy();
+    await press(named("Connect Google Workspace"));
+
+    expect({
+      first,
+      second: saysWhy(),
+      started: started.length,
+      left: assign.mock.calls.length,
+    }).toStrictEqual({
+      first: ["Microsoft 365"],
+      second: ["Google Workspace"],
+      started: 2,
+      left: 0,
+    });
+  });
+
+  it("takes a press again where the browser shows the page it kept on Back from the provider", async () => {
+    vi.spyOn(window.location, "assign").mockImplementation(() => {
+      // The test stays on its page.
+    });
+    const { started } = await renderCard(outlook);
+    await press(named("Connect Microsoft 365"));
+    const left = named("Connect Microsoft 365")?.getAttribute("aria-disabled");
+    await act(async () => {
+      window.dispatchEvent(
+        Object.assign(new Event("pageshow"), { persisted: true })
+      );
+      await Promise.resolve();
+    });
+    await press(named("Connect Microsoft 365"));
+
+    expect({ left, started: started.length }).toStrictEqual({
+      left: "true",
+      started: 2,
+    });
+  });
+
+  it("offers no sign-in to what they connected since, only its page", async () => {
+    const theirs = {
+      source: "native",
+      provider: "microsoft",
+      scope: "personal",
+      status: "active",
+    } as const;
+    await renderCard(
+      { kind: "connect_one_of", apps: [outlook, google] },
+      undefined,
+      undefined,
+      {
+        connected: [
+          theirs,
+          // The company's own, and one that ended, are no account of theirs to use.
+          { ...theirs, provider: "google", scope: "shared" },
+          { ...theirs, provider: "google", status: "needs_reauth" },
+        ],
+      }
+    );
+
+    expect({
+      said: document.body.textContent.includes("Microsoft 365 is connected"),
+      opens: decodeURIComponent(
+        link("Open Microsoft 365")?.getAttribute("href") ?? ""
+      ),
+      offered: ["Connect Microsoft 365", "Connect Google Workspace"].map(
+        (name) => named(name) !== undefined
+      ),
+    }).toStrictEqual({
+      said: true,
+      opens: "/connectors/native:microsoft",
+      offered: [false, true],
+    });
   });
 
   it("renders a connect_app card inline inside ChatThread", async () => {
+    const assign = vi
+      .spyOn(window.location, "assign")
+      .mockImplementation(() => {
+        // The test stays on its page.
+      });
+    const started: unknown[] = [];
     const at = "2026-12-15T10:00:00.000Z";
     const messages: ChatMessage[] = [
       { id: 1, role: "user", text: "Connect Linear", at },
@@ -547,6 +763,7 @@ describe(ConnectorProposalCard, () => {
           offered: true,
           connected: false,
           canConnect: true,
+          signsIn: true,
         },
       },
     ];
@@ -556,6 +773,7 @@ describe(ConnectorProposalCard, () => {
           connections: {
             catalog: () => Promise<{ entries: never[] }>;
             list: () => Promise<never[]>;
+            start: (request: unknown) => Promise<{ url: string }>;
           };
         }) => Promise<T>
       ): Promise<T> =>
@@ -563,6 +781,10 @@ describe(ConnectorProposalCard, () => {
           connections: {
             catalog: async () => await Promise.resolve({ entries: [] }),
             list: async () => await Promise.resolve([]),
+            start: async (request) => {
+              started.push(request);
+              return await Promise.resolve({ url: providerPage });
+            },
           },
         }),
     };
@@ -600,8 +822,12 @@ describe(ConnectorProposalCard, () => {
     });
     await settled();
 
-    expect(
-      decodeURIComponent(link("Connect Linear")?.getAttribute("href") ?? "")
-    ).toBe("/connectors/connector:linear");
+    await press(named("Connect Linear"));
+    expect({ started, to: assign.mock.calls }).toStrictEqual({
+      started: [
+        { provider: "linear", scope: "personal", returnTo: "/chats/chat-1" },
+      ],
+      to: [[providerPage]],
+    });
   });
 });

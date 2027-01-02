@@ -384,6 +384,7 @@ describe("proposing custom MCPs and app connections from chat", slow, () => {
         offered: true,
         connected: false,
         canConnect: true,
+        signsIn: true,
       },
       {
         kind: "connect_app",
@@ -393,6 +394,7 @@ describe("proposing custom MCPs and app connections from chat", slow, () => {
         offered: true,
         connected: false,
         canConnect: true,
+        signsIn: true,
       },
     ]);
   });
