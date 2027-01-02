@@ -9,6 +9,7 @@ import { useEffect } from "react";
 
 import { hasNotLoaded } from "./core/load-from-core.tsx";
 import { onItsWay } from "./core/newer-build.ts";
+import { loadPartsFor } from "./page-parts.ts";
 
 // How the app's router goes from page to page (app-routes.tsx), with
 // TanStack Router's own options.
@@ -105,7 +106,11 @@ const pageOf = (
 ): AnyRoute | undefined =>
   new Map<string, AnyRoute>(Object.entries(router.routesById)).get(routeId);
 
-/** Whether the code of every page `path` opens is in this browser tab, asked for first where it isn't. */
+/**
+ * Whether the code of every page `path` opens is in this browser tab, and
+ * the stylesheet and catalog they need, which a lean page such as the setup
+ * starts without (page-parts.ts); asked for first where it isn't.
+ */
 const hasCodeOf = async (
   router: Pick<AnyRouter, "loadRouteChunk" | "matchRoutes" | "routesById">,
   path: string
@@ -114,11 +119,12 @@ const hasCodeOf = async (
     const pages = router
       .matchRoutes(path)
       .flatMap(({ routeId }) => pageOf(router, routeId) ?? []);
-    await Promise.all(
-      pages.map(async (page) => {
+    await Promise.all([
+      loadPartsFor(path),
+      ...pages.map(async (page) => {
         await router.loadRouteChunk(page);
-      })
-    );
+      }),
+    ]);
     // A component has nothing left to load once its file came; one that
     // failed says so nowhere else until it is drawn.
     return pages.every((page) => page.options.component?.preload === undefined);
@@ -205,10 +211,19 @@ export const useCodeAhead = (routeId: string): void => {
   }, [router, routeId]);
 };
 
-/** Loads home's code ahead, while the screen that leads into the platform shows (`opensPlatform`). */
+/** Loads home's code, stylesheet and catalog ahead, while the screen that leads into the platform shows (`opensPlatform`). */
 export const usePlatformAhead = (): void => {
   useCodeAhead("/_shell");
   useCodeAhead("/_shell/");
+  useEffect(() => {
+    void (async () => {
+      try {
+        await loadPartsFor("/");
+      } catch {
+        // Asked for again as the platform opens.
+      }
+    })();
+  }, []);
 };
 
 /**

@@ -243,15 +243,17 @@ const useWritten = (
  */
 const dayMark = "\uE000";
 
-/** The message as it is kept: the day in it, if it still stands there, marked. */
-const withMark = (message: string, day: string | null): string =>
-  day === null ? message : message.replace(day, dayMark);
+/** The message as it is kept: the day, wherever it stands in it, marked; never a mark of their own, pasted say. */
+const withMark = (message: string, day: string | null): string => {
+  const theirs = message.replaceAll(dayMark, "");
+  return day === null ? theirs : theirs.replaceAll(day, dayMark);
+};
 
 /** The message `kept`, with the day it is now in it; null where none is, or it asks for a day and there is none. */
 const withDay = (kept: string | null, day: string | null): string | null =>
   kept === null || (day === null && kept.includes(dayMark))
     ? null
-    : kept.replace(dayMark, day ?? "");
+    : kept.replaceAll(dayMark, day ?? "");
 
 /**
  * The message to the team over the day: theirs to change, with its copy on

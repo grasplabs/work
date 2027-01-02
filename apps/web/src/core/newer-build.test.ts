@@ -16,6 +16,8 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { stylesMeta } from "../lean-pages.ts";
+
 // A page open across a release of Grasp (newer-build.ts): the tab's
 // connection hears which build core serves as it opens, and the page's
 // router then goes to the next page by loading it anew, a full document
@@ -251,6 +253,35 @@ describe("a page open across a release of Grasp", () => {
       });
     } finally {
       page.close();
+    }
+  });
+
+  it("loads the platform anew from the setup when the release took the whole stylesheet away", async () => {
+    const meta = document.createElement("meta");
+    meta.name = stylesMeta("whole");
+    meta.content = "/assets/app-Xk2.css";
+    document.head.append(meta);
+    vi.spyOn(document.head, "append").mockImplementation((link) => {
+      queueMicrotask(() => {
+        if (link instanceof Element) {
+          link.dispatchEvent(new Event("error"));
+        }
+      });
+    });
+    const page = await tab(nextBuild, {
+      home: async () => await Promise.resolve({ default: () => null }),
+    });
+    try {
+      await page.connect();
+      const home = await page.intoPlatform();
+
+      expect({ home, loads: page.loads }).toStrictEqual({
+        home: { how: "loaded anew", at: "/a" },
+        loads: ["assign /"],
+      });
+    } finally {
+      page.close();
+      meta.remove();
     }
   });
 

@@ -343,7 +343,7 @@ describe("the team step's day", () => {
     });
   });
 
-  it("names the day picked last in a message they changed themselves", async () => {
+  it("names the day picked last wherever it stands in a message they changed themselves", async () => {
     await shown("en");
     await press("Tell your team first");
     const field = document.querySelector("textarea");
@@ -351,7 +351,10 @@ describe("the team step's day", () => {
       Object.getOwnPropertyDescriptor(
         HTMLTextAreaElement.prototype,
         "value"
-      )?.set?.call(field, `${field?.value ?? ""} See you then!`);
+      )?.set?.call(
+        field,
+        `${field?.value ?? ""} See you then!\uE000 So Tuesday, November 24 it is.`
+      );
       field?.dispatchEvent(new Event("input", { bubbles: true }));
       await Promise.resolve();
     });
@@ -362,7 +365,7 @@ describe("the team step's day", () => {
     expect({
       day: told.includes("on Thursday, November 26 the first of you"),
       before: told.includes("November 24"),
-      theirs: told.includes("See you then!"),
+      theirs: told.includes("See you then! So Thursday, November 26 it is."),
     }).toStrictEqual({ day: true, before: false, theirs: true });
   });
 
