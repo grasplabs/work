@@ -11,6 +11,14 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A data table draws only the rows that changed
+
+Surface: 5600ace3e4c263db
+
+- Existing pages need no edits.
+- Behaviour: `DataTable` calls `args` when the search settles or the sort or filters change, no longer for each key typed in the search box. Keep `args` to what the query takes.
+- Behaviour: a record a page changes in place can leave stale values in the table until the query's next result, even when the page draws its table again. Save the change with a mutation, or show it with an optimistic update: `row.stage = "won"` → `await save({ id: row._id, stage: "won" })`.
+
 ## Server functions throw KnownError
 
 Surface: 5600ace3e4c263db
