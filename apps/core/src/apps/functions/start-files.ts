@@ -48,8 +48,14 @@ export const appStartFiles = (
   }
 ): StartFiles => {
   let loaded = typeof release === "function" ? undefined : release;
+  // Loaded once, by whichever of the files read at once asks first.
+  let loading: Promise<Release> | undefined;
   const releaseOf = async (): Promise<Release> => {
-    loaded ??= typeof release === "function" ? await release() : release;
+    if (typeof release !== "function") {
+      return release;
+    }
+    loading ??= release();
+    loaded = await loading;
     return loaded;
   };
   // Who uploaded each file read, for its audit event.
