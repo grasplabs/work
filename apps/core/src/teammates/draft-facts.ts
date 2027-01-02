@@ -579,6 +579,13 @@ export const vouchedIn = (remark: string): string =>
     })
     .join("\n");
 
+/** The questions that `remark` answers, as `vouchedIn` reads them, without their question mark. */
+export const answeredBy = (remark: string): string[] =>
+  remark.split("\n").flatMap((line) => {
+    const end = line.lastIndexOf("?: ");
+    return end === -1 ? [] : [line.slice(0, end)];
+  });
+
 /** What a reviewer takes off in each part of `remark`, the lower amount of "285 euros less 30": "add 30 euros", "no 30 euros off" and "30 euros off?" take off nothing. */
 const takenOffIn = (remark: string, unit: string): number[] =>
   seen(remark)

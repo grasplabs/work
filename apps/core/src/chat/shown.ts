@@ -60,13 +60,15 @@ const shownMentionsSchema = z.array(shownMentionSchema);
 const questionFilesSchema = z.array(z.string());
 
 const questionTextSchema = z.string();
+const questionEntrySchema = z.int().positive();
 
 /**
  * What a question's entry keeps besides its message: the files it carries,
  * what its Build it built, its recall's call, so the chat shows the recall
  * as a step of its own, the key its page sent it with (`key`), what of it
  * its person typed (`typed`), the run its words rest on where another chat
- * of theirs asked it (`handed`), whether it was asked in Plan mode (`plan`),
+ * of theirs asked it (`handed`), the entry of the message it asks again, the
+ * first where that did too (`again`), whether it was asked in Plan mode (`plan`),
  * and the reactions it told the model of (`reactions`). Each read on its
  * own: one that doesn't parse is left out alone, never the others with it,
  * and a `typed` that doesn't says they typed nothing. Only the shape this
@@ -83,6 +85,7 @@ export const questionDataOf = (
   key?: string;
   typed?: string;
   handed?: string;
+  again?: number;
   plan?: true;
   reactions?: ToldReactions;
 } => {
@@ -97,6 +100,7 @@ export const questionDataOf = (
   const key = questionTextSchema.safeParse(field("key"));
   const typed = field("typed");
   const handed = questionTextSchema.safeParse(field("handed"));
+  const again = questionEntrySchema.safeParse(field("again"));
   const reactions = toldReactionsSchema.safeParse(field("reactions"));
   return {
     files: files.success ? files.data : [],
@@ -109,6 +113,7 @@ export const questionDataOf = (
       ? {}
       : { typed: typeof typed === "string" ? typed : "" }),
     ...(handed.success ? { handed: handed.data } : {}),
+    ...(again.success ? { again: again.data } : {}),
     ...(field("plan") === true ? { plan: true as const } : {}),
     ...(reactions.success ? { reactions: reactions.data } : {}),
   };

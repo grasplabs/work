@@ -97,6 +97,7 @@ import {
   routineIn,
   routinesIn,
   soulsIn,
+  takesWorkIn,
 } from "../teammate.ts";
 import type { ChatTeammate } from "../teammate.ts";
 import { ChatTranscript, messageIdOf } from "../transcript.ts";
@@ -731,6 +732,10 @@ export class AgentConversation {
         endRun: async (runId, status) => await this.#endRun(runId, status),
         turnGuard: async (personId) => await this.#guardOf(personId),
         teammate: async (personId) => await this.#teammateFor(personId),
+        // Only asked by a call of a turn, by when the facts are kept.
+        ownedBy: async (personId) => {
+          await this.ownedBy(personId);
+        },
         planWritten: (callId, over) => {
           this.planWritten(callId, over);
         },
@@ -3559,7 +3564,10 @@ export class AgentConversation {
     }
     const found = await this.#checked("chat.teammate_unchecked", async () => {
       try {
-        return { teammate: await chatTeammate(this.#env, personId, about.id) };
+        const teammate = await chatTeammate(this.#env, personId, about.id);
+        return {
+          teammate: { ...teammate, askedFirst: this.binding.askedFirst() },
+        };
       } catch (error) {
         if (isExpectedError(error)) {
           return { refused: error };
@@ -4088,6 +4096,7 @@ export class AgentConversation {
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
             ...routineIn(personal, scope, key),
+            ...takesWorkIn(teammate, personal, scope, isAskedKey(key)),
             ...helpersIn(
               souls,
               teammate,

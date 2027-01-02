@@ -26,6 +26,16 @@ export const catalogSourceSchema = z.enum(["native", "connector"]);
 
 export type CatalogSource = z.infer<typeof catalogSourceSchema>;
 
+const connectAppSchema = z.strictObject({
+  kind: z.literal("connect_app"),
+  source: catalogSourceSchema,
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(128),
+  offered: z.boolean(),
+  connected: z.boolean(),
+  canConnect: z.boolean(),
+});
+
 /**
  * A connection or custom MCP server the chat's agent proposed to add or
  * connect (`proposeAddMcp` / `proposeConnectApp`), verified by core against
@@ -39,6 +49,8 @@ export type CatalogSource = z.infer<typeof catalogSourceSchema>;
  * - `connect_app`: a catalog app to connect — links straight to its
  *   connector page. Offered, except that an admin's may be one hidden from
  *   everyone else (`offered: false`), as admins see those in the catalog.
+ * - `connect_one_of`: the apps any one of which does what they asked for, such
+ *   as read their mail.
  */
 export const chatConnectionProposalSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -65,14 +77,10 @@ export const chatConnectionProposalSchema = z.discriminatedUnion("kind", [
     offered: z.boolean(),
     connected: z.boolean(),
   }),
+  connectAppSchema,
   z.strictObject({
-    kind: z.literal("connect_app"),
-    source: catalogSourceSchema,
-    id: z.string().min(1).max(128),
-    name: z.string().min(1).max(128),
-    offered: z.boolean(),
-    connected: z.boolean(),
-    canConnect: z.boolean(),
+    kind: z.literal("connect_one_of"),
+    apps: z.array(connectAppSchema).min(2),
   }),
 ]);
 

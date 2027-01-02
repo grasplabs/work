@@ -290,6 +290,12 @@ export const reviewTask = {
 /** What the agent says once both were declined (`plansReview`). */
 export const reviewDeclined = "Neither was added.";
 
+/** What a new Soul makes of the work it is given, and says of it. */
+export const workTaken = {
+  role: "Email helper",
+  said: "Connect your mail here, then I can pick out what needs an answer today.",
+} as const;
+
 /** An answer with each kind of block Markdown draws beyond words (`answersInBlocks`). */
 const inBlocks = [
   "Here is the quarter at a glance.",
@@ -792,6 +798,17 @@ const workflow = ${JSON.stringify(readIn(said, besideWorkflow))};
       says(orderCheckSaid.changed),
     ],
   },
+  /**
+   * A new Soul told what it is for, by a press on the first answer it offers:
+   * it keeps that as its work. Which cards show with it is core's to say.
+   */
+  takesWork: {
+    opener: "Keep up with my email",
+    replies: [
+      calls("takeswork", "proposeConnectApp", { service: "email", app: null }),
+      says(workTaken.said),
+    ],
+  },
 } as const satisfies Record<string, ModelScript>;
 
 const textPartSchema = z.object({ type: z.literal("text"), text: z.string() });
@@ -874,18 +891,27 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
     ? says(JSON.stringify({ "tally.count": "7 in the picture" }))
     : undefined;
 
-const setupSchema = requestSchema.omit({ tools: true });
-const saidSchema = z.looseObject({ said: z.string() });
+/**
+ * How core's decision on what a new Soul is for begins its instructions
+ * (core's chat/teammate-work.ts).
+ */
+const workCheckOpening = "You decide whether one message gives ";
 
-/** What somebody said while they make a Soul, in core's `input`, is their answer as it stands (core's teammates/playbook.ts). */
-const tookAsAnswer = (input: string): Answer =>
-  says(
-    JSON.stringify({
-      changes: { name: null, what: null, way: null, when: null },
-      answer: saidSchema.parse(JSON.parse(input)).said,
-      question: null,
-    })
-  );
+/** That decision: only what opens `takesWork` gives it any. */
+export const workCheck = (body: unknown): Answer | undefined => {
+  const asked = JSON.stringify(body) ?? "";
+  return asked.includes(workCheckOpening)
+    ? says(
+        JSON.stringify({
+          theirs: true,
+          work: asked.includes(modelScripts.takesWork.opener),
+          beside: "",
+          role: workTaken.role,
+          starter: "answers",
+        })
+      )
+    : undefined;
+};
 
 /**
  * The scripted answer to a provider request's `body`: the next of the
@@ -913,34 +939,6 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
         noReplyReason: null,
       })
     );
-  }
-
-  if (JSON.stringify(body)?.includes("You set up a new Soul")) {
-    return says(
-      JSON.stringify({
-        role: "Customer questions",
-        starter: "answers",
-        playbook: [
-          "I answer customer questions. Quotes I leave to others.",
-          "- Write short and friendly.",
-          "- Ask me first when a date is asked for. Meanwhile answer the rest.",
-          "## Use when somebody wants to change their subscription",
-          "1. Ask which subscription it is.",
-          "## Good to know",
-          "- Which subscriptions there are:",
-        ].join("\n"),
-      })
-    );
-  }
-
-  const setup = setupSchema.safeParse(body);
-  if (setup.success) {
-    const { system, messages } = setup.data;
-    // A chat completion's instructions are its first message.
-    const told = textOf(system ?? messages[0]?.content);
-    if (told.startsWith("You are helping someone set up a Soul")) {
-      return tookAsAnswer(textOf(messages.at(-1)?.content));
-    }
   }
 
   const request = requestSchema.safeParse(body);

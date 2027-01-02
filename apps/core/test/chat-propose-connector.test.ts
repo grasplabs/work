@@ -90,7 +90,7 @@ const systemTextOf = (body: unknown): string => {
 
 /** What the tool answers `personId` for `app`: its refusal or its card. */
 const proposedTo = async (personId: string, app: string) => {
-  const step = toolStep("proposeConnectApp", { app });
+  const step = toolStep("proposeConnectApp", { service: "other", app });
   const { stub, chat, ask } = await chatOf(personId, step, says("Done."));
   await ask(`Connect ${app}`);
   const messages = await messagesOf(stub, chat.id, personId);
@@ -362,8 +362,8 @@ describe("proposing custom MCPs and app connections from chat", slow, () => {
     const member = await signedInWithRole(idp, "user");
     const { stub, chat, ask } = await chatOf(
       member.userId,
-      toolStep("proposeConnectApp", { app: "Linear" }),
-      toolStep("proposeConnectApp", { app: "Gmail" }),
+      toolStep("proposeConnectApp", { service: "other", app: "Linear" }),
+      toolStep("proposeConnectApp", { service: "email", app: "Gmail" }),
       says("You can connect both from the cards below.")
     );
 

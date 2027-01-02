@@ -57,6 +57,7 @@ import { ErrorText } from "../../errors/error-text.tsx";
 import { failureText } from "../../errors/error-words.ts";
 import { belowPhone } from "../../hooks/use-narrow.ts";
 import { humanized } from "../../humanized.ts";
+import { useRoleWords } from "../../teammates/jobs.ts";
 import type { CallableMember } from "../insert-action.ts";
 import type { Soul } from "../souls.ts";
 import type { ActionChoice, FileAction } from "../step-bindings.ts";
@@ -602,6 +603,7 @@ const useSoulRows = (
   onRead: () => void
 ): { rows: Row[]; states: Row[] } => {
   const { t } = useLingui();
+  const roleWords = useRoleWords();
   const group = t({ message: "Ask a Soul", context: "a workflow step" });
   const say = (label: string, more: Partial<Row> = {}): Row => ({
     value: "state:souls",
@@ -637,7 +639,7 @@ const useSoulRows = (
       return {
         value: `soul:${soul.teammateId}`,
         label: soul.name,
-        description: soul.role,
+        description: roleWords(soul.role),
         icon: kindIconOf("teammate"),
         app,
         tone: toneOf("teammate", app),

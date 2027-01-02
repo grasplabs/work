@@ -486,6 +486,32 @@ describe(ConnectorProposalCard, () => {
     );
   });
 
+  it("renders a card for each app of a connect_one_of proposal, each to its own page", async () => {
+    const app = {
+      kind: "connect_app",
+      source: "native",
+      offered: true,
+      connected: false,
+      canConnect: true,
+    } as const;
+    await renderCard({
+      kind: "connect_one_of",
+      apps: [
+        { ...app, id: "microsoft", name: "Microsoft 365" },
+        { ...app, id: "google", name: "Google Workspace" },
+      ],
+    });
+
+    expect(
+      ["Connect Microsoft 365", "Connect Google Workspace"].map((name) =>
+        decodeURIComponent(link(name)?.getAttribute("href") ?? "")
+      )
+    ).toStrictEqual([
+      "/connectors/native:microsoft",
+      "/connectors/native:google",
+    ]);
+  });
+
   it("renders a connect_app card inline inside ChatThread", async () => {
     const at = "2026-12-15T10:00:00.000Z";
     const messages: ChatMessage[] = [

@@ -12,6 +12,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { SoulHead } from "../souls/soul-head.tsx";
+import { useRoleWords } from "../teammates/jobs.ts";
 import { FieldHead } from "./field-parts.tsx";
 import type { Soul } from "./souls.ts";
 import { settled, useActions } from "./workflow-actions.ts";
@@ -46,6 +47,7 @@ export const SoulPicker = ({
 }) => {
   const { t } = useLingui();
   const actions = useActions();
+  const roleWords = useRoleWords();
   const [souls, setSouls] = useState<readonly Soul[] | "failed">();
   const onRead = useEffectEvent(
     async () => await settled(async () => (await actions?.souls()) ?? [])
@@ -119,7 +121,7 @@ export const SoulPicker = ({
         <SelectContent>
           {choices.map(({ teammateId, name, role, hue, shape }) => (
             <SelectItem
-              description={role}
+              description={roleWords(role)}
               key={teammateId}
               label={name}
               value={teammateId}

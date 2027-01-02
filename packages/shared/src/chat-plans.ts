@@ -14,10 +14,11 @@ import { askLine } from "./visible-text.ts";
  * (`proposePlan`): a page the team opens (an App), something that runs on
  * its own (a workflow), or both, each with a name and one plain sentence,
  * the connections each needs, and who gets it. Nothing new is made until
- * the person says Build it (`ChatsApi.build`). Of a Soul it looks
- * first at what the company has, asks {@link chatMakeLimits.soulQuestions}
- * question at most, then proposes it whole (`proposeSoul`), and makes it on
- * a yes (`ChatsApi.makeSoul`).
+ * the person says Build it (`ChatsApi.build`). Of a Soul it needs
+ * only the job, which it is told to ask for in words: it looks at what the
+ * company has, then proposes it whole (`proposeSoul`), and makes it on a yes
+ * (`ChatsApi.makeSoul`). Should it ask with answers to tap all the same,
+ * core takes at most {@link chatMakeLimits.soulQuestions} question there.
  */
 export const chatMakeLimits = {
   questions: 2,

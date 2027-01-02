@@ -16,6 +16,7 @@ import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { useAdmin } from "../hooks/use-admin.ts";
 import { useRequestStands, useStands } from "../teammates/draft-words.ts";
+import { useRoleWords } from "../teammates/jobs.ts";
 import { Routines, useRoutines } from "../teammates/routines.tsx";
 import { useDoes } from "../teammates/soul-does.ts";
 import { useReadAgain, writingPace } from "../teammates/sync.ts";
@@ -204,6 +205,7 @@ const Behind = ({
 const SoulPill = ({ soul, ...read }: ComponentProps<typeof Behind>) => {
   const { name, role } = soul;
   const does = useDoes(soul);
+  const roleWords = useRoleWords();
   return (
     <PillPanel
       action={
@@ -216,7 +218,7 @@ const SoulPill = ({ soul, ...read }: ComponentProps<typeof Behind>) => {
       look={soul}
       mood={soul.state === "paused" ? "paused" : "watching"}
       name={name}
-      role={role}
+      role={roleWords(role)}
     >
       <Behind key={soul.teammateId} soul={soul} {...read} />
     </PillPanel>

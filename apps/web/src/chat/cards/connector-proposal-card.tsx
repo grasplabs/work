@@ -310,7 +310,7 @@ const ConnectAppCard = ({ proposal }: { proposal: ConnectAppProposal }) => {
   );
 };
 
-/** Inline chat card for adding a custom MCP server or connecting an app. */
+/** Inline chat card for adding a custom MCP server or connecting an app; one for each of several. */
 export const ConnectorProposalCard = ({
   proposal,
 }: {
@@ -321,6 +321,11 @@ export const ConnectorProposalCard = ({
   }
   if (proposal.kind === "existing_mcp") {
     return <ExistingMcpCard proposal={proposal} />;
+  }
+  if (proposal.kind === "connect_one_of") {
+    return proposal.apps.map((app) => (
+      <ConnectAppCard key={connectorKey(app.source, app.id)} proposal={app} />
+    ));
   }
   return <ConnectAppCard proposal={proposal} />;
 };
