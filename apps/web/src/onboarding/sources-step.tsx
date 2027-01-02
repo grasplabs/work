@@ -2,7 +2,7 @@ import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { ContextWords } from "@grasp-os/shared/onboarding-context";
 import { Button } from "@grasp-os/ui/components/button";
-import { CheckIcon, FileIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { CheckIcon, FileIcon, Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n, MessageDescriptor } from "@lingui/core";
@@ -28,13 +28,13 @@ import { face } from "../interview/face.stylex.ts";
 import { fits } from "../interview/talk.stylex.ts";
 import { useConnectionReturn } from "./connection-return.ts";
 import { ConnectorSearch } from "./connector-search.tsx";
-import { CardStep, Under } from "./setup-card.tsx";
+import { pane } from "./pane.ts";
+import { CardStep } from "./setup-card.tsx";
 import { sourcesFor } from "./setup.ts";
 import type { DocumentSource } from "./setup.ts";
 import { namedPlaces, sourceLogo } from "./source-logos.ts";
 import type { SetupData, StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
-import { SupportLink } from "./support-link.tsx";
 
 // Where the documents live: the places, those of the company's sign-in
 // and those the kickoff named first, each a logo pressed to note it; where
@@ -105,6 +105,7 @@ const styles = stylex.create({
     boxShadow: `inset 0 0 0 2px ${face.pill}`,
     backgroundColor: { default: "#ffffff", [media.forcedColors]: "Canvas" },
   },
+  other: { minHeight: "44px", marginBlockStart: space["1"] },
   // A logo whole, never cut to its round: Notion's corners went missing so.
   logo: {
     display: "block",
@@ -478,20 +479,15 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     <CardStep
       body={t`Pick what you use, so I can learn how you work. I only read what you share with me.`}
       end={
-        <>
-          <Button
-            onClick={() => {
-              void onward();
-            }}
-          >
-            {noted.length === 0 && wanted.length === 0
-              ? t`Skip for now`
-              : t`Continue`}
-          </Button>
-          <Under>
-            <SupportLink page="documents">{t`More about these connections`}</SupportLink>
-          </Under>
-        </>
+        <Button
+          onClick={() => {
+            void onward();
+          }}
+        >
+          {noted.length === 0 && wanted.length === 0
+            ? t`Skip for now`
+            : t`Continue`}
+        </Button>
       }
       spoken={t`Where do you keep your documents and notes? Pick what you use. If I can connect it now, its sign-in opens right away. The rest I note down, and we connect it later. I only read what you share with me.`}
       title={t`Where do you keep your files?`}
@@ -568,18 +564,21 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             </Place>
           );
         })}
-        <Place
-          name={t`Something else`}
-          onPress={() => {
-            // Nothing to search before connect has said what it offers.
-            if (connectors !== null) {
-              setSearching(true);
-            }
-          }}
-        >
-          <Icon icon={PlusIcon} />
-        </Place>
       </ul>
+      {/* On a line of its own under them all, so it never stands alone in a row of theirs. */}
+      <button
+        onClick={() => {
+          // Nothing to search before connect has said what it offers.
+          if (connectors !== null) {
+            setSearching(true);
+          }
+        }}
+        type="button"
+        {...stylex.props(pane.tile, pane.lifts, styles.other, focusRing)}
+      >
+        <Icon icon={SearchIcon} />
+        {t`Search for something else`}
+      </button>
       <TopError>{failure}</TopError>
       <TopError action={{ label: t`Try again`, run: retry }}>
         {notRead ?? null}

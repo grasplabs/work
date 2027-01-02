@@ -88,6 +88,12 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     left = documentsLeft.one;
   }
   useLeaving(left);
+  let wayOn = t`Continue`;
+  if (sending) {
+    wayOn = t`One moment, I’m reading…`;
+  } else if (kept.length === 0 && coming.length === 0) {
+    wayOn = t`Skip for now`;
+  }
   const change = (file: File, to: Partial<Sending> | null) => {
     setComing((now) =>
       to === null
@@ -152,15 +158,15 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
   return (
     <CardStep
       end={
+        // While he reads, the way on is a quiet grey: the row of the file says what goes on.
         <Button
+          disabled={sending}
           onClick={() => {
             void onward();
           }}
-          status={sending ? "loading" : "idle"}
+          variant={sending ? "secondary" : "default"}
         >
-          {kept.length === 0 && coming.length === 0
-            ? t`Skip for now`
-            : t`Continue`}
+          {wayOn}
         </Button>
       }
       spoken={t`Do you have anything on paper about how you work? A process, an onboarding guide or a price list, for example. Drop it here and I’ll read it before I talk to your people. Then I don’t have to ask them what’s already written down.`}

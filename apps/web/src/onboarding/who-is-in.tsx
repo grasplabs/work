@@ -3,10 +3,17 @@ import type { Roster } from "@grasp-os/shared/onboarding";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { LeadStar } from "./lead-star.tsx";
 import { useBackToRow, useFocusedList } from "./open-team.ts";
 import { pane } from "./pane.ts";
 import { teamRowsOf } from "./people-picks.ts";
-import { Capped, ledByNames, rows, TeamLine } from "./people-rows.tsx";
+import {
+  AboutPerson,
+  Capped,
+  ledByNames,
+  rows,
+  TeamLine,
+} from "./people-rows.tsx";
 
 // Who Grasp has, on the company step: every team with how many are in it
 // and who leads it, and behind a press the people themselves. Only to look
@@ -99,12 +106,13 @@ export const TeamIn = ({
                 <span {...stylex.props(pane.cut)}>
                   {person.name === "" ? t`Erased` : person.name}
                 </span>
-                <span {...stylex.props(pane.small, pane.cut)}>
-                  {person.title || person.email}
-                </span>
+                <AboutPerson person={person} />
               </span>
               {led.has(person.id) ? (
-                <span {...stylex.props(pane.small)}>{t`Team lead`}</span>
+                <span {...stylex.props(rows.lead)}>
+                  <LeadStar on />
+                  {t`Team lead`}
+                </span>
               ) : null}
             </li>
           )}

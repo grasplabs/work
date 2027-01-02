@@ -47,7 +47,7 @@ import { aiDraft, orgConfirmed, orgDraft, planDraft } from "./setup-drafts.ts";
 // way on, pressed twice at once, goes one step on. And leads confirmed before
 // on the page, which are sent again only once their teams were erased from
 // the Brain. And Enter on the header's language menu, which is the menu's
-// alone; the erasing offered on the welcome's second screen too; and a large
+// alone; the erasing offered under More on every screen; and a large
 // company all in one team, searched as any other.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -306,6 +306,34 @@ const opened = async (
       });
       await settled();
     },
+    /** What the header's More offers, opened and shut again; with `pick`, that one of it pressed. */
+    more: async (pick?: string): Promise<string[]> => {
+      await act(async () => {
+        const more = button("More");
+        more?.focus();
+        more?.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })
+        );
+        await Promise.resolve();
+      });
+      await settled();
+      const items = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ];
+      const names = items.map((each) => each.textContent ?? "");
+      await act(async () => {
+        if (pick === undefined) {
+          document.activeElement?.dispatchEvent(
+            new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
+          );
+        } else {
+          items.find((each) => each.textContent === pick)?.click();
+        }
+        await Promise.resolve();
+      });
+      await settled();
+      return names;
+    },
     /** Enter on the item named `name` of the menu that is open. */
     enterOn: async (name: string): Promise<void> => {
       const item = [
@@ -505,7 +533,7 @@ describe("the leads confirmed before on the page", () => {
     await page.press("Continue");
     const unchanged = page.asked.confirms;
     await page.goTo("welcome");
-    await page.press("Erase your teams from your Brain");
+    await page.more("Erase your teams from your Brain");
     await page.agree();
     await page.goTo("leads");
     await page.press("Continue");
@@ -574,7 +602,13 @@ describe("Enter in the header's language menu", () => {
   });
 });
 
-describe("the erasing offered on the welcome", () => {
+/** What of it can be erased, by the items of More. */
+const offers = (names: string[]) => ({
+  kickoff: names.includes("Forget our first conversation"),
+  teams: names.includes("Erase your teams from your Brain"),
+});
+
+describe("the erasing offered under More", () => {
   beforeEach(() => {
     forgetAll();
     setVoiceOn(false);
@@ -583,7 +617,7 @@ describe("the erasing offered on the welcome", () => {
 
   afterEach(forgetAll);
 
-  it("is there still once the language was picked and the admin comes back", async () => {
+  it("is there on every screen, says how it went, and is gone for what was erased", async () => {
     const page = await opened(withTeam, "welcome", undefined, {
       ...view,
       kickoff: "in",
@@ -591,24 +625,21 @@ describe("the erasing offered on the welcome", () => {
     });
     await page.press("English");
     await page.press("Let’s start");
-    await page.press("Back");
-    const back = {
-      step: page.step(),
-      hello: page.button("Let’s start") !== undefined,
-      kickoff: page.button("Forget our first conversation") !== undefined,
-    };
-    await page.press("Erase your teams from your Brain");
+    const before = await page.more("Erase your teams from your Brain");
+    await page.agree();
+    const said = document.body.textContent?.includes(
+      "Your Brain keeps nothing of your teams"
+    );
+    // Shut again, on the button that says so.
     await page.agree();
     expect({
-      ...back,
-      offered: page.button("Erase your teams from your Brain") !== undefined,
-      said: page.words().includes("Your Brain keeps nothing of your teams"),
+      before: offers(before),
+      said,
+      after: offers(await page.more()),
     }).toStrictEqual({
-      step: "welcome",
-      hello: true,
-      kickoff: true,
-      offered: false,
+      before: { kickoff: true, teams: true },
       said: true,
+      after: { kickoff: true, teams: false },
     });
   });
 });

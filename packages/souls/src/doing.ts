@@ -55,7 +55,8 @@ export type Trick =
   | "giggle"
   | "peek"
   | "sigh"
-  | "thanks";
+  | "thanks"
+  | "wink";
 
 /** What it does then, one after the other, and how long it waits between two, in seconds: at least, and how much longer at most. */
 export const rounds: Record<

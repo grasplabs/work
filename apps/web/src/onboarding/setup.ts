@@ -247,7 +247,7 @@ export const afterAi = (
   return path[Math.max(asked, next)] ?? path[next];
 };
 
-/** What this browser keeps of an admin's onboarding: the furthest step they reached, and the message they wrote. */
+/** What this browser keeps of an admin's onboarding: the furthest step they reached, and the message they wrote, its day marked rather than in words (team-step.tsx). */
 export interface Kept {
   reached: number;
   message: string | null;

@@ -6,13 +6,14 @@ import {
   ChevronRightIcon,
   Icon,
   MinusIcon,
-  StarIcon,
 } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactElement } from "react";
 
 import { formatList } from "../format.ts";
@@ -47,6 +48,14 @@ export const rows = stylex.create({
   },
   /** One with nothing to press. */
   plain: { paddingInline: "12px" },
+  /** That someone leads the team: the star and its words, as on the button that marks them. */
+  lead: {
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    flexShrink: 0,
+    fontSize: font.textSm,
+  },
 });
 
 const styles = stylex.create({
@@ -122,7 +131,7 @@ const styles = stylex.create({
     },
   },
   lead: { display: "flex", alignItems: "center", gap: "4px", minWidth: 0 },
-  starMark: { flexShrink: 0, fontSize: "13px", color: "#7a70e0" },
+  starMark: { display: "flex", flexShrink: 0, [iconVars.size]: "14px" },
   count: {
     flexShrink: 0,
     color: face.soft,
@@ -180,6 +189,7 @@ export const RoundBox = ({
   ticked,
   place,
   label,
+  id,
   onTicked,
 }: {
   ticked: Ticked;
@@ -187,11 +197,14 @@ export const RoundBox = ({
   place: number;
   /** Its name, where no label around it gives one. */
   label?: string;
+  /** What the label that names it points to. */
+  id?: string;
   onTicked: (on: boolean) => void;
 }) => {
   const { full, deep } = teamLight(place);
   return (
     <button
+      id={id}
       aria-checked={ticked}
       {...(label !== undefined && { "aria-label": label })}
       onClick={() => {
@@ -214,17 +227,26 @@ export const RoundBox = ({
   );
 };
 
+/** How many of a team's leads are named under it: two fit on its line, the rest is counted. */
+const leadsNamed = 2;
+
 /** What stands under a team's name: who leads it, by name, the first first; empty while nobody does. */
 export const ledByNames = (
   team: RosterTeam,
   people: readonly RosterPerson[]
-): string =>
-  formatList(
-    leadsOfTeam(team).flatMap((id) => {
-      const lead = people.find((person) => person.id === id);
-      return lead === undefined || lead.name === "" ? [] : [lead.name];
-    })
-  );
+): string => {
+  const names = leadsOfTeam(team).flatMap((id) => {
+    const lead = people.find((person) => person.id === id);
+    return lead === undefined || lead.name === "" ? [] : [lead.name];
+  });
+  const more = names.length - leadsNamed;
+  return more > 0
+    ? formatList([
+        ...names.slice(0, leadsNamed),
+        plural(more, { one: "# more", other: "# more" }),
+      ])
+    : formatList(names);
+};
 
 /** A team by its name, its leads and how many are in it: a press opens it, where it can be opened. */
 export const TeamLine = ({
@@ -251,7 +273,7 @@ export const TeamLine = ({
         {under === "" ? null : (
           <span {...stylex.props(pane.small, styles.lead)}>
             <span {...stylex.props(styles.starMark)}>
-              <Icon icon={StarIcon} />
+              <LeadStar on />
             </span>
             <span {...stylex.props(pane.cut)}>{under}</span>
           </span>
@@ -324,6 +346,25 @@ export const TeamRow = ({
   );
 };
 
+/** What stands under a person's name: what they do there, and their address, whole as far as it fits. */
+export const AboutPerson = ({
+  person: { title, email },
+  team = null,
+}: {
+  person: Pick<RosterPerson, "email" | "title">;
+  /** Their team, while people of more than one stand together. */
+  team?: string | null;
+}) => {
+  const first = team ?? title;
+  return first === "" && email === "" ? null : (
+    <span {...stylex.props(pane.small, pane.about)}>
+      {first === "" ? null : <span {...stylex.props(pane.cut)}>{first}</span>}
+      {first === "" || email === "" ? null : <span aria-hidden="true">·</span>}
+      {email === "" ? null : <span {...stylex.props(pane.whole)}>{email}</span>}
+    </span>
+  );
+};
+
 /** One person: their box takes them in or out, the star marks them as their team's lead. */
 const PersonRow = ({
   person,
@@ -340,32 +381,30 @@ const PersonRow = ({
   onPicks: (picks: Picks) => void;
 }) => {
   const { t } = useLingui();
+  const box = useId();
   const taking = takesPart(picks, person);
   const lead = leads(picks, person);
   const name = person.name === "" ? t`Erased` : person.name;
-  const about = [person.title || person.email, teamName]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <li {...stylex.props(rows.row)}>
-      <label {...stylex.props(styles.person)}>
+      <label htmlFor={box} {...stylex.props(styles.person)}>
         <RoundBox
+          id={box}
           onTicked={(on) => {
             onPicks(withTaking(picks, new Set([person.id]), on));
           }}
           place={place}
           ticked={taking}
         />
-        <span {...stylex.props(pane.words)}>
+        <span {...stylex.props(pane.words, pane.grow)}>
           <span {...stylex.props(pane.cut)}>{name}</span>
-          {about === "" ? null : (
-            <span {...stylex.props(pane.small, pane.cut)}>{about}</span>
-          )}
+          <AboutPerson person={person} team={teamName} />
         </span>
       </label>
       <button
         aria-label={t`${name} leads the team`}
         aria-pressed={lead}
+        data-lead=""
         onClick={() => {
           onPicks(withLead(picks, person.id, !lead));
         }}

@@ -2,7 +2,6 @@ import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -11,9 +10,8 @@ import {
   AlertDialogTitle,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
-import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
@@ -23,30 +21,8 @@ import { TopError } from "../frame/top-error.tsx";
 import { windowTitle } from "./room-windows.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 
-const styles = stylex.create({
-  // Under the welcome's centred words, on the same middle.
-  centred: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: space[2],
-    textAlign: "center",
-  },
-});
-
-/**
- * The welcome's button that erases something Grasp keeps, for good: the
- * kickoff (forget-kickoff.tsx) or the teams in the Brain
- * (forget-teams.tsx). Only once confirmed, for it can't be undone. Core
- * answers once all of it is gone; when it is still being erased, core
- * finishes that by itself, and the page says so.
- */
-export const EraseButton = ({
-  held,
-  erase,
-  unfinished,
-  words,
-}: {
+/** Something Grasp keeps that the admin can have erased for good, and what is said of it. */
+export interface Erasure {
   /** Whether core still holds it, is erasing it, or has nothing of it. */
   held: OnboardingView["kickoff"];
   erase: (session: Session) => Promise<void>;
@@ -60,11 +36,27 @@ export const EraseButton = ({
     erased: string;
     erasing: string;
   };
+}
+
+/**
+ * The window in which the admin has it erased, for good: only once
+ * confirmed, for it can't be undone. Core answers once all of it is gone;
+ * when it is still being erased, core finishes that by itself. Either way
+ * the window stays, and says so.
+ */
+export const EraseWindow = ({
+  erasure: { held, erase, unfinished, words },
+  open,
+  onOpenChange,
+}: {
+  erasure: Erasure;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) => {
+  const { t } = useLingui();
   const { run, busy, failure } = useCoreAction();
   const refresh = useRefresh();
   const [refreshing, setRefreshing] = useState(false);
-  const [open, setOpen] = useState(false);
   const [erased, setErased] = useState(false);
   const confirmed = async (): Promise<void> => {
     const outcome = await run(async (session) => {
@@ -85,55 +77,50 @@ export const EraseButton = ({
     announce(words[outcome]);
     await refreshWhileBusy(refresh, setRefreshing);
   };
+  // Said until core holds it again: then the erase is offered again.
+  let said: string | null = null;
   if (held === "erasing") {
-    return (
-      <div {...stylex.props(styles.centred)}>
-        <Text size="sm">{words.erasing}</Text>
-      </div>
-    );
-  }
-  if (held === null) {
-    // Said until core holds it again: then the erase is offered again.
-    return erased ? (
-      <div {...stylex.props(styles.centred)}>
-        <Text size="sm">{words.erased}</Text>
-      </div>
-    ) : null;
+    said = words.erasing;
+  } else if (held === null && erased) {
+    said = words.erased;
   }
   return (
-    <div {...stylex.props(styles.centred)}>
-      <Button
-        disabled={busy || refreshing}
-        onClick={() => {
-          setOpen(true);
-        }}
-        size="sm"
-        variant="link"
-      >
-        {words.offer}
-      </Button>
+    <>
       <TopError>{failure}</TopError>
-      <AlertDialog onOpenChange={setOpen} open={open}>
+      <AlertDialog onOpenChange={onOpenChange} open={open}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              <span {...stylex.props(windowTitle.serif)}>{words.title}</span>
+              <span {...stylex.props(windowTitle.serif)}>
+                {said === null ? words.title : words.offer}
+              </span>
             </AlertDialogTitle>
-            <AlertDialogDescription>{words.body}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {said ?? words.body}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel />
-            <AlertDialogAction
-              action={() => {
-                void confirmed();
-              }}
-              variant="destructive"
-            >
-              {words.confirm}
-            </AlertDialogAction>
+            {said === null ? (
+              <>
+                <AlertDialogCancel disabled={busy || refreshing} />
+                {/* A Button, not the window's own answer: the window stays, to say how it went. */}
+                <Button
+                  onClick={() => {
+                    void confirmed();
+                  }}
+                  size="sm"
+                  status={busy || refreshing ? "loading" : "idle"}
+                  variant="destructive"
+                >
+                  {words.confirm}
+                </Button>
+              </>
+            ) : (
+              <AlertDialogCancel>{t`Done`}</AlertDialogCancel>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 };

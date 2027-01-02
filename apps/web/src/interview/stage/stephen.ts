@@ -39,6 +39,11 @@ export const NARROW = 760;
 export const paneWide = (width: number) =>
   Math.round(Math.min(470, width * 0.38));
 
+/** How wide the card beside him is, where it isn't as wide as the transcript. */
+let beside: number | null = null;
+/** How wide what stands beside him is, in a window of `width`. */
+export const cardWide = (width: number): number => beside ?? paneWide(width);
+
 interface Box {
   x: number;
   y: number;
@@ -74,6 +79,8 @@ let panel: HTMLElement | null = null;
 let gap: Gap | null = null;
 /** What he is to do at a time of the room's own. */
 let later: { at: number; run: () => void }[] = [];
+/** What he did last in answer to something chosen. */
+let answered: Trick | null = null;
 /** Which mood comes next while he waits; none while he doesn't. */
 let waiting: number | null = null;
 
@@ -129,7 +136,7 @@ interface Spot {
 }
 /** How large he is across from them, where the transcript leaves him room. */
 const facingIn = (width: number, height: number) =>
-  Math.min(height * 1.08, (width - paneWide(width)) * 0.87);
+  Math.min(height * 1.08, (width - cardWide(width)) * 0.87);
 /** How much of him, from his top, is his head: that much is in sight over the cards. */
 const headShare = 0.36;
 /** Lower than this the room is too small for a head. */
@@ -166,7 +173,7 @@ const besidePane: Record<
     const size = facingIn(width, height);
     const top = (height - 100 - size * 0.74) * 0.55;
     return {
-      x: (width - paneWide(width)) / 2,
+      x: (width - cardWide(width)) / 2,
       size,
       top: Math.max(height * 0.15, top),
     };
@@ -361,6 +368,19 @@ export const stephen = {
   acts: (what: Trick, hand?: "L" | "R"): void => {
     says(what, hand);
   },
+  /** He does that once, unless he is still doing something: whether he did. */
+  answers: (what: Trick): boolean => {
+    if (
+      figure === null ||
+      reducedMotion() ||
+      (answered !== null && figure.act === answered)
+    ) {
+      return false;
+    }
+    answered = what;
+    says(what);
+    return true;
+  },
   /** He does all of these, each so many seconds from now. */
   soon: (
     ...all: readonly (readonly [seconds: number, run: () => void])[]
@@ -431,8 +451,9 @@ export const stephen = {
     seated();
     wake();
   },
-  /** The panel is another size: he makes way for it. */
-  settles: (): void => {
+  /** The card beside him is another size, or none stands there (null): he makes way for it. */
+  besides: (wide: number | null): void => {
+    beside = wide;
     seated();
     wake();
   },

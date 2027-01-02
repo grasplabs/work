@@ -55,7 +55,7 @@ test("an admin whose company's flow is the AI step alone makes that one choice a
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/setup");
     await expect(
-      page.getByRole("heading", { name: "Which AI should I run on?" })
+      page.getByRole("heading", { name: /^Grasp runs on/u })
     ).toBeVisible();
     await page.getByRole("button", { name: "Continue" }).click();
 
@@ -376,7 +376,7 @@ test("a company that goes through no onboarding is open at once, and its admin i
     await page.goto("/setup");
     await page.waitForURL((url) => url.pathname === "/");
     await expect(
-      page.getByRole("heading", { name: "Which AI should I run on?" })
+      page.getByRole("heading", { name: /^(?:Grasp runs on|Which AI)/u })
     ).toHaveCount(0);
   } finally {
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });

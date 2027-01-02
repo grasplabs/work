@@ -258,13 +258,16 @@ describe("the AI step", () => {
     const unknown = said("ai", { ai: null });
     expect({
       // Asked for a key: the step says so (the providers stand on the page, with no card titled for it).
-      asked: [asked.includes("Paste an API key"), asked.includes("Continue")],
+      asked: [
+        asked.includes("paste your company’s API key"),
+        asked.includes("Continue"),
+      ],
       ready: [
-        ready.includes("Your API key is connected"),
+        ready.includes("Grasp runs on Anthropic"),
         ready.includes("Continue"),
       ],
       unknown: [
-        unknown.includes("Paste an API key"),
+        unknown.includes("paste your company’s API key"),
         unknown.includes("Continue"),
       ],
     }).toStrictEqual({
@@ -318,50 +321,8 @@ describe("the AI step", () => {
   });
 });
 
-/** What the welcome says of the company's teams in the Brain. */
-const teamsOnWelcome = (teamsInBrain: OnboardingView["teamsInBrain"]) => {
-  const markup = drawn("welcome", { teamsInBrain });
-  return {
-    offer: markup.includes("Erase your teams from your Brain"),
-    erasing: markup.includes("I’m erasing your teams from your Brain"),
-  };
-};
-
 describe("the welcome", () => {
-  it("offers to forget the kickoff while it is in, and says when its erasure finishes by itself", () => {
-    const offer = "Forget our first conversation";
-    const erasing = "I’m still clearing what I learned from it";
-    const shown = (kickoff: OnboardingView["kickoff"]) => {
-      const markup = drawn("welcome", { kickoff });
-      return {
-        offer: markup.includes(offer),
-        erasing: markup.includes(erasing),
-      };
-    };
-    expect({
-      in: shown("in"),
-      erasing: shown("erasing"),
-      none: shown(null),
-    }).toStrictEqual({
-      in: { offer: true, erasing: false },
-      erasing: { offer: false, erasing: true },
-      none: { offer: false, erasing: false },
-    });
-  });
-
-  it("offers to erase the company's teams from the Brain while it holds them, and says when that finishes by itself", () => {
-    expect({
-      in: teamsOnWelcome("in"),
-      erasing: teamsOnWelcome("erasing"),
-      none: teamsOnWelcome(null),
-    }).toStrictEqual({
-      in: { offer: true, erasing: false },
-      erasing: { offer: false, erasing: true },
-      none: { offer: false, erasing: false },
-    });
-  });
-
-  it("keeps both erasure controls reachable when returning to the welcome after picking a language", async () => {
+  it("greets the admin who returns to the welcome after picking a language, with no language to pick", async () => {
     const data: SetupData = {
       admin: "Ada",
       company: null,
@@ -419,7 +380,7 @@ describe("the welcome", () => {
       await act(async () => {
         english.click();
         await vi.waitFor(() => {
-          expect(host.textContent).toContain("Hi Ada, shall we set up Grasp?");
+          expect(host.textContent).toContain("Hi Ada, let’s set up Grasp.");
         });
       });
     } finally {
@@ -430,26 +391,11 @@ describe("the welcome", () => {
     }
 
     // Returning to the welcome step later in the same visit shows the greeting, not the language picker.
-    const returned = drawn("welcome", { kickoff: "in", teamsInBrain: "in" });
-    const erasing = drawn("welcome", {
-      kickoff: "erasing",
-      teamsInBrain: "erasing",
-    });
+    const returned = drawn("welcome", {});
     expect({
-      greeting: returned.includes("Hi Ada, shall we set up Grasp?"),
-      kickoff: returned.includes("Forget our first conversation"),
-      teams: returned.includes("Erase your teams from your Brain"),
-      kickoffErasing: erasing.includes(
-        "I’m still clearing what I learned from it"
-      ),
-      teamsErasing: erasing.includes("I’m erasing your teams from your Brain"),
-    }).toStrictEqual({
-      greeting: true,
-      kickoff: true,
-      teams: true,
-      kickoffErasing: true,
-      teamsErasing: true,
-    });
+      greeting: returned.includes("Hi Ada, let’s set up Grasp."),
+      languages: returned.includes("English"),
+    }).toStrictEqual({ greeting: true, languages: false });
   });
 });
 

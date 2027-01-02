@@ -149,7 +149,7 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   // Which AI Grasp runs on comes first: the stack's providers are
   // connected and a model is chosen (e2e/people.ts), so it goes on.
   await expect(
-    page.getByRole("heading", { name: "Which AI should I run on?" })
+    page.getByRole("heading", { name: /^Grasp runs on/u })
   ).toBeVisible();
   await readOn(page, page.getByRole("button", { name: "Continue" }));
   await page.getByRole("button", { name: "Continue" }).click();

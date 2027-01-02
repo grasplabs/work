@@ -113,9 +113,10 @@ export const ReadyStep = ({
           ? t`That’s everything I need from you. Grasp opens for you and your team soon.`
           : t`That’s everything I need from you. You can start using Grasp now.`
       }
+      wide
       title={admin === "" ? t`All set.` : t`All set, ${admin}.`}
     >
-      <WhenList items={next} label={t`What happens next`} />
+      <WhenList items={next} label={t`What happens next`} wide />
     </CardStep>
   );
 };

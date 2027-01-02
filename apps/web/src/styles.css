@@ -331,6 +331,101 @@
 }
 
 /*
+ * The setup opening the platform (`setup-opens`, navigation.ts
+ * `opensPlatform`): one movement of a second. The card lets go of its words
+ * and glides, as the white sheet it is, into Chat's message box, closing to
+ * its shape; behind it Stephen's room dissolves into the page, and the
+ * sidebar comes in from its side once the card is on its way. What the box
+ * holds comes last, as the sheet under it goes, so no words are ever
+ * stretched or read through each other. Where there is no box to go to, the
+ * sheet only goes.
+ */
+:root:active-view-transition-type(setup-opens) [data-setup-card],
+:root:active-view-transition-type(setup-opens)
+  [data-slot="chat-start-ask"]
+  :is(fieldset:has([contenteditable]), [data-slot="no-provider-box"]) {
+  view-transition-name: setup-card;
+}
+
+:root:active-view-transition-type(setup-opens) [data-slot="sidebar"] {
+  view-transition-name: setup-sidebar;
+}
+
+:root:active-view-transition-type(setup-opens)::view-transition-old(root) {
+  animation-duration: 560ms;
+}
+
+:root:active-view-transition-type(setup-opens)::view-transition-new(root) {
+  animation-delay: 300ms;
+  animation-duration: 500ms;
+  animation-fill-mode: both;
+}
+
+::view-transition-group(setup-card) {
+  z-index: 1;
+  animation-duration: 800ms;
+  animation-timing-function: cubic-bezier(0.5, 0, 0.1, 1);
+}
+
+/* From the white of the card's glass, which stays light in the dark too, to the page's own. */
+@keyframes setup-sheet-goes {
+  from {
+    background-color: rgb(246 242 251);
+    box-shadow: 0 16px 48px -16px rgb(60 40 120 / 0.32);
+  }
+
+  70% {
+    background-color: var(--damsko-card);
+    box-shadow: 0 8px 32px -12px rgb(60 40 120 / 0.28);
+  }
+
+  to {
+    background-color: transparent;
+    box-shadow: 0 8px 32px -12px transparent;
+  }
+}
+
+::view-transition-image-pair(setup-card) {
+  overflow: clip;
+  border-radius: 24px;
+  animation: setup-sheet-goes 900ms linear both;
+}
+
+/* Fades of their own, as the browser's adds the two up, which on a white sheet is white at once. */
+@keyframes setup-words-go {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes setup-box-comes {
+  from {
+    opacity: 0;
+  }
+}
+
+::view-transition-old(setup-card) {
+  animation: setup-words-go 220ms var(--damsko-ease-in-out) both;
+  block-size: auto;
+}
+
+::view-transition-new(setup-card) {
+  animation: setup-box-comes 300ms var(--damsko-ease-in-out) 460ms both;
+  block-size: auto;
+}
+
+@keyframes setup-sidebar-comes {
+  from {
+    opacity: 0;
+    translate: -32px 0;
+  }
+}
+
+::view-transition-new(setup-sidebar) {
+  animation: setup-sidebar-comes 600ms var(--damsko-ease) 250ms both;
+}
+
+/*
  * The chat going full screen and back beside the page (chat/chat-layout.ts
  * `expandChat`) is one view transition of its own type, so the move is one
  * gesture: the chat's card grows from its place beside the page over the

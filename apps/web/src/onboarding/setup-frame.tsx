@@ -7,6 +7,7 @@ import {
 } from "@grasp-os/ui/components/dropdown-menu";
 import {
   ArrowLeftIcon,
+  CircleHelpIcon,
   EllipsisIcon,
   Icon,
   LogOutIcon,
@@ -50,6 +51,8 @@ import { roomWindows } from "./room-windows.ts";
 import { SetupCard } from "./setup-card.tsx";
 import type { SetupStep } from "./setup.ts";
 import { StartOver } from "./start-over.tsx";
+import { useWhatIsKept } from "./what-is-kept.tsx";
+import type { Erasable } from "./what-is-kept.tsx";
 
 // The room the setup is done in, full screen, outside the app: Stephen
 // across from the admin, as he sits in everyone's interview
@@ -174,35 +177,56 @@ export const useLeave = (): (() => Promise<void>) => {
   };
 };
 
-/** What is seldom needed: his voice, and the way out. */
-const More = () => {
+/** What each connection to files reads and never reads, and how to take it away again: on Grasp's support site. */
+const aboutConnections = "https://support.joingrasp.com/connections/documents";
+
+/** What is seldom needed: his voice, more about what a screen connects, what can be erased, and the way out. */
+const More = ({
+  kept,
+  screen,
+}: {
+  kept: Erasable;
+  screen: SetupStep | undefined;
+}) => {
   const { t } = useLingui();
+  const { items, windows } = useWhatIsKept(kept);
   const { heard, name, onSwitch } = useSound();
   const leave = useLeave();
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button aria-label={t`More`} size="icon" variant="ghost">
-          <Icon icon={EllipsisIcon} />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          icon={heard ? VolumeIcon : VolumeOffIcon}
-          onSelect={onSwitch}
-        >
-          {name}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          icon={LogOutIcon}
-          onSelect={() => {
-            void leave();
-          }}
-        >
-          {t`Leave for now`}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button aria-label={t`More`} size="icon" variant="ghost">
+            <Icon icon={EllipsisIcon} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            icon={heard ? VolumeIcon : VolumeOffIcon}
+            onSelect={onSwitch}
+          >
+            {name}
+          </DropdownMenuItem>
+          {screen === "sources" ? (
+            <DropdownMenuItem asChild icon={CircleHelpIcon}>
+              <a href={aboutConnections} rel="noreferrer" target="_blank">
+                {t`How connecting your files works`}
+              </a>
+            </DropdownMenuItem>
+          ) : null}
+          {items}
+          <DropdownMenuItem
+            icon={LogOutIcon}
+            onSelect={() => {
+              void leave();
+            }}
+          >
+            {t`Leave for now`}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {windows}
+    </>
   );
 };
 
@@ -242,6 +266,8 @@ const Dots = ({
     </span>
   );
 };
+
+const nothingKept: Erasable = { kickoff: null, teamsInBrain: null };
 
 /** What he feels on each screen, and the room with him. */
 const feelings = {
@@ -310,6 +336,7 @@ export const SetupFrame = ({
   screen,
   index = 0,
   language = true,
+  kept = nothingKept,
   children,
 }: {
   ways: Ways;
@@ -321,6 +348,8 @@ export const SetupFrame = ({
   index?: number;
   /** The language in the header: not on the screen that asks for it. */
   language?: boolean;
+  /** What Grasp keeps that the admin can have erased; nothing on the wait at the end. */
+  kept?: Erasable;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -395,7 +424,7 @@ export const SetupFrame = ({
         <span {...stylex.props(styles.tools)}>
           <StartOver size="icon" />
           {language ? <FlagMenu /> : null}
-          <More />
+          <More kept={kept} screen={screen} />
         </span>
       </header>
       <main {...stylex.props(styles.main)}>

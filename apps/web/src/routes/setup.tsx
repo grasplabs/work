@@ -34,6 +34,7 @@ import type { Session } from "../core/core.ts";
 import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { PageError } from "../frame/page-states.tsx";
+import { opensPlatform } from "../navigation.ts";
 import { finishKept, skipsToEnd, waitsForGo } from "../onboarding/go.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
 import { NotKept, useFinish } from "../onboarding/last-screen.tsx";
@@ -79,8 +80,9 @@ const readKept = (userId: string): Kept => {
     if (typeof raw !== "object" || raw === null) {
       return { reached: 0, message: null };
     }
+    // `note`, as what was kept as `message` has the day it was written with in it, for good.
     const message =
-      "message" in raw && typeof raw.message === "string" ? raw.message : null;
+      "note" in raw && typeof raw.note === "string" ? raw.note : null;
     return { reached: 0, message };
   } catch {
     return { reached: 0, message: null };
@@ -88,7 +90,7 @@ const readKept = (userId: string): Kept => {
 };
 
 const keepSetup = (userId: string, kept: Kept): void => {
-  writeKept(keptKey(userId), kept);
+  writeKept(keptKey(userId), { reached: kept.reached, note: kept.message });
 };
 
 /**
@@ -235,6 +237,7 @@ const Setup = () => {
   const { i18n } = useLingui();
   const languagePicked = useLanguagePicked();
   const navigate = useNavigate();
+  const router = useRouter();
   const { identity, signIn, suites } = Route.useRouteContext();
   const loaded = Route.useLoaderData();
   const { step: asked } = Route.useSearch();
@@ -299,7 +302,7 @@ const Setup = () => {
     step,
     wait: end.wait,
     goIn: async () => {
-      await navigate({ to: "/" });
+      await opensPlatform(router);
     },
   });
   // The screen after this one, or past the last.
@@ -332,6 +335,7 @@ const Setup = () => {
   return (
     <SetupFrame
       index={index}
+      kept={data.view}
       // The first screen asks for it itself.
       language={step !== "welcome" || languagePicked}
       progress={progressOf(step, path)}

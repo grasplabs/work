@@ -101,6 +101,15 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
+  /** Two things said of a name: the first gives way to the second where there is no room for both. */
+  about: { display: "flex", columnGap: "0.35em", minWidth: 0 },
+  whole: {
+    flexShrink: 0,
+    maxWidth: "75%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   cut: {
     minWidth: 0,
     overflow: "hidden",

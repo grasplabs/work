@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { useHoldHeartbeat, useKeepAlive } from "../core/use-core-reach.ts";
 import { useCore } from "../core/use-core.ts";
+import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { prepare, say } from "../voice/voice.ts";
 import {
@@ -39,7 +40,7 @@ import { useOpenTeam } from "./open-team.ts";
 import { pane } from "./pane.ts";
 import { noPicks } from "./people-picks.ts";
 import { readStaffList } from "./read-staff-list.ts";
-import { CardStep, Under } from "./setup-card.tsx";
+import { CardStep } from "./setup-card.tsx";
 import { useInnerBack } from "./setup-frame.tsx";
 import {
   directoryListOf,
@@ -240,6 +241,8 @@ interface Shows {
   team: { name: string; people: number } | null;
   /** Team rows show to open, rather than one team's people already expanded. */
   byTeam: boolean;
+  /** The work accounts they came from, by name; none while they come from a staff list. */
+  from: readonly string[];
 }
 
 /** The step's title and line, by what the card holds: what is asked, and what happens with the answer. */
@@ -249,6 +252,7 @@ const useWords = ({
   adding,
   team,
   byTeam,
+  from,
 }: Shows): { title: string; body: string } => {
   const { t } = useLingui();
   if (roster === null) {
@@ -277,11 +281,14 @@ const useWords = ({
       }),
     };
   }
+  const accounts = formatList(from);
+  const where =
+    from.length === 0
+      ? t`${people} in ${teams}, from your staff list.`
+      : t`${people} in ${teams}, from ${accounts}.`;
   return {
     title: t`Is this everyone?`,
-    body: byTeam
-      ? t`${people} in ${teams}. Open a team to see who’s in it.`
-      : t`${people} in ${teams}`,
+    body: byTeam ? `${where} ${t`Open a team to see who’s in it.`}` : where,
   };
 };
 
@@ -315,16 +322,14 @@ const useSpoken = (
 const ExampleLink = () => {
   const { t } = useLingui();
   return (
-    <Under>
-      <Button asChild size="sm" variant="link">
-        <a
-          download="staff-list-example.csv"
-          href={`data:text/csv;charset=utf-8,${encodeURIComponent(exampleList)}`}
-        >
-          {t`See an example staff list`}
-        </a>
-      </Button>
-    </Under>
+    <Button asChild variant="ghost">
+      <a
+        download="staff-list-example.csv"
+        href={`data:text/csv;charset=utf-8,${encodeURIComponent(exampleList)}`}
+      >
+        {t`See an example staff list`}
+      </a>
+    </Button>
   );
 };
 
@@ -365,11 +370,9 @@ const CompanyWay = ({
         <Button onClick={onDone}>{t`Done`}</Button>
       )}
       {onAdd === null ? null : (
-        <Under>
-          <Button onClick={onAdd} size="sm" variant="link">
-            {t`Add people`}
-          </Button>
-        </Under>
+        <Button onClick={onAdd} variant="ghost">
+          {t`Add people`}
+        </Button>
       )}
       {ways ? <ExampleLink /> : null}
     </>
@@ -859,6 +862,13 @@ const CompanyCard = ({
     justIn,
     adding: ways,
     byTeam: opened.shown === null,
+    from: [
+      ...new Set(
+        coming.accounts.flatMap(({ suite, status }) =>
+          status === "active" ? [suiteNames[suite]] : []
+        )
+      ),
+    ],
     team:
       team === undefined || has === null
         ? null

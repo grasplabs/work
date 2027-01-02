@@ -12,7 +12,8 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
+import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -120,6 +121,14 @@ const settled = async (): Promise<void> => {
   });
 };
 
+/** The step with the message to the team as the page keeps it. */
+const WithMessage = (
+  props: Omit<ComponentProps<typeof SetupStepBody>, "message" | "onMessage">
+) => {
+  const [message, setMessage] = useState<string | null>(null);
+  return <SetupStepBody {...props} message={message} onMessage={setMessage} />;
+};
+
 /**
  * The team step (or `step`), on a page in `language`, showing `given`; what core is asked to save, and how often the
  * leads are confirmed. Read again after a change, core answers once
@@ -183,12 +192,10 @@ const shown = async (
       },
       component: () => (
         <SetupCard back={false} place="beside">
-          <SetupStepBody
+          <WithMessage
             data={given}
             askedFor={0}
             go={() => {}}
-            message={null}
-            onMessage={() => {}}
             onward={async () => {
               onwards += 1;
               await Promise.resolve();
@@ -334,6 +341,29 @@ describe("the team step's day", () => {
       note: true,
       saved: ["2026-11-26"],
     });
+  });
+
+  it("names the day picked last in a message they changed themselves", async () => {
+    await shown("en");
+    await press("Tell your team first");
+    const field = document.querySelector("textarea");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(field, `${field?.value ?? ""} See you then!`);
+      field?.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settled();
+    await press("Done");
+    await press("Thursday, November 26");
+    const told = await note();
+    expect({
+      day: told.includes("on Thursday, November 26 the first of you"),
+      before: told.includes("November 24"),
+      theirs: told.includes("See you then!"),
+    }).toStrictEqual({ day: true, before: false, theirs: true });
   });
 
   it("offers a later week, its year only when it isn't this one, and never a week gone", async () => {
@@ -587,7 +617,7 @@ describe("the team step's confirmation", () => {
       },
     });
     const says = document.body.textContent?.includes(
-      "The day you picked has passed and nothing has been sent. Pick a new day."
+      "Your day has passed and nothing was sent. Pick a new one."
     );
     const offered = picked();
     await press("Continue");
@@ -623,7 +653,7 @@ describe("the team step's confirmation", () => {
       },
     });
     const words =
-      "The day you picked has passed and nothing has been sent. Pick a new day. Some links I can’t send myself. On the Interviews page you can correct the email address or send the link yourself.";
+      "Your day has passed and nothing was sent. Pick a new one. A few links are yours to send, on the Interviews page.";
     expect({
       says: document.body.textContent?.includes(words),
       offered: dayOffered(),

@@ -240,6 +240,25 @@ export const useChooseGrasp = () => {
   return { busy, failure, choose };
 };
 
+/** The key of their own that is in use now, by its provider: null while none is, or none answers. */
+export const keyInUse = (
+  ai: AiReadiness | null
+): { provider: OrganizationProviderId; name: string; last: string } | null => {
+  if (ai?.ready !== true || ai.listing.source !== "own") {
+    return null;
+  }
+  const [own] = ai.listing.providers;
+  return own === undefined
+    ? null
+    : {
+        provider: own.provider,
+        name:
+          ai.listing.offered.find((each) => each.provider === own.provider)
+            ?.label ?? own.provider,
+        last: own.mask.replace("…", ""),
+      };
+};
+
 /**
  * Which AI Grasp thinks with: our own system where this deployment offers
  * it, or a key of their own. The step's Continue takes our own; a key goes
@@ -251,6 +270,8 @@ export const AiChoice = ({
   onWay,
   onReady,
   onConnecting,
+  replacing,
+  onReplaced,
 }: {
   ai: AiReadiness | null;
   way: AiWay;
@@ -258,6 +279,9 @@ export const AiChoice = ({
   onReady: () => void;
   /** While a key is tested: the step's Continue, which sent it, shows it. */
   onConnecting: (connecting: boolean) => void;
+  /** The key in use is being replaced: the step's own button beside Continue asks for it. */
+  replacing: boolean;
+  onReplaced: () => void;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
@@ -283,12 +307,8 @@ export const AiChoice = ({
           : { region: { icon: null, label: region } }),
       };
     });
-  const ready = ai?.ready === true;
   const own = listing.source === "own" ? listing.providers[0] : undefined;
-  const connected =
-    ready && own !== undefined
-      ? { provider: own.provider, last: own.mask.replace("…", "") }
-      : null;
+  const connected = keyInUse(ai);
   const keyBlock = (
     <>
       <TopError>{refusal}</TopError>
@@ -299,6 +319,8 @@ export const AiChoice = ({
           // Two and two: the four providers stand as a square, not three and one.
           columns={2}
           connected={connected}
+          onReplaced={onReplaced}
+          replacing={replacing}
           // Sent by the step's own Continue in the foot, not a Connect of the block's.
           formId={aiKeyForm}
           labels={{
@@ -314,8 +336,8 @@ export const AiChoice = ({
             key: t`Key`,
             keyLine: (last, region) =>
               region === undefined
-                ? t`Key …${last}`
-                : t`Key …${last} · ${region}`,
+                ? t`API key …${last}`
+                : t`API key …${last} · ${region}`,
             keyMissing: t`Paste the key.`,
             keyNote: t`Stored encrypted. Only the last four characters remain visible.`,
             notConnected: t({ context: "setup", message: "Not connected" }),

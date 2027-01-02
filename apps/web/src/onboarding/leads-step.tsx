@@ -48,7 +48,7 @@ import {
   TeamRow,
   tickedOf,
 } from "./people-rows.tsx";
-import { CardStep, Under } from "./setup-card.tsx";
+import { CardStep } from "./setup-card.tsx";
 import { orgConfirmed, orgDraft } from "./setup-drafts.ts";
 import { useInnerBack } from "./setup-frame.tsx";
 import { refreshWhileBusy, suiteNames, useRefresh } from "./step-parts.ts";
@@ -354,7 +354,7 @@ const leadsLeft = {
 /** What Stephen answers as a lead is marked. */
 const leadAnswer = msg`Got it, I’ll start with them.`;
 
-/** The step's way on: out of a team looked into, to adding people where there is nobody, or on with who takes part; and under it the lesser way. */
+/** The step's way on: out of a team looked into, to adding people where there is nobody, or on with who takes part; and beside it the lesser way. */
 const LeadsWay = ({
   nobody,
   inTeam,
@@ -384,11 +384,9 @@ const LeadsWay = ({
       >
         {nobody ? t`Add people` : t`Continue`}
       </Button>
-      <Under>
-        <Button onClick={nobody ? onSkip : onAdd} size="sm" variant="link">
-          {nobody ? t`Skip for now` : t`Add people`}
-        </Button>
-      </Under>
+      <Button onClick={nobody ? onSkip : onAdd} variant="ghost">
+        {nobody ? t`Skip for now` : t`Add people`}
+      </Button>
     </>
   );
 };

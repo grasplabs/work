@@ -6,7 +6,13 @@ import type { ComponentType } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { useOrganizationAiDisabled } from "../settings/ai-provider-fields.tsx";
-import { AiChoice, aiKeyForm, firstWay, useChooseGrasp } from "./ai-choice.tsx";
+import {
+  AiChoice,
+  aiKeyForm,
+  firstWay,
+  keyInUse,
+  useChooseGrasp,
+} from "./ai-choice.tsx";
 import type { AiWay } from "./ai-choice.tsx";
 import { CompanyStep } from "./company-step.tsx";
 import { DocumentsStep } from "./documents-step.tsx";
@@ -45,8 +51,9 @@ const ownKey = msg`Sure—paste your key and I’ll check that it works.`;
 /** What the AI step says on the screen, and what Stephen says of it. */
 const useAiWords = (
   ai: StepProps["data"]["ai"]
-): { body: string | null; spoken: string } => {
+): { title: string; body: string; spoken: string } => {
   const { t } = useLingui();
+  const title = t`Which AI should Grasp use?`;
   const disabled = useOrganizationAiDisabled(
     ai?.listing.grasp.available === true
   );
@@ -58,6 +65,7 @@ const useAiWords = (
   if (ai === null) {
     // Core couldn't say: no providers are shown, so nothing is asked of them here.
     return {
+      title,
       body: t`You can also set this up later in Settings.`,
       spoken: `${because} ${t`Don’t let it hold you up, you can set it up later in Settings.`}`,
     };
@@ -70,22 +78,27 @@ const useAiWords = (
     } else if (grasp.available) {
       body = t`Your company uses Grasp AI.`;
     }
-    return { body, spoken: body };
+    return { title, body, spoken: body };
+  }
+  const inUse = keyInUse(ai);
+  if (inUse !== null) {
+    const { name } = inUse;
+    return {
+      title: t`Grasp runs on ${name}`,
+      body: t`This AI reads your documents, holds the interviews and writes your report. It runs on your own API key, so you pay ${name} directly.`,
+      spoken: `${because} ${t`Your own key is connected and works. You can keep it, or change it here.`}`,
+    };
   }
   if (grasp.available) {
     return {
+      title,
       body: because,
       spoken: `${because} ${t`With Grasp AI we arrange it for you, and it works right away. Does your company have its own account with an AI provider? Then you can use its key.`}`,
     };
   }
-  if (ai.ready) {
-    return {
-      body: t`Your API key is connected.`,
-      spoken: `${because} ${t`Your own key is connected and works. You can keep it, or change it here.`}`,
-    };
-  }
   return {
-    body: t`Paste an API key from your provider. You pay them directly.`,
+    title,
+    body: t`I need AI to read your documents, hold the interviews and write your report. Choose a provider and paste your company’s API key. You pay them directly.`,
     spoken: `${because} ${t`Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works.`}`,
   };
 };
@@ -143,7 +156,9 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
     onReady();
   };
   const revoked = !canConnect && ai?.listing.source === "own";
-  const { body, spoken } = useAiWords(ai);
+  const { title, body, spoken } = useAiWords(ai);
+  const [replacing, setReplacing] = useState(false);
+  const inUse = canConnect && way === "own" && keyInUse(ai) !== null;
   const canContinue = ready || way === "own" || graspOffered;
   const busy = grasp.busy || connecting;
   return (
@@ -151,24 +166,41 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
       body={body}
       end={
         canContinue ? (
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void onContinue();
-            }}
-            status={busy ? "loading" : "idle"}
-          >
-            {revoked ? t`Switch to Grasp AI` : t`Continue`}
-          </Button>
+          <>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                void onContinue();
+              }}
+              status={busy ? "loading" : "idle"}
+            >
+              {revoked ? t`Switch to Grasp AI` : t`Continue`}
+            </Button>
+            {inUse ? (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setReplacing(!replacing);
+                }}
+                variant="ghost"
+              >
+                {replacing ? t`Keep this key` : t`Replace key`}
+              </Button>
+            ) : null}
+          </>
         ) : null
       }
       spoken={spoken}
-      title={t`Which AI should I run on?`}
+      title={title}
     >
       <AiChoice
         ai={ai}
         onConnecting={setConnecting}
         onReady={onReady}
+        onReplaced={() => {
+          setReplacing(false);
+        }}
+        replacing={replacing}
         onWay={(next) => {
           if (next === "own" && way !== "own") {
             answer(ownKey);

@@ -1,11 +1,9 @@
-import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
 
 import { languageOptions } from "../frame/language-options.ts";
 import { chooseLocale } from "../i18n.ts";
@@ -13,16 +11,14 @@ import type { Locale } from "../i18n.ts";
 import { face } from "../interview/face.stylex.ts";
 import { RoundFlag } from "../interview/round-flag.tsx";
 import { fits } from "../interview/talk.stylex.ts";
-import { ForgetKickoff } from "./forget-kickoff.tsx";
-import { ForgetTeams } from "./forget-teams.tsx";
-import { CardStep, Under } from "./setup-card.tsx";
+import { CardStep } from "./setup-card.tsx";
 import { useLeave } from "./setup-frame.tsx";
 import type { StepProps } from "./step-parts.ts";
 
 // The setup's first screen, as everyone's interview starts: the language,
 // by its flag, then a hello in it with the one button and a quiet way out.
-// The admin can also forget the kickoff here, the first conversation Grasp
-// had, and erase the company's teams from the Brain.
+// What Grasp already keeps and can be erased stands behind the header's More
+// (what-is-kept.tsx), not here: "waarom is dit hier?" (Ruben).
 
 /**
  * The language was picked in this visit. Kept outside the page, as another
@@ -111,8 +107,6 @@ const styles = stylex.create({
     transitionDuration: { default: "300ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: "cubic-bezier(0.3, 1.7, 0.5, 1)",
   },
-  // What the admin can have forgotten, when there is anything.
-  forget: { display: { default: "grid", ":empty": "none" }, gap: space["2"] },
 });
 
 const pick = async (locale: Locale): Promise<void> => {
@@ -120,29 +114,9 @@ const pick = async (locale: Locale): Promise<void> => {
   languagePicked.note();
 };
 
-/**
- * What Grasp keeps that the admin can have erased, offered on both of the
- * welcome's screens: picking a language takes it away from nobody. Nothing
- * where there was nothing to erase; once there was, it stays to say so.
- */
-const useForget = ({ kickoff, teamsInBrain }: OnboardingView): ReactNode => {
-  const held = kickoff !== null || teamsInBrain !== null;
-  const [offered, setOffered] = useState(held);
-  if (held && !offered) {
-    setOffered(true);
-  }
-  return offered ? (
-    <div {...stylex.props(styles.forget)}>
-      <ForgetKickoff kickoff={kickoff} />
-      <ForgetTeams teamsInBrain={teamsInBrain} />
-    </div>
-  ) : null;
-};
-
 /** The language they want to go through the setup in: a press chooses it, and the hello comes in it. */
-const PickLanguage = ({ data }: StepProps) => {
+const PickLanguage = () => {
   const { t, i18n } = useLingui();
-  const forget = useForget(data.view);
   return (
     <CardStep
       centred
@@ -172,22 +146,20 @@ const PickLanguage = ({ data }: StepProps) => {
           </li>
         ))}
       </ul>
-      {forget}
     </CardStep>
   );
 };
 
 /** One question, and a quiet way out: nothing is lost by it. */
-const Hello = ({ data: { admin, view }, onward, path }: StepProps) => {
+const Hello = ({ data: { admin }, onward, path }: StepProps) => {
   const { t } = useLingui();
-  // Said only where he holds interviews: a company without them has no step that plans them.
+  // What this is, to whoever sets it up; the day only where he holds interviews.
   const body = path.includes("team")
-    ? t`I’ll talk to your people about their work and show you what can be easier. Getting that ready takes a few minutes.`
-    : t`I’ll get Grasp ready with you. It takes a few minutes.`;
+    ? t`You’re setting it up for the whole company. Connect your tools, tell me who works here and pick the day I start the interviews. It takes a few minutes.`
+    : t`You’re setting it up for the whole company. We go through it step by step, in a few minutes.`;
   const hello =
     admin === "" ? t`Good to meet you.` : t`Good to meet you, ${admin}.`;
   const leave = useLeave();
-  const forget = useForget(view);
   const [leaving, setLeaving] = useState(false);
   return (
     <CardStep
@@ -202,30 +174,26 @@ const Hello = ({ data: { admin, view }, onward, path }: StepProps) => {
           >
             {t`Let’s start`}
           </Button>
-          <Under>
-            <Button
-              disabled={leaving}
-              onClick={() => {
-                void (async () => {
-                  setLeaving(true);
-                  await leave();
-                  setLeaving(false);
-                })();
-              }}
-              size="sm"
-              variant="link"
-            >
-              {t`Not right now`}
-            </Button>
-          </Under>
-          {forget}
+          <Button
+            disabled={leaving}
+            onClick={() => {
+              void (async () => {
+                setLeaving(true);
+                await leave();
+                setLeaving(false);
+              })();
+            }}
+            variant="ghost"
+          >
+            {t`Not right now`}
+          </Button>
         </>
       }
       spoken={`${hello} ${body}`}
       title={
         admin === ""
-          ? t`Hi, shall we set up Grasp?`
-          : t`Hi ${admin}, shall we set up Grasp?`
+          ? t`Hi, let’s set up Grasp.`
+          : t`Hi ${admin}, let’s set up Grasp.`
       }
     />
   );
@@ -235,5 +203,5 @@ export const WelcomeStep = (props: StepProps) =>
   useLanguagePicked() ? (
     <Hello key="hello" {...props} />
   ) : (
-    <PickLanguage key="language" {...props} />
+    <PickLanguage key="language" />
   );

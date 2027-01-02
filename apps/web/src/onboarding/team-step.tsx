@@ -30,7 +30,7 @@ import {
   unchangedFrom,
 } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
-import { CardStep, Under } from "./setup-card.tsx";
+import { CardStep } from "./setup-card.tsx";
 import { planDraft } from "./setup-drafts.ts";
 import { useInnerBack } from "./setup-frame.tsx";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
@@ -53,7 +53,23 @@ import type { Next } from "./when-list.tsx";
 // plan. A plan left as it was is not saved again; one changed and not
 // saved yet keeps the setup from skipping past it to its end (unsaved.ts).
 
+/** Wide enough for the card to hold two columns. */
+const roomy = "@container interview (width >= 1180px)";
+
 const styles = stylex.create({
+  // One column, or on a wide card two: the day and hour, and beside them what comes of it.
+  plan: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [roomy]: "minmax(0, 1.1fr) minmax(0, 1fr)",
+    },
+    alignItems: "start",
+    gap: { default: space["3"], [roomy]: space["6"] },
+  },
+  message: { display: "grid" },
+  copy: { justifySelf: "end", marginBlockStart: "6px" },
+  side: { display: "grid", gap: space["3"] },
   rounds: { paddingInline: space["4"], paddingBlock: space["1"] },
   chevron: { marginInlineStart: "auto", color: face.soft },
 });
@@ -112,9 +128,9 @@ const useTeamWords = (shows: Shows): { body: string; spoken: string } => {
   const gets = t`Everyone gets a personal link and talks to me when it suits them, in about 20 minutes.`;
   const tell = t`Tell your team before that day. I’ve written a message you can send them.`;
   if (shows.missed) {
-    const passed = t`The day you picked has passed and nothing has been sent. Pick a new day.`;
+    const passed = t`Your day has passed and nothing was sent. Pick a new one.`;
     const body = shows.byHand
-      ? `${passed} ${t`Some links I can’t send myself. On the Interviews page you can correct the email address or send the link yourself.`}`
+      ? `${passed} ${t`A few links are yours to send, on the Interviews page.`}`
       : passed;
     return { body, spoken: `${body} ${tell}` };
   }
@@ -220,22 +236,65 @@ const useWritten = (
   return [`${opens} ${rest}`, admin].filter((part) => part !== "").join("\n\n");
 };
 
-/** The message to the team, theirs to change. */
-const TeamNote = ({
+/**
+ * Where the day stands in a message they changed: kept so, not in words, as
+ * another day picked later comes into it by itself (a message said one day
+ * and the links went on another).
+ */
+const dayMark = "\uE000";
+
+/** The message as it is kept: the day in it, if it still stands there, marked. */
+const withMark = (message: string, day: string | null): string =>
+  day === null ? message : message.replace(day, dayMark);
+
+/** The message `kept`, with the day it is now in it; null where none is, or it asks for a day and there is none. */
+const withDay = (kept: string | null, day: string | null): string | null =>
+  kept === null || (day === null && kept.includes(dayMark))
+    ? null
+    : kept.replace(dayMark, day ?? "");
+
+/**
+ * The message to the team over the day: theirs to change, with its copy on
+ * the sheet it is on, and the way back to the day under it.
+ */
+const TeamMessage = ({
   message,
   onMessage,
+  onDone,
 }: {
   message: string;
   onMessage: (message: string) => void;
+  onDone: () => void;
 }) => {
   const { t } = useLingui();
+  const answer = useAnswer([copied]);
   return (
-    <Textarea
-      aria-label={t`Your message to the team`}
-      onValueChange={onMessage}
-      rows={8}
-      value={message}
-    />
+    <CardStep
+      body={t`People talk more openly when they hear about me from you first. Change it as you like and send it from your own email.`}
+      end={<Button onClick={onDone}>{t`Done`}</Button>}
+      silent
+      title={t`Tell your team first`}
+    >
+      <div {...stylex.props(styles.message)}>
+        <Textarea
+          aria-label={t`Your message to the team`}
+          onValueChange={onMessage}
+          rows={8}
+          value={message}
+        />
+        <CopyButton
+          onCopy={() => {
+            answer(copied);
+          }}
+          size="sm"
+          style={styles.copy}
+          value={message}
+          variant="ghost"
+        >
+          {t`Copy message`}
+        </CopyButton>
+      </div>
+    </CardStep>
   );
 };
 
@@ -289,6 +348,88 @@ const showsOf = (
       };
 };
 
+/** The step's button, and beside it what else there is to do: teams to start with, or people to add. */
+const TeamWays = ({
+  busy,
+  disabled,
+  onContinue,
+  onSomeTeams,
+  onAddPeople,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  onContinue: () => void;
+  onSomeTeams: (() => void) | undefined;
+  onAddPeople: (() => void) | undefined;
+}) => {
+  const { t } = useLingui();
+  return (
+    <>
+      <Button
+        disabled={disabled}
+        onClick={onContinue}
+        status={busy ? "loading" : "idle"}
+      >
+        {t`Continue`}
+      </Button>
+      {onSomeTeams === undefined ? null : (
+        <Button onClick={onSomeTeams} variant="ghost">
+          {t`Start with some of the teams`}
+        </Button>
+      )}
+      {onAddPeople === undefined ? null : (
+        <Button onClick={onAddPeople} variant="ghost">
+          {t`Add people`}
+        </Button>
+      )}
+    </>
+  );
+};
+
+/** What comes of the day they pick: who gets their link when (`rounds`, while it can still be picked), and the message that goes before. */
+const Follows = ({
+  rounds,
+  agreed,
+  onMessage,
+}: {
+  rounds: ReturnType<typeof useRounds> | null;
+  /** Nothing holds the links back any more. */
+  agreed: boolean;
+  onMessage: () => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <div {...stylex.props(styles.side)}>
+      {rounds === null ? null : (
+        <output aria-live="polite" {...stylex.props(pane.sheet, styles.rounds)}>
+          <WhenList items={rounds} label={t`Who gets their link when`} />
+        </output>
+      )}
+      {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
+      {agreed ? null : (
+        <Text color="muted" size="sm">
+          {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
+        </Text>
+      )}
+      <button
+        onClick={onMessage}
+        type="button"
+        {...stylex.props(pane.tile, pane.lifts, focusRing)}
+      >
+        <span {...stylex.props(pane.words)}>
+          <span>{t`Tell your team first`}</span>
+          <span {...stylex.props(pane.small)}>
+            {t`I’ve written a message you can send them`}
+          </span>
+        </span>
+        <span {...stylex.props(styles.chevron)}>
+          <Icon icon={ChevronRightIcon} />
+        </span>
+      </button>
+    </div>
+  );
+};
+
 export const TeamStep = ({
   data,
   today,
@@ -322,7 +463,6 @@ export const TeamStep = ({
   // The step was said before the message opened: come back from it, it isn't said again.
   const [seen, setSeen] = useState(false);
   // A day picked shows as picked: he says nothing of it (Ruben: no fluff).
-  const answer = useAnswer([copied]);
   const choose = (next: SendChoice) => {
     planDraft.keep(from, next);
     setChoice(next);
@@ -366,95 +506,57 @@ export const TeamStep = ({
     leadCount > 0 || held.length > 0,
     admin
   );
-  const message = kept ?? written;
+  const day = planned ? words(choice.day) : null;
+  const message = withDay(kept, day) ?? written;
   const closeMessage = () => {
     setWriting(false);
   };
   useInnerBack(writing ? closeMessage : null);
   if (writing) {
     return (
-      <CardStep
-        body={t`People talk more openly when they hear about me from you first. Change it as you like and send it from your own email.`}
-        end={
-          <>
-            <CopyButton
-              onCopy={() => {
-                answer(copied);
-              }}
-              size="default"
-              value={message}
-              variant="default"
-            >
-              {t`Copy message`}
-            </CopyButton>
-            <Under>
-              <Button onClick={closeMessage} size="sm" variant="link">
-                {t`Done`}
-              </Button>
-            </Under>
-          </>
-        }
-        key="message"
-        silent
-        title={t`Tell your team first`}
-      >
-        <TeamNote message={message} onMessage={onMessage} />
-      </CardStep>
+      <TeamMessage
+        message={message}
+        onDone={closeMessage}
+        onMessage={(changed) => {
+          onMessage(withMark(changed, day));
+        }}
+      />
     );
   }
   return (
     <CardStep
       body={body}
       end={
-        <>
-          <Button
-            disabled={asked && !holds}
-            onClick={() => {
-              if (asked) {
-                void send();
-              } else {
-                void onward();
-              }
-            }}
-            status={busy || refreshing ? "loading" : "idle"}
-          >
-            {t`Continue`}
-          </Button>
-          {asked && teams.length > 1 && !byTeam ? (
-            <Under>
-              <Button
-                onClick={() => {
-                  setByTeam(true);
-                }}
-                size="sm"
-                variant="link"
-              >
-                {t`Start with some of the teams`}
-              </Button>
-            </Under>
-          ) : null}
-          {planned ? null : (
-            <Under>
-              <Button
-                onClick={() => {
+        <TeamWays
+          busy={busy || refreshing}
+          disabled={asked && !holds}
+          onAddPeople={
+            planned
+              ? undefined
+              : () => {
                   go(path.includes("leads") ? "leads" : "company");
-                }}
-                size="sm"
-                variant="link"
-              >
-                {t`Add people`}
-              </Button>
-            </Under>
-          )}
-        </>
+                }
+          }
+          onContinue={() => {
+            void (asked ? send() : onward());
+          }}
+          onSomeTeams={
+            asked && teams.length > 1 && !byTeam
+              ? () => {
+                  setByTeam(true);
+                }
+              : undefined
+          }
+        />
       }
       key="day"
       silent={seen}
       spoken={spoken}
       title={t`When shall I send the invitations?`}
+      wide={asked}
     >
-      {asked ? (
-        <>
+      <div {...stylex.props(asked && styles.plan)}>
+        {asked ? (
           <SendPlanForm
             byTeam={byTeam}
             choice={choice}
@@ -462,38 +564,16 @@ export const TeamStep = ({
             teams={teams}
             today={today}
           />
-          <output
-            aria-live="polite"
-            {...stylex.props(pane.sheet, styles.rounds)}
-          >
-            <WhenList items={next} label={t`Who gets their link when`} />
-          </output>
-        </>
-      ) : null}
-      {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
-      {fixed || view.agreed ? null : (
-        <Text color="muted" size="sm">
-          {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
-        </Text>
-      )}
-      <button
-        onClick={() => {
-          setSeen(true);
-          setWriting(true);
-        }}
-        type="button"
-        {...stylex.props(pane.tile, pane.lifts, focusRing)}
-      >
-        <span {...stylex.props(pane.words)}>
-          <span>{t`Tell your team first`}</span>
-          <span {...stylex.props(pane.small)}>
-            {t`I’ve written a message you can send them`}
-          </span>
-        </span>
-        <span {...stylex.props(styles.chevron)}>
-          <Icon icon={ChevronRightIcon} />
-        </span>
-      </button>
+        ) : null}
+        <Follows
+          agreed={fixed || view.agreed}
+          onMessage={() => {
+            setSeen(true);
+            setWriting(true);
+          }}
+          rounds={asked ? next : null}
+        />
+      </div>
       <TopError>{failure}</TopError>
     </CardStep>
   );

@@ -15,8 +15,9 @@ import type { PointerEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { face } from "../interview/face.stylex.ts";
-import { NARROW, paneWide, stephen } from "../interview/stage/stephen.ts";
+import { cardWide, NARROW, stephen } from "../interview/stage/stephen.ts";
 import { fits, room } from "../interview/talk.stylex.ts";
+import { reacts } from "./reactions.ts";
 import { oncePerDoubleClick, useEnterGoesOn } from "./step-keys.ts";
 import { spokenStep, useSayOnce } from "./step-say.ts";
 
@@ -31,6 +32,8 @@ export type CardPlace = "low" | "beside";
 const low = "@container interview (height < 36rem)";
 /** How long the card takes to its new place, in ms. */
 const glideMs = 300;
+/** And where it grows wider, or back: it has further to go. */
+const growMs = 480;
 
 const comes = stylex.keyframes({
   from: { opacity: 0, transform: "translateY(10px)" },
@@ -89,6 +92,13 @@ const styles = stylex.create({
       [media.forcedColors]: "Canvas",
     },
   },
+  // What asks for more room than beside him gets it from his side: the card grows out to there.
+  wide: {
+    "--card-wide": {
+      default: `max(${room.paneWide}, min(760px, 54cqw))`,
+      [fits.narrow]: "100cqw",
+    },
+  },
   // What is more than the card may hold scrolls in it, over the foot, which stays.
   scroller: {
     flexGrow: 1,
@@ -130,22 +140,15 @@ const styles = stylex.create({
       },
     },
   },
-  // Damsko's own sizes; on a phone as wide as the card.
+  // Damsko's own sizes, beside each other; on a phone each as wide as the card, one over the other.
   ways: {
-    display: "grid",
-    justifyItems: { default: "start", [fits.narrow]: "stretch" },
+    display: "flex",
+    flexDirection: { default: "row", [fits.narrow]: "column" },
+    flexWrap: { default: "wrap", [fits.narrow]: "nowrap" },
+    alignItems: { default: "center", [fits.narrow]: "stretch" },
     gap: space["1"],
   },
-  waysCentred: {
-    justifyItems: { default: "center", [fits.narrow]: "stretch" },
-  },
-  // A lesser way starts where the button over it does; on a phone it stands under its middle.
-  under: {
-    display: "grid",
-    justifyItems: "center",
-    marginInlineStart: { default: "-12px", [fits.narrow]: 0 },
-  },
-  underCentred: { marginInlineStart: 0 },
+  waysCentred: { justifyContent: "center" },
   step: {
     display: "flex",
     flexDirection: "column",
@@ -184,6 +187,11 @@ const styles = stylex.create({
 
 /** Where the step's way on stands, at the card's foot. */
 const CardFoot = createContext<HTMLElement | null>(null);
+
+/** Gives the card more room for as long as the step on it asks for it. */
+const CardRoom = createContext<(wide: boolean) => void>(() => {
+  // No card to widen.
+});
 
 /** The step was come back to: it arrives from the other side. */
 const CardBack = createContext(false);
@@ -238,6 +246,7 @@ const glides = (
     moving?.cancel();
     moving = null;
     const to = rectIn(card);
+    const grows = seen !== null && Math.abs(seen.width - to.width) > 2;
     const around = {
       width: card.offsetParent?.clientWidth ?? 0,
       height: card.offsetParent?.clientHeight ?? 0,
@@ -247,7 +256,7 @@ const glides = (
     within = around;
     last = to;
     // He makes way for the card as it will be.
-    stephen.settles();
+    stephen.besides(card.dataset.place === "beside" ? card.offsetWidth : null);
     if (
       seen === null ||
       resized ||
@@ -259,8 +268,10 @@ const glides = (
       return;
     }
     const move = card.animate([px(seen), px(to)], {
-      duration: glideMs,
-      easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      duration: grows ? growMs : glideMs,
+      easing: grows
+        ? "cubic-bezier(0.3, 0.7, 0.1, 1)"
+        : "cubic-bezier(0.2, 0.8, 0.2, 1)",
     });
     moving = move;
     move.addEventListener("finish", () => {
@@ -290,22 +301,12 @@ const watches = (event: PointerEvent): void => {
   }
   const { innerWidth: width, innerHeight: height } = window;
   const beside = width >= NARROW;
-  const his = beside ? (width - paneWide(width)) / 2 : width / 2;
+  const his = beside ? (width - cardWide(width)) / 2 : width / 2;
   stephen.watches({
     x: bound((event.clientX - his) / (width / 2)),
     y: bound((event.clientY - height * 0.42) / (height / 2)),
     on: 0.42,
   });
-};
-
-/** Something on the card chosen gets a nod from him, and keeps what he feels. */
-const nods = (target: EventTarget | null): void => {
-  if (
-    target instanceof Element &&
-    target.closest("[aria-pressed], [role=radio], [role=checkbox]") !== null
-  ) {
-    stephen.acts("nod");
-  }
 };
 
 /** The card, and on it the step (`children`), keyed by the step so each arrives anew. */
@@ -323,6 +324,7 @@ export const SetupCard = ({
   const inner = useRef<HTMLDivElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
   const [footHigh, setFootHigh] = useState(0);
+  const [wide, setWide] = useState(false);
   useLayoutEffect(() => {
     const at = card.current;
     if (at === null || foot === null) {
@@ -340,20 +342,27 @@ export const SetupCard = ({
       sized.disconnect();
       stop();
       stephen.over(null);
+      stephen.besides(null);
       stephen.watches(null);
     };
   }, [foot]);
   return (
     <div
+      data-place={place}
+      data-setup-card=""
       ref={card}
       onClickCapture={(event) => {
-        nods(event.target);
+        reacts(event.target);
       }}
       onPointerLeave={() => {
         stephen.watches(null);
       }}
       onPointerMove={watches}
-      {...stylex.props(styles.card, styles[place])}
+      {...stylex.props(
+        styles.card,
+        styles[place],
+        place === "beside" && wide && styles.wide
+      )}
     >
       <div {...stylex.props(styles.scroller)}>
         <div
@@ -361,7 +370,9 @@ export const SetupCard = ({
           {...stylex.props(styles.inner, styles.fills(footHigh))}
         >
           <CardFoot value={foot}>
-            <CardBack value={back}>{children}</CardBack>
+            <CardRoom value={setWide}>
+              <CardBack value={back}>{children}</CardBack>
+            </CardRoom>
           </CardFoot>
         </div>
       </div>
@@ -370,22 +381,10 @@ export const SetupCard = ({
   );
 };
 
-/** Whether the step's few words stand in the middle, and its ways on with them. */
-const CardCentred = createContext(false);
-
-/** A lesser way on a step, in words alone, under its button: never between what the step asks and the button (Ruben). */
-export const Under = ({ children }: { children: ReactNode }) => (
-  <span
-    {...stylex.props(styles.under, use(CardCentred) && styles.underCentred)}
-  >
-    {children}
-  </span>
-);
-
 /**
- * A step's ways on, at the card's foot: its one button, and under it a
- * lesser way. The next step's stands in the same
- * place, so the second press of a double click does nothing.
+ * A step's ways on, at the card's foot: its one button, and beside it a
+ * lesser way, as large and quieter (Ruben: "waarom staat het niet gewoon
+ * hiernaast"). The next step's stands in the same place, so the second press of a double click does nothing.
  */
 const Ways = ({
   centred,
@@ -404,7 +403,7 @@ const Ways = ({
           onClickCapture={oncePerDoubleClick}
           {...stylex.props(styles.ways, centred && styles.waysCentred)}
         >
-          <CardCentred value={centred}>{children}</CardCentred>
+          {children}
         </div>,
         foot
       );
@@ -421,6 +420,7 @@ export const CardStep = ({
   body = null,
   centred = false,
   fills = false,
+  wide = false,
   silent = false,
   spoken,
   children,
@@ -432,6 +432,8 @@ export const CardStep = ({
   centred?: boolean;
   /** What it asks holds a list that scrolls in itself: the title and the foot stay in sight. */
   fills?: boolean;
+  /** It asks for more room than the card has beside him: the card grows out to his side. */
+  wide?: boolean;
   /** Not said as it arrives: the step's own work began before he got to it, which he answers instead. */
   silent?: boolean;
   /** What Stephen says as the step arrives, in his own words; without it the title and its line. */
@@ -441,6 +443,13 @@ export const CardStep = ({
 }) => {
   useSayOnce(spoken ?? spokenStep(title, body), 250, !silent);
   const back = use(CardBack);
+  const widen = use(CardRoom);
+  useLayoutEffect(() => {
+    widen(wide);
+    return () => {
+      widen(false);
+    };
+  }, [widen, wide]);
   // Another step starts at its top, however far the one before was scrolled.
   const step = useRef<HTMLElement>(null);
   const toTop = useEffectEvent(() => {

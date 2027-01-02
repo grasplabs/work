@@ -1,9 +1,10 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 
 import { useCore } from "../core/use-core.ts";
+import { opensPlatform } from "../navigation.ts";
 import { heldInterviewsPage } from "../onboarding-redirect.ts";
 import { stopSpeaking } from "../voice/voice.ts";
 import { goGiven } from "./go.ts";
@@ -34,8 +35,9 @@ export const WaitingForGo = ({
   const { t } = useLingui();
   const core = useCore();
   const navigate = useNavigate();
+  const router = useRouter();
   const goIn = useEffectEvent(() => {
-    void navigate({ to: "/" });
+    void opensPlatform(router);
   });
   useEffect(() => {
     let gone = false;

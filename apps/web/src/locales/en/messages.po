@@ -1117,10 +1117,6 @@ msgstr "{label}, {current}. Switch to {next}"
 msgid "{label}, folded"
 msgstr "{label}, folded"
 
-#: src/onboarding/support-link.tsx
-msgid "{label}, on Grasp’s support site, in a new tab"
-msgstr "{label}, on Grasp’s support site, in a new tab"
-
 #: src/apps/app-workspace.tsx
 msgid "{label}, read-only"
 msgstr "{label}, read-only"
@@ -1317,6 +1313,7 @@ msgstr "{more, plural, one {# more file} other {# more files}}"
 
 #: src/chat/cards/app-plan-card.tsx
 #: src/home/mail/mail-words.ts
+#: src/onboarding/people-rows.tsx
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {# more} other {# more}}"
 
@@ -1969,8 +1966,12 @@ msgid "{people} in {teams}"
 msgstr "{people} in {teams}"
 
 #: src/onboarding/company-step.tsx
-msgid "{people} in {teams}. Open a team to see who’s in it."
-msgstr "{people} in {teams}. Open a team to see who’s in it."
+msgid "{people} in {teams}, from {accounts}."
+msgstr "{people} in {teams}, from {accounts}."
+
+#: src/onboarding/company-step.tsx
+msgid "{people} in {teams}, from your staff list."
+msgstr "{people} in {teams}, from your staff list."
 
 #: src/onboarding/leads-step.tsx
 msgid "{people}, starting with {first}"
@@ -2732,6 +2733,10 @@ msgstr "A deleted team"
 #: src/apps/field-kinds.tsx
 msgid "A document or an image"
 msgstr "A document or an image"
+
+#: src/onboarding/team-step.tsx
+msgid "A few links are yours to send, on the Interviews page."
+msgstr "A few links are yours to send, on the Interviews page."
 
 #: ../research/client/enroll.tsx
 msgid "A fictional person I choose"
@@ -4792,6 +4797,14 @@ msgstr "Anything new it uses needs admin approval before it can run."
 #: src/teammates/draft-review.tsx
 msgid "Apart from what {name} was told, nothing about this was found in your company. Are the facts right?"
 msgstr "Apart from what {name} was told, nothing about this was found in your company. Are the facts right?"
+
+#: src/onboarding/ai-choice.tsx
+msgid "API key …{last}"
+msgstr "API key …{last}"
+
+#: src/onboarding/ai-choice.tsx
+msgid "API key …{last} · {region}"
+msgstr "API key …{last} · {region}"
 
 #: src/chat/cards/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
@@ -9242,7 +9255,7 @@ msgstr "Delete a file"
 msgid "Delete anyway"
 msgstr "Delete anyway"
 
-#: src/onboarding/forget-kickoff.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Delete conversation"
 msgstr "Delete conversation"
 
@@ -9981,6 +9994,7 @@ msgstr "done"
 #: src/home/mail/mail-body.tsx
 #: src/home/mail/mail-words.ts
 #: src/onboarding/company-step.tsx
+#: src/onboarding/erase-window.tsx
 #: src/onboarding/leads-step.tsx
 #: src/onboarding/team-step.tsx
 #: src/settings/add-connection/words.ts
@@ -10066,7 +10080,7 @@ msgstr "Done, it’s {name} now."
 msgid "Done: {label}"
 msgstr "Done: {label}"
 
-#: src/onboarding/forget-kickoff.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Done. Nothing from our first conversation was kept."
 msgstr "Done. Nothing from our first conversation was kept."
 
@@ -10940,7 +10954,7 @@ msgstr "Erase for good"
 msgid "Erase retained data"
 msgstr "Erase retained data"
 
-#: src/onboarding/forget-teams.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Erase them"
 msgstr "Erase them"
 
@@ -10960,11 +10974,11 @@ msgstr "Erase what the Brain kept"
 msgid "Erase what the Brain kept from {label}?"
 msgstr "Erase what the Brain kept from {label}?"
 
-#: src/onboarding/forget-teams.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Erase your teams from your Brain"
 msgstr "Erase your teams from your Brain"
 
-#: src/onboarding/forget-teams.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Erase your teams from your Brain?"
 msgstr "Erase your teams from your Brain?"
 
@@ -11012,7 +11026,7 @@ msgstr "Erased what the Brain kept from a connection, as it was disconnected"
 msgid "Erased what the Brain kept from a shared connection"
 msgstr "Erased what the Brain kept from a shared connection"
 
-#: src/onboarding/forget-teams.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Erased. Your Brain keeps nothing of your teams until you confirm them again."
 msgstr "Erased. Your Brain keeps nothing of your teams until you confirm them again."
 
@@ -12239,11 +12253,11 @@ msgstr "For when the main model's provider is down"
 msgid "Forget"
 msgstr "Forget"
 
-#: src/onboarding/forget-kickoff.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Forget our first conversation"
 msgstr "Forget our first conversation"
 
-#: src/onboarding/forget-kickoff.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Forget our first conversation?"
 msgstr "Forget our first conversation?"
 
@@ -13415,6 +13429,10 @@ msgstr "Grasp researchers can read your transcript, facts and feedback as you go
 msgid "Grasp researchers compare interviewer versions using results, feedback, transcripts and recordings. If the review can’t give a score, we leave it blank."
 msgstr "Grasp researchers compare interviewer versions using results, feedback, transcripts and recordings. If the review can’t give a score, we leave it blank."
 
+#: src/onboarding/setup-steps.tsx
+msgid "Grasp runs on {name}"
+msgstr "Grasp runs on {name}"
+
 #: src/brain/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 msgstr "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
@@ -13716,8 +13734,8 @@ msgid "Hey! Want to try {command}? Click me."
 msgstr "Hey! Want to try {command}? Click me."
 
 #: src/onboarding/welcome-step.tsx
-msgid "Hi {admin}, shall we set up Grasp?"
-msgstr "Hi {admin}, shall we set up Grasp?"
+msgid "Hi {admin}, let’s set up Grasp."
+msgstr "Hi {admin}, let’s set up Grasp."
 
 #: src/interview/start.tsx
 msgid "Hi {name}, got a few minutes\n"
@@ -13750,8 +13768,8 @@ msgid "Hi, I’m Stephen. Your admins are still setting things up for you. As so
 msgstr "Hi, I’m Stephen. Your admins are still setting things up for you. As soon as they’re done, this page opens Grasp by itself, so you can just leave it open."
 
 #: src/onboarding/welcome-step.tsx
-msgid "Hi, shall we set up Grasp?"
-msgstr "Hi, shall we set up Grasp?"
+msgid "Hi, let’s set up Grasp."
+msgstr "Hi, let’s set up Grasp."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "opportunities hidden for every admin"
@@ -13904,6 +13922,10 @@ msgstr "How a task is done here, in your words. Saving a skill of a name you hav
 msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "How a team works"
+
+#: src/onboarding/setup-frame.tsx
+msgid "How connecting your files works"
+msgstr "How connecting your files works"
 
 #: src/teammates/creator.tsx
 msgid "How do you do that today? Tell it as you would to a new colleague."
@@ -14237,7 +14259,7 @@ msgstr "I draft respectful replies to job applicants."
 msgid "I draft welcome messages for new customers."
 msgstr "I draft welcome messages for new customers."
 
-#: src/onboarding/forget-teams.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 msgstr "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 
@@ -14248,6 +14270,10 @@ msgstr "I found nobody in {signIn}."
 #: src/onboarding/setup-steps.tsx
 msgid "I need AI to read your documents, hold the interviews and write your report."
 msgstr "I need AI to read your documents, hold the interviews and write your report."
+
+#: src/onboarding/setup-steps.tsx
+msgid "I need AI to read your documents, hold the interviews and write your report. Choose a provider and paste your company’s API key. You pay them directly."
+msgstr "I need AI to read your documents, hold the interviews and write your report. Choose a provider and paste your company’s API key. You pay them directly."
 
 #: src/onboarding/documents-step.tsx
 msgid "I read it before I talk to your people, so I don’t ask what’s already written down."
@@ -14269,13 +14295,9 @@ msgstr "I write a one-page brief before meetings."
 msgid "I write weekly briefs from your apps."
 msgstr "I write weekly briefs from your apps."
 
-#: src/onboarding/forget-kickoff.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
-
-#: src/onboarding/welcome-step.tsx
-msgid "I’ll get Grasp ready with you. It takes a few minutes."
-msgstr "I’ll get Grasp ready with you. It takes a few minutes."
 
 #: src/onboarding/leads-step.tsx
 msgid "I’ll interview everyone who is ticked here. They come from {signIn}. Untick anyone who shouldn’t take part. Open a team to mark its lead with the star. I talk to the leads first, so they know about this before their team does."
@@ -14296,10 +14318,6 @@ msgstr "I’ll pass that on to {name}. Anything else?"
 #: src/teammates/draft-review.tsx
 msgid "I’ll send it"
 msgstr "I’ll send it"
-
-#: src/onboarding/welcome-step.tsx
-msgid "I’ll talk to your people about their work and show you what can be easier. Getting that ready takes a few minutes."
-msgstr "I’ll talk to your people about their work and show you what can be easier. Getting that ready takes a few minutes."
 
 #: src/home/home-done.tsx
 msgid "I'll wait here for the next task."
@@ -14334,7 +14352,7 @@ msgstr "I’m an AI and still learning, so if I pause or miss something, just cu
 msgid "I’m done"
 msgstr "I’m done"
 
-#: src/onboarding/forget-teams.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "I’m erasing your teams from your Brain. It isn’t finished yet, and I finish it by myself."
 msgstr "I’m erasing your teams from your Brain. It isn’t finished yet, and I finish it by myself."
 
@@ -15428,6 +15446,10 @@ msgstr "Keep the newest"
 msgid "Keep the old names"
 msgstr "Keep the old names"
 
+#: src/onboarding/setup-steps.tsx
+msgid "Keep this key"
+msgstr "Keep this key"
+
 #: src/brain/conflict-detail.tsx
 msgid "Keep this one"
 msgstr "Keep this one"
@@ -15525,12 +15547,10 @@ msgstr "Kept: {statement}"
 msgid "Key"
 msgstr "Key"
 
-#: src/onboarding/ai-choice.tsx
 #: src/settings/ai-provider-list.tsx
 msgid "Key …{last}"
 msgstr "Key …{last}"
 
-#: src/onboarding/ai-choice.tsx
 #: src/settings/ai-provider-list.tsx
 msgid "Key …{last} · {region}"
 msgstr "Key …{last} · {region}"
@@ -17095,10 +17115,6 @@ msgstr "More about {header}"
 #: src/workflows/value-editor.tsx
 msgid "More about {label}"
 msgstr "More about {label}"
-
-#: src/onboarding/sources-step.tsx
-msgid "More about these connections"
-msgstr "More about these connections"
 
 #: src/workflows/rule-editor.tsx
 msgid "More about this rule"
@@ -19566,6 +19582,10 @@ msgstr "One mail folder"
 msgid "One moment"
 msgstr "One moment"
 
+#: src/onboarding/documents-step.tsx
+msgid "One moment, I’m reading…"
+msgstr "One moment, I’m reading…"
+
 #: src/workflows/start-inputs.tsx
 msgctxt "what a workflow input takes"
 msgid "One of a few choices"
@@ -19888,6 +19908,10 @@ msgstr "Open a link outside Grasp?"
 #: src/brain/repeated-request.tsx
 msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 msgstr "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
+
+#: src/onboarding/company-step.tsx
+msgid "Open a team to see who’s in it."
+msgstr "Open a team to see who’s in it."
 
 #: src/chat/approvals/approval-calls.ts
 msgid "Open a web page"
@@ -20305,7 +20329,7 @@ msgstr "Otherwise"
 msgid "Otherwise continues on No."
 msgstr "Otherwise continues on No."
 
-#: src/onboarding/forget-kickoff.tsx
+#: src/onboarding/what-is-kept.tsx
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 
@@ -20525,10 +20549,6 @@ msgstr "Paste a customer’s message. It finds the answer and writes a reply, wi
 #: src/onboarding/setup-steps.tsx
 msgid "Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works."
 msgstr "Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works."
-
-#: src/onboarding/setup-steps.tsx
-msgid "Paste an API key from your provider. You pay them directly."
-msgstr "Paste an API key from your provider. You pay them directly."
 
 #: src/onboarding/people-add.tsx
 msgid "Paste one or more email addresses first."
@@ -22703,6 +22723,7 @@ msgid "Replace"
 msgstr "Replace"
 
 #: src/onboarding/ai-choice.tsx
+#: src/onboarding/setup-steps.tsx
 #: src/settings/ai-provider-list.tsx
 msgid "Replace key"
 msgstr "Replace key"
@@ -24138,6 +24159,10 @@ msgstr "Search file steps…"
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."
 msgstr "Search finds names and what memories you may read say. Try other words."
+
+#: src/onboarding/sources-step.tsx
+msgid "Search for something else"
+msgstr "Search for something else"
 
 #: src/connections/descriptions.ts
 msgid "Search highlights and saved articles"
@@ -25722,10 +25747,6 @@ msgstr "Some items may be missing."
 msgid "Some lines are still empty. <0>Fill in what you know.</0>"
 msgstr "Some lines are still empty. <0>Fill in what you know.</0>"
 
-#: src/onboarding/team-step.tsx
-msgid "Some links I can’t send myself. On the Interviews page you can correct the email address or send the link yourself."
-msgstr "Some links I can’t send myself. On the Interviews page you can correct the email address or send the link yourself."
-
 #: src/errors/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -25903,10 +25924,6 @@ msgstr "Someone's word"
 #: src/teammates/draft-review.tsx
 msgid "Something changed since this was written. Redraft it first."
 msgstr "Something changed since this was written. Redraft it first."
-
-#: src/onboarding/sources-step.tsx
-msgid "Something else"
-msgstr "Something else"
 
 #: src/workflows/formula-editor.tsx
 msgid "Something from each item"
@@ -28015,10 +28032,6 @@ msgstr "The data changed while it was loading. Try again."
 msgid "The data isn't JSON."
 msgstr "The data isn't JSON."
 
-#: src/onboarding/team-step.tsx
-msgid "The day you picked has passed and nothing has been sent. Pick a new day."
-msgstr "The day you picked has passed and nothing has been sent. Pick a new day."
-
 #: src/settings/ai-providers.tsx
 msgid "The default for chats, apps, and workflows."
 msgstr "The default for chats, apps, and workflows."
@@ -29069,6 +29082,10 @@ msgstr "This AI model can't write answers as long as this App needs. Choose anot
 #: src/errors/error-words.ts
 msgid "This AI model isn't allowed for your company. Choose another one."
 msgstr "This AI model isn't allowed for your company. Choose another one."
+
+#: src/onboarding/setup-steps.tsx
+msgid "This AI reads your documents, holds the interviews and writes your report. It runs on your own API key, so you pay {name} directly."
+msgstr "This AI reads your documents, holds the interviews and writes your report. It runs on your own API key, so you pay {name} directly."
 
 #: src/apps/app-data-confirmation.tsx
 msgid "This also erases what the App saved in the Brain. Actions already running can no longer change those memories."
@@ -33559,8 +33576,8 @@ msgid "Whether it came"
 msgstr "Whether it came"
 
 #: src/onboarding/setup-steps.tsx
-msgid "Which AI should I run on?"
-msgstr "Which AI should I run on?"
+msgid "Which AI should Grasp use?"
+msgstr "Which AI should Grasp use?"
 
 #: src/onboarding/ai-choice.tsx
 msgid "Which AI to use"
@@ -34891,6 +34908,14 @@ msgstr "You're going a bit fast. Wait a minute, then continue."
 msgid "You’re in control:"
 msgstr "You’re in control:"
 
+#: src/onboarding/welcome-step.tsx
+msgid "You’re setting it up for the whole company. Connect your tools, tell me who works here and pick the day I start the interviews. It takes a few minutes."
+msgstr "You’re setting it up for the whole company. Connect your tools, tell me who works here and pick the day I start the interviews. It takes a few minutes."
+
+#: src/onboarding/welcome-step.tsx
+msgid "You’re setting it up for the whole company. We go through it step by step, in a few minutes."
+msgstr "You’re setting it up for the whole company. We go through it step by step, in a few minutes."
+
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."
 msgstr "You're still signed in. Try again in a moment."
@@ -34982,10 +35007,6 @@ msgstr "Your answer"
 #: src/interview/start.tsx
 msgid "Your answers are only shared anonymously at team level. You decide <0>what happens to them</0>."
 msgstr "Your answers are only shared anonymously at team level. You decide <0>what happens to them</0>."
-
-#: src/onboarding/setup-steps.tsx
-msgid "Your API key is connected."
-msgstr "Your API key is connected."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is working. The AI is ready."
@@ -35229,6 +35250,10 @@ msgstr "Your conversations are being deleted. If any remain, try again in a mome
 #: src/settings/chat-accounts.tsx
 msgid "Your conversations in chat apps"
 msgstr "Your conversations in chat apps"
+
+#: src/onboarding/team-step.tsx
+msgid "Your day has passed and nothing was sent. Pick a new one."
+msgstr "Your day has passed and nothing was sent. Pick a new one."
 
 #: src/settings/personal-ai.tsx
 msgid "Your default model when My AI is active. You can switch between My AI and your company’s AI in chat."

@@ -8,6 +8,7 @@ import type {
 import { useEffect } from "react";
 
 import { hasNotLoaded } from "./core/load-from-core.tsx";
+import { onItsWay } from "./core/newer-build.ts";
 
 // How the app's router goes from page to page (app-routes.tsx), with
 // TanStack Router's own options.
@@ -96,6 +97,25 @@ export const navigation = () =>
  */
 export const pageTransitionAs = (type: string) =>
   typesTold() ? { viewTransition: transitionAs([type]) } : {};
+
+/**
+ * From the setup into the platform, its home, as one movement (styles.css
+ * `setup-opens`). Read first, so the setup's card glides into the page
+ * itself, not into its placeholders; and never as a new document, whose
+ * empty frame would stand between them: a build that went live while they
+ * set up is loaded at the next page they go to (core/newer-build.ts).
+ */
+export const opensPlatform = async (
+  router: Pick<AnyRouter, "navigate" | "preloadRoute">
+): Promise<void> => {
+  const arrived = onItsWay();
+  try {
+    await router.preloadRoute({ to: "/" });
+    await router.navigate({ to: "/", ...pageTransitionAs("setup-opens") });
+  } finally {
+    arrived();
+  }
+};
 
 /**
  * Links read ahead for `identity`, once the shell knows who is signed in
