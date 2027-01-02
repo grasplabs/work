@@ -322,7 +322,8 @@ describe("a document written in a chat", slow, () => {
 
 /**
  * A model that writes `written`, its arguments in the order they stand there,
- * stopped each time it has written one of `words`, until it `goesOn` from that stop.
+ * stopped each time it has written one of `words`, until it `goesOn` from that
+ * stop (or `goesOnAll` settles every remaining stop).
  */
 const writesInOrder = (written: typeof offer, ...words: string[]) => {
   const step = toolStep("writeDocument", written);
@@ -341,6 +342,11 @@ const writesInOrder = (written: typeof offer, ...words: string[]) => {
     },
     goesOn: (stop: number) => {
       stops[stop]?.release.resolve(true);
+    },
+    goesOnAll: () => {
+      for (const stop of stops) {
+        stop.release.resolve(true);
+      }
     },
   };
 };
@@ -403,15 +409,20 @@ describe("a document while the agent writes it", slow, () => {
   it("goes to the page a few times a second, and holds nothing else back", async () => {
     const ann = await member(idp);
     const written = writesUpTo("The price", "is 100", "It holds");
-    await fakeProvider(written.reply, says("Here it is."), says("In June."));
     const { chats } = ann.api;
-    // The clock stands still from the start, so the words after the first are not due yet.
+    // The clock stands still from before setup, and the tab is already open on
+    // a settled turn so the first words come through a flush (which starts the
+    // 300 ms pace) rather than a late tab join.
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
-    let tab: Tab;
     try {
-      const chatId = await startChat(chats, "Write the offer.");
-      tab = await openTab(chats, chatId);
+      const { chatId, tab } = await chatWith(ann, "?", says("Hello."));
+      await vi.waitFor(() => {
+        expect(tab.received()).toContain('"waits":');
+      });
+      await fakeProvider(written.reply, says("Here it is."), says("In June."));
+      await ask(chats, chatId, "Write the offer.");
       await comes(tab, "The price");
+
       written.goesOn(0);
       await scheduler.wait(1000);
       await comes(tab, "The price");
@@ -425,28 +436,35 @@ describe("a document while the agent writes it", slow, () => {
       written.goesOn(1);
       await scheduler.wait(1000);
       await comes(tab, "is 100");
+
+      clock.mockRestore();
+      await comes(tab, "It holds");
+      written.goesOn(2);
+      await settled(tab);
     } finally {
       clock.mockRestore();
+      written.goesOnAll();
     }
-    await comes(tab, "It holds");
-    written.goesOn(2);
-    await settled(tab);
   });
 
   it("shows its words also where the agent writes them before the title", async () => {
     const ann = await member(idp);
     const { markdown, title, format } = offer;
     const written = writesInOrder({ markdown, title, format }, "The price");
-    await fakeProvider(written.reply, says("Here it is."));
-    const chatId = await startChat(ann.api.chats, "Write the offer.");
-    const tab = await openTab(ann.api.chats, chatId);
-    await comes(tab, "The price");
-    written.goesOn(0);
-    await settled(tab);
+    try {
+      await fakeProvider(written.reply, says("Here it is."));
+      const chatId = await startChat(ann.api.chats, "Write the offer.");
+      const tab = await openTab(ann.api.chats, chatId);
+      await comes(tab, "The price");
+      written.goesOn(0);
+      await settled(tab);
 
-    expect(versionsOf(tab.messages()).map(({ holds }) => holds)).toStrictEqual([
-      markdown,
-    ]);
+      expect(
+        versionsOf(tab.messages()).map(({ holds }) => holds)
+      ).toStrictEqual([markdown]);
+    } finally {
+      written.goesOnAll();
+    }
   });
 
   it("is gone once the turn is stopped halfway: no version, and nothing the agent can read back", async () => {
