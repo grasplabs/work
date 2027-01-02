@@ -8,6 +8,7 @@ import type {
   ChatDocumentWritten,
   ChatWorkWritten,
 } from "@grasp-os/shared/chat-task";
+import { sheetComing } from "@grasp-os/shared/sheet-coming";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -369,6 +370,51 @@ describe("work that takes a while, in its chat", () => {
     ).toHaveLength(0);
     expect(document.body.textContent).toContain("Writing");
     expect(document.body.textContent).not.toContain("Reading");
+  });
+
+  it("shows a plan and a spreadsheet while they come, each by what it is", async () => {
+    await thread(
+      [asked],
+      true,
+      writes(
+        {
+          callId: "call-1",
+          kind: "plan",
+          title: "Contacts",
+          markdown: "## What you'll get\n\nOne page",
+        },
+        {
+          callId: "call-2",
+          kind: "sheet",
+          title: "Budget",
+          markdown: sheetComing(
+            [
+              {
+                name: "Costs",
+                columns: [{ name: "What" }, { name: "Total" }],
+                rows: [["a|b*c*", { formula: "B2*C2" }]],
+              },
+            ],
+            true
+          ),
+        }
+      )
+    );
+    await comes("a|b*c*");
+    expect(
+      [...document.querySelectorAll("section")].map((row) => [
+        row.getAttribute("aria-label"),
+        row.textContent,
+      ])
+    ).toStrictEqual([
+      ["Plan: Contacts", "ContactsPlan"],
+      ["Document: Budget", "BudgetExcel"],
+    ]);
+    expect(
+      [...(coming()?.querySelectorAll("th, td") ?? [])].map(
+        ({ textContent }) => textContent
+      )
+    ).toStrictEqual(["What", "Total", "a|b*c*", "=B2*C2"]);
   });
 
   it("shows a document written again once, as its new words, and as it was if that fails", async () => {

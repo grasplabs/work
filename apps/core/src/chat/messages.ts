@@ -51,6 +51,7 @@ import { chatConnectionProposalSchema } from "@grasp-os/shared/connector-catalog
 import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
+import { sheetComing } from "@grasp-os/shared/sheet-coming";
 import {
   nameProposalSchema,
   noteProposalSchema,
@@ -592,31 +593,75 @@ const hasTaskCall = (message: AssistantMessage): boolean =>
     (part) => part.type === "toolCall" && taskToolNames.has(part.name)
   );
 
+const appPart = z.object({ kind: z.literal("app"), name: z.string() });
+
+/** What the App of a plan's `parts` is called, as far as they came. */
+const appNamed = (parts: unknown): string | undefined =>
+  (z.array(z.unknown()).safeParse(parts).data ?? [])
+    .map((part) => appPart.safeParse(part).data?.name)
+    .find((name) => name !== undefined);
+
 /**
- * The documents a response writes (`writeDocument`), each from its first
- * words on. What streamed in was held to no bound yet.
+ * What a call writes for its person to read, as far as its arguments came:
+ * a document, a spreadsheet, or a plan (`writeAppPlan`, `proposePlan`, whose
+ * App names it). Nothing for any other, and before its first words.
  */
+const writtenBy = (
+  name: string,
+  args: Record<string, unknown>
+): (Omit<ChatWriting, "callId" | "title"> & { title: unknown }) | undefined => {
+  const { title, markdown } = args;
+  if (name === writeSheetName) {
+    const { data: format } = chatSheetSchema.shape.format.safeParse(
+      args.format
+    );
+    const rows = sheetComing(args.tabs, false);
+    return rows === ""
+      ? undefined
+      : {
+          kind: "sheet",
+          title,
+          ...(format === undefined ? {} : { format }),
+          markdown: rows,
+        };
+  }
+  if (typeof markdown !== "string") {
+    return undefined;
+  }
+  if (name === writeDocumentName) {
+    const { data: format } = chatDocumentSchema.shape.format.safeParse(
+      args.format
+    );
+    return { title, ...(format === undefined ? {} : { format }), markdown };
+  }
+  if (name === writeAppPlanName) {
+    return { kind: "plan", title, markdown };
+  }
+  return name === proposePlanName
+    ? { kind: "plan", title: appNamed(args.parts), markdown }
+    : undefined;
+};
+
+/** What a response writes for its person, each from its first words on. What streamed in was held to no bound yet. */
 const writingOf = (message: AssistantMessage): ChatWriting[] =>
   message.content.flatMap((part) => {
-    if (part.type !== "toolCall" || part.name !== writeDocumentName) {
+    const written =
+      part.type === "toolCall"
+        ? writtenBy(part.name, part.arguments)
+        : undefined;
+    if (part.type !== "toolCall" || written === undefined) {
       return [];
     }
-    const { title, markdown } = part.arguments;
-    const { data: format } = chatDocumentSchema.shape.format.safeParse(
-      part.arguments.format
-    );
-    return typeof markdown === "string"
-      ? [
-          {
-            callId: part.id,
-            ...(typeof title === "string" && title !== ""
-              ? { title: title.slice(0, chatDocumentLimits.titleLength) }
-              : {}),
-            ...(format === undefined ? {} : { format }),
-            markdown,
-          },
-        ]
-      : [];
+    const { title, ...rest } = written;
+    return [
+      {
+        callId: part.id,
+        ...(typeof title === "string" && title !== ""
+          ? { title: title.slice(0, chatDocumentLimits.titleLength) }
+          : {}),
+        ...rest,
+      },
+    ];
   });
 
 /** A response being written, as the person sees it so far, thought for `thinkingMs` so far. */

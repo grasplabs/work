@@ -21041,6 +21041,7 @@ msgstr "Abonnement"
 
 #: src/apps/app-plan-view.tsx
 #: src/chat/cards/app-plan-card.tsx
+#: src/chat/cards/document-cards.tsx
 #: src/chat/cards/plan-card.tsx
 #: src/chat/composer/composer.tsx
 msgctxt "what Grasp will build, before it builds it"
@@ -21076,6 +21077,7 @@ msgid "Plan, add, and complete tasks"
 msgstr "Planifier, ajouter et terminer des tâches"
 
 #: src/chat/cards/app-plan-card.tsx
+#: src/chat/cards/document-cards.tsx
 msgid "Plan: {title}"
 msgstr "Plan : {title}"
 

@@ -71,6 +71,29 @@ describe("the documents an answer is writing", () => {
     ).toStrictEqual([document]);
   });
 
+  it("are a spreadsheet's too, by its newest rows", () => {
+    const sheet = {
+      callId: "b",
+      title: "Budget",
+      tabs: [{ name: "Costs", columns: [{ name: "What" }], rows: [["Desks"]] }],
+    };
+    expect(
+      comingIn({
+        live: true,
+        partial: null,
+        replies: [{ id: 2, documents: [sheet], end: "done" }],
+        results: [],
+      })
+    ).toStrictEqual([
+      {
+        callId: "b",
+        kind: "sheet",
+        title: "Budget",
+        markdown: "**Costs**\n\n| What |\n| --- |\n| Desks |",
+      },
+    ]);
+  });
+
   it("are none of a response that broke off or an earlier turn's, once the answer goes on", () => {
     const live = { live: true, partial: null, replies: stored, results: [] };
     expect(

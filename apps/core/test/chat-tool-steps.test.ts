@@ -130,6 +130,54 @@ describe("a response's tool calls", () => {
     });
   });
 
+  it("show a plan being written by its App's name, and a spreadsheet by its newest whole rows", () => {
+    const words = "## What you'll get";
+    const columns = [{ name: "What" }, { name: "Each" }];
+    const shown = partialOf(
+      response(
+        {
+          name: "proposePlan",
+          arguments: {
+            parts: [{ kind: "workflow", name: "Reminder" }, { kind: "app" }],
+            markdown: words,
+          },
+        },
+        {
+          name: "proposePlan",
+          arguments: {
+            parts: [{ kind: "app", name: "Contacts" }],
+            who: "Sales",
+            markdown: words,
+          },
+        },
+        { name: "proposePlan", arguments: { parts: [], who: "Sales" } },
+        { name: "writeAppPlan", arguments: { title: "Sort", markdown: words } },
+        {
+          name: "writeSheet",
+          arguments: {
+            title: "Budget",
+            tabs: [
+              { name: "Old" },
+              { name: "Costs", columns, rows: [["Desks", 42], ["Si"]] },
+            ],
+          },
+        },
+        { name: "writeSheet", arguments: { title: "Budget", tabs: [{}] } }
+      )
+    );
+    expect(shown.documents).toStrictEqual([
+      { callId: "call_0", kind: "plan", markdown: words },
+      { callId: "call_1", title: "Contacts", kind: "plan", markdown: words },
+      { callId: "call_3", title: "Sort", kind: "plan", markdown: words },
+      {
+        callId: "call_4",
+        title: "Budget",
+        kind: "sheet",
+        markdown: "**Costs**\n\n| What | Each |\n| --- | --- |\n| Desks | 42 |",
+      },
+    ]);
+  });
+
   it("show each document being written from its first words on, whatever its bounds, and no other work", () => {
     const shown = partialOf(
       response(

@@ -4,6 +4,7 @@ import type {
   ChatWriting,
 } from "@grasp-os/shared/chat";
 import { isChatSheet } from "@grasp-os/shared/chat-task";
+import { sheetComing } from "@grasp-os/shared/sheet-coming";
 import { linesOf } from "@grasp-os/shared/slides";
 
 // A document the agent is writing, before there is one: its words as they
@@ -39,12 +40,27 @@ export const comingIn = ({
   if (end !== "done" || last <= ranAfter) {
     return [];
   }
-  return documents.flatMap((document) =>
-    isChatSheet(document) ||
-    results.some(({ id, callId }) => id > last && callId === document.callId)
-      ? []
-      : [document]
-  );
+  return documents.flatMap((document): ChatWriting[] => {
+    if (
+      results.some(({ id, callId }) => id > last && callId === document.callId)
+    ) {
+      return [];
+    }
+    if (!isChatSheet(document)) {
+      return [document];
+    }
+    const { callId, title, format, tabs } = document;
+    const markdown = sheetComing(tabs, true);
+    return [
+      {
+        callId,
+        kind: "sheet",
+        title,
+        ...(format === undefined ? {} : { format }),
+        markdown,
+      },
+    ];
+  });
 };
 
 /** A part is at least this long: more than the place its end is shown in holds. */

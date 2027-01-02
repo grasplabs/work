@@ -10,6 +10,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import type { ComponentProps } from "react";
 
 import { DocumentMark } from "../documents/document-mark.tsx";
 import { useDocuments } from "../documents/documents.ts";
@@ -135,18 +136,49 @@ const DocumentRow = ({
   );
 };
 
+/** What `document` is to be, as far as is known: its mark, and what it is called. */
+const useComingKind = ({
+  callId,
+  kind,
+  title = "",
+  format,
+  markdown,
+}: ChatWriting): {
+  mark: ComponentProps<typeof DocumentMark>["document"];
+  about: string | undefined;
+} => {
+  const { t } = useLingui();
+  if (kind === "plan") {
+    return {
+      mark: kind,
+      about: t({
+        message: "Plan",
+        context: "what Grasp will build, before it builds it",
+      }),
+    };
+  }
+  if (kind === "sheet") {
+    return { mark: kind, about: kinds[format ?? "excel"] };
+  }
+  return format === undefined || format === "excel" || format === "csv"
+    ? { mark: undefined, about: undefined }
+    : { mark: { callId, title, format, markdown }, about: kinds[format] };
+};
+
 /** One being written, on the line it will have once its title came: nothing to open or save yet. */
 const ComingRow = ({ document }: { document: ChatWriting }) => {
   const { t } = useLingui();
-  const { title, format } = document;
+  const { mark, about } = useComingKind(document);
+  const { kind, title } = document;
   return title === undefined ? null : (
-    <section aria-label={t`Document: ${title}`} {...stylex.props(styles.row)}>
-      <DocumentMark
-        document={format === undefined ? undefined : { ...document, title }}
-      />
+    <section
+      aria-label={kind === "plan" ? t`Plan: ${title}` : t`Document: ${title}`}
+      {...stylex.props(styles.row)}
+    >
+      <DocumentMark document={mark} />
       <span {...stylex.props(styles.title)}>{title}</span>
-      {format === undefined ? null : (
-        <span {...stylex.props(styles.about)}>{kinds[format]}</span>
+      {about === undefined ? null : (
+        <span {...stylex.props(styles.about)}>{about}</span>
       )}
       <div {...stylex.props(styles.unsaved)} />
     </section>
@@ -157,7 +189,7 @@ const ComingRow = ({ document }: { document: ChatWriting }) => {
 const noneComing: readonly ChatWriting[] = [];
 
 /**
- * The documents of one answer, as a card, those it is writing (`coming`)
+ * The documents of one answer, as a card, what it is writing (`coming`, a plan too)
  * last, the newest with its words under it. `found`: the pages its web
  * searches found, which they may cite.
  */
@@ -173,8 +205,8 @@ export const DocumentCards = ({
   const last = coming.at(-1);
   // One written again is its new words until that is done, in the same place.
   const again = new Set(
-    coming.flatMap(({ title }) =>
-      title === undefined ? [] : [titleKey(title)]
+    coming.flatMap(({ kind, title }) =>
+      title === undefined || kind === "plan" ? [] : [titleKey(title)]
     )
   );
   const there = documents.filter(({ title }) => !again.has(titleKey(title)));

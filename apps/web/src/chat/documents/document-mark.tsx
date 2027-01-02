@@ -1,6 +1,13 @@
+import type { ChatWriting } from "@grasp-os/shared/chat";
 import { isChatSheet } from "@grasp-os/shared/chat-task";
 import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
-import { FileIcon, Icon, MonitorIcon, TableIcon } from "@grasp-os/ui/lib/icons";
+import {
+  FileIcon,
+  Icon,
+  ListChecksIcon,
+  MonitorIcon,
+  TableIcon,
+} from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -25,12 +32,15 @@ const styles = stylex.create({
 
 /** The mark of `document`, by what it is to read, whatever file it is saved as. */
 const markOf = (
-  document: ChatDocumentWritten | undefined
+  document: ChatDocumentWritten | ChatWriting["kind"]
 ): { icon: IconData; look: stylex.StyleXStyles } => {
   if (document === undefined) {
     return { icon: FileIcon, look: styles.unknown };
   }
-  if (isChatSheet(document)) {
+  if (document === "plan") {
+    return { icon: ListChecksIcon, look: styles.unknown };
+  }
+  if (document === "sheet" || isChatSheet(document)) {
     return { icon: TableIcon, look: styles.sheet };
   }
   return isSlides(document)
@@ -43,8 +53,8 @@ export const DocumentMark = ({
   document,
   small = false,
 }: {
-  /** None for one being written, until what it is to be is known. */
-  document: ChatDocumentWritten | undefined;
+  /** For one being written, only its kind, and none until that is known. */
+  document: ChatDocumentWritten | ChatWriting["kind"];
   small?: boolean;
 }) => {
   const { icon, look } = markOf(document);

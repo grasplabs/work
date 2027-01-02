@@ -24,6 +24,8 @@ const styles = stylex.create({
     padding: space["4"],
     maskImage: `linear-gradient(transparent, black ${space["4"]})`,
   },
+  // The columns' names over its rows, and the tab's over those.
+  sheet: { maxHeight: "18rem" },
   part: { flexShrink: 0 },
   // Each line as full as it goes, so none changes as more words come.
   paragraph: { margin: 0, textWrap: "wrap" },
@@ -50,7 +52,7 @@ const withoutTitle = (title: string | undefined, part: string): string => {
  * `streaming`: a fade for each word costs a slow computer more than all else here.
  */
 export const DocumentComing = ({
-  document: { title, markdown },
+  document: { kind, title, markdown },
   found,
 }: {
   document: ChatWriting;
@@ -61,7 +63,11 @@ export const DocumentComing = ({
   // The one before the last fills the room while that has only begun.
   const from = Math.max(0, parts.length - 2);
   return (
-    <div data-slot="document-coming" inert {...stylex.props(styles.window)}>
+    <div
+      data-slot="document-coming"
+      inert
+      {...stylex.props(styles.window, kind === "sheet" && styles.sheet)}
+    >
       {parts.slice(from).map((part, at) => {
         const place = from + at;
         const writing = place === parts.length - 1;

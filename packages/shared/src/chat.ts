@@ -29,6 +29,7 @@ import type {
 } from "./chat-plans.ts";
 import type {
   ChatDocumentWritten,
+  ChatSheetFormat,
   ChatSteps,
   ChatTextFormat,
   ChatWorkWritten,
@@ -572,20 +573,23 @@ export interface ChatPartial {
   thinkingMs?: number;
   /** It called a tool of `taskCall`'s so far: words beside it are a progress note. */
   taskCall?: true;
-  /** The documents it writes (`writeDocument`), as far as each came; none for one that writes none. */
+  /** The documents, spreadsheets and plans it writes, as far as each came; none for one that writes none. */
   documents?: ChatWriting[];
 }
 
 /**
- * A document or slides being written, to read along: no version, and
- * nothing to open or save, until its call is done.
+ * A document or slides being written, or a spreadsheet or a plan (`kind`), to
+ * read along: no version, and nothing to open, save or approve, until its
+ * call is done.
  */
 export interface ChatWriting {
   callId: string;
+  kind?: "sheet" | "plan";
   /** None while it hasn't come: a model may write the words first. */
   title?: string;
   /** None while it hasn't come. */
-  format?: ChatTextFormat;
+  format?: ChatSheetFormat | ChatTextFormat;
+  /** Of a spreadsheet, its newest rows alone (sheet-coming.ts). */
   markdown: string;
 }
 
