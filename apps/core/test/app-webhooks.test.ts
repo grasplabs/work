@@ -198,6 +198,18 @@ const owedBy = async (open: Open): Promise<number> =>
         .one().owed
   );
 
+/** How many tries the open App's outbox entries still owed have had. */
+const triedBy = async (open: Open): Promise<number> =>
+  await runInDurableObject(
+    storeOf(open),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ tried: number }>(
+          "SELECT coalesce(sum(attempts), 0) AS tried FROM sdk_change_outbox WHERE settled_at IS NULL"
+        )
+        .one().tried
+  );
+
 /** How many of the open App's outbox entries still hold a form's values. */
 const valuesKeptBy = async (open: Open): Promise<number> =>
   await runInDurableObject(
@@ -1670,6 +1682,13 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
         "held-m"
       );
       await runDurableObjectAlarm(storeOf(open));
+      // The store's own alarm may be handing it over already.
+      await vi.waitFor(
+        async () => {
+          await expect(triedBy(open)).resolves.toBe(1);
+        },
+        { timeout: 10_000, interval: 100 }
+      );
       await drainWebhookDeliveries(env);
       owed = await owedBy(open);
       keptWhileOwed = await valuesKeptBy(open);

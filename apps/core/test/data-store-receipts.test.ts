@@ -25,6 +25,7 @@ import type {
 import { storeOfNewApp } from "./app-stores.ts";
 import { gatedConsumer } from "./gated-consumer.ts";
 import { seedResourceRun } from "./runs.ts";
+import { holdStoreAlarms } from "./store-alarms.ts";
 import {
   applied,
   manifestHash,
@@ -153,17 +154,27 @@ const inHost = async <T>(
     async (_instance, state) => await work(new StoreHost(state, env))
   );
 
-/** Commits `commit` with `consumers` taking its intents, inside the object. */
+/**
+ * Commits `commit` with `consumers` taking its intents, inside the object.
+ * The drains are the test's own: `storage.setAlarm` is stubbed at the
+ * storage boundary so the commit sets no alarm.
+ */
 const commitWith = async (
   store: OpenStore,
   commit: Omit<Commit, "storeId">,
   consumers: OutboxConsumers
 ): Promise<Committed> =>
-  await inHost(
-    store,
-    async (host) =>
-      await host.commit({ ...commit, storeId: store.id }, consumers)
-  );
+  await runInDurableObject(objectOf(store), async (_instance, state) => {
+    const setAlarm = vi.spyOn(state.storage, "setAlarm").mockResolvedValue();
+    try {
+      return await new StoreHost(state, env).commit(
+        { ...commit, storeId: store.id },
+        consumers
+      );
+    } finally {
+      setAlarm.mockRestore();
+    }
+  });
 
 describe("receipts", () => {
   it("commit once: a retry answers the outcome, and other input under the key is refused", async () => {
@@ -610,6 +621,7 @@ describe("outbox", () => {
       { "workflow.start": taker([]) }
     );
     // Nothing in this deployment takes starts now.
+    holdStoreAlarms();
     await expect(
       store.claim(await claimOf("k1", input))
     ).resolves.toMatchObject({
@@ -694,6 +706,44 @@ describe("outbox", () => {
       `${await onlyReceiptOf(store)}:${staged.commit}:0`,
       `${await onlyReceiptOf(store)}:${staged.commit}:1`,
     ]);
+  });
+
+  it("hands over what a commit starts at once, and keeps the gap between the alarm's rounds for a retry that starts nothing more", async () => {
+    const store = await newStore();
+    const held = heldBy(await store.claim(await claimOf("k1", {})));
+    const commit = {
+      ...insertOf(held, "Launch", {
+        intents: [{ kind: "workflow.start" as const, data: { n: 1 } }],
+      }),
+      storeId: store.id,
+    };
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    let set: unknown[];
+    try {
+      set = await runInDurableObject(
+        objectOf(store),
+        async (_instance, state) => {
+          await state.storage.deleteAlarm();
+          // Recorded only, so none fires: the entry stays owed.
+          const setAlarm = vi
+            .spyOn(state.storage, "setAlarm")
+            .mockResolvedValue();
+          try {
+            const host = new StoreHost(state, env);
+            await host.commit(commit, { "workflow.start": taker([]) });
+            await host.commit(commit, { "workflow.start": taker([]) });
+            return setAlarm.mock.calls.flat();
+          } finally {
+            setAlarm.mockRestore();
+          }
+        }
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(set).toStrictEqual([now, now + 1000]);
   });
 
   it("leases each entry when its turn comes, so a drain started meanwhile hands none over again", async () => {
@@ -892,6 +942,8 @@ describe("outbox", () => {
       }),
       { "workflow.start": taker([]) }
     );
+    // Keep the object's wake-up alarm held after the abort below.
+    holdStoreAlarms();
     const seen: string[] = [];
     // The object dies after the hand-over, before the drain settles it.
     await runInDurableObject(objectOf(store), async (_instance, state) => {

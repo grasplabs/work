@@ -30,7 +30,7 @@ import { appNotificationsPerHour } from "@grasp-os/shared/notifications";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
@@ -58,6 +58,7 @@ import { racingDb, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { grantSharedMail } from "./mail-connection.ts";
 import { person } from "./sealed-apps.ts";
+import { holdStoreAlarms } from "./store-alarms.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 
@@ -733,6 +734,8 @@ describe("an action's ctx.notifyPeople", () => {
 });
 
 describe("a mutation's ctx.notifyPeople", () => {
+  beforeEach(holdStoreAlarms);
+
   it("tells a member once the commit lands and its outbox hands it over, audited", async () => {
     const fx = await fixture();
     const placed = await call(fx, fx.bob, "orders.place", {

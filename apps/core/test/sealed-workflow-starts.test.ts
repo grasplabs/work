@@ -4,7 +4,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { queryMaxScannedEntries } from "@grasp-os/shared/store-limits";
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -106,11 +106,19 @@ describe("a sealed App's functions", { timeout: 120_000 }, () => {
     await runDurableObjectAlarm(
       env.DATA_STORES.getByName(release.store.storeId)
     );
-    const { results: receipts } = await env.DB.prepare(
-      "SELECT id, principal_id FROM workflow_start_receipts WHERE invoker_type = 'app' AND invoker_id = ? ORDER BY created_at, id"
-    )
-      .bind(app)
-      .all<{ id: string; principal_id: string }>();
+    // The store's own alarm may be handing the start over already.
+    const receipts = await vi.waitFor(
+      async () => {
+        const { results } = await env.DB.prepare(
+          "SELECT id, principal_id FROM workflow_start_receipts WHERE invoker_type = 'app' AND invoker_id = ? ORDER BY created_at, id"
+        )
+          .bind(app)
+          .all<{ id: string; principal_id: string }>();
+        expect(results).toHaveLength(2);
+        return results;
+      },
+      { timeout: 10_000, interval: 100 }
+    );
     const runs = await Promise.all(
       receipts.map(async ({ id }) => await settled(admin, workflow.id, id))
     );

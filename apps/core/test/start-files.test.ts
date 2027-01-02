@@ -7,7 +7,7 @@ import { runFileLimits } from "@grasp-os/shared/run-files";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor, findApp } from "../src/apps/apps.ts";
@@ -39,6 +39,7 @@ import { makeLive } from "./live-version.ts";
 import { grantSharedMail } from "./mail-connection.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { outcome, refusalCode, signedInApi, unique } from "./sign-in.ts";
+import { holdStoreAlarms } from "./store-alarms.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
 import {
   alteredVersion,
@@ -395,6 +396,8 @@ const reviewOf = async (
 };
 
 describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
+  beforeEach(holdStoreAlarms);
+
   it("copies a file the person may read into the run, which reads it by the same shape, audited once, and copies nothing more for the same start sent again", async () => {
     const fixture = await reviewsApp();
     const page = await pageOf(fixture.builder, fixture.app);
