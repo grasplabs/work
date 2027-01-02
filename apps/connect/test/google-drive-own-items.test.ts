@@ -1426,7 +1426,8 @@ describe("a person's own Drive's content", () => {
             url.searchParams.get("alt") === "media" ||
             url.pathname.endsWith("/export")
         )
-        .map(({ pathname }) => pathname.split("/")[4]),
+        .map(({ pathname }) => pathname.split("/")[4] ?? "")
+        .toSorted((one, other) => one.localeCompare(other)),
     }).toStrictEqual({
       read: {
         mine: pdfOf("bytes of mine"),
@@ -1436,7 +1437,7 @@ describe("a person's own Drive's content", () => {
         binned: null,
         vanished: null,
       },
-      downloads: ["mine", "doc"],
+      downloads: ["doc", "mine"],
     });
   });
 
