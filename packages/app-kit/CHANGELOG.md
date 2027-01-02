@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Load more waits for a list's cached records, then loads
+
+Surface: 5600ace3e4c263db
+
+- Existing pages need no edits.
+- Behaviour: `loadMore` called while a list shows its cached records (opened again within half a minute, or reconnecting) adds one page once the server confirms the last of them. Before, it waited and loaded nothing. A call made while another still waits or loads joins it and adds no page of its own, as before.
+
 ## Server functions throw KnownError
 
 Surface: 5600ace3e4c263db
