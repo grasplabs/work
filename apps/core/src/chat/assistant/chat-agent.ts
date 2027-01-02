@@ -58,6 +58,9 @@ import { noUsage } from "../../models/models.ts";
 import { questionKind } from "../entries.ts";
 import { answerBeforeApi, routinesApi } from "../routine-proposals.ts";
 import { teammateApi, teammateWriteApi } from "../teammate-tools.ts";
+import type { TypedBy } from "../teammate-tools.ts";
+import { workNotRemembered } from "../teammate-work.ts";
+import type { OwnSoul } from "../teammate-work.ts";
 import {
   askQuestions,
   aboutNotes,
@@ -84,14 +87,12 @@ import type {
 import { callableBy } from "./capabilities.ts";
 import { requestSecret, connectChatSecret } from "./chat-secret.ts";
 import { codeRunHooks } from "./code-runs.ts";
+import { proposeConnectAppTool } from "./connecting.ts";
 import { readDocs, searchDocs } from "./docs.ts";
 import { documentTools } from "./documents.ts";
 import type { ReadLog } from "./documents.ts";
 import { showStepsName, withheldKind } from "./messages.ts";
-import {
-  proposeAddMcpTool,
-  proposeConnectAppTool,
-} from "./propose-connector.ts";
+import { proposeAddMcpTool } from "./propose-connector.ts";
 import { proposeSoulTool } from "./propose-soul.ts";
 import type { AgentApi, AgentScope } from "./scope.ts";
 import { openSteps, showSteps, stepsOpenText } from "./task.ts";
@@ -150,6 +151,10 @@ export interface ChatAgent {
    * which `editFile` may change.
    */
   history: readonly Message[];
+  /** Whether its teammate's desk has work in the chat (teammate-tools.ts `hasDeskWork`). */
+  deskWork?: boolean;
+  /** What the person typed in the chat, as a call of that desk reads it. */
+  typedBy: TypedBy;
   /** Reads the chat's own log, for what the agent wrote in it (documents.ts). */
   readLog: ReadLog;
   canRequestSecret: (callId: string) => boolean;
@@ -168,7 +173,9 @@ export interface ChatAgent {
    * other chat. Never throws: what it couldn't give refuses the request
    * (`withheld`).
    */
-  teammate?: () => Promise<string | undefined>;
+  teammate?: (signal?: AbortSignal) => Promise<string | undefined>;
+  /** That teammate as it is now, where it is the person's own (`workNotRemembered`). Throws where it can't be read. */
+  ownSoul?: () => Promise<OwnSoul | undefined>;
   /**
    * The tool that reads several of the chat's files, each by itself
    * (read-alone.ts), where it may carry some.
@@ -1514,18 +1521,49 @@ export const mailAnswererOf = ({
 
 /**
  * The APIs of the teammate the chat is with: its threads and drafts, for who
- * checks them, the one that has it answer a mail, for everyone, where they
- * are there and alone with it, as for a routine, and the person's routines.
+ * checks them, and the person's routines.
  */
-const soulApis = (turn: TurnContext): AgentApi[] => {
-  const { reviews, routines, routine } = turn;
-  const answerer = mailAnswererOf(turn);
-  return [
-    ...(reviews === undefined ? [] : [teammateApi(reviews)]),
-    ...(answerer === undefined ? [] : [teammateWriteApi(answerer)]),
-    ...(routines === undefined ? [] : [routinesApi(routines)]),
-    ...(routine === true ? [answerBeforeApi] : []),
-  ];
+const soulApis = ({ reviews, routines, routine }: TurnContext): AgentApi[] => [
+  ...(reviews === undefined ? [] : [teammateApi(reviews)]),
+  ...(routines === undefined ? [] : [routinesApi(routines)]),
+  ...(routine === true ? [answerBeforeApi] : []),
+];
+
+/**
+ * The tool that has the teammate the chat is with answer a mail, for
+ * everyone, where they are there and alone with it, as for a routine: in an
+ * extension of its own, empty until its desk has `work`, so a question queued
+ * into a turn brings it into that turn (harness.ts `#admitQueued`).
+ */
+export const deskExtension = (
+  {
+    context,
+    env,
+    scope,
+    runs,
+    typedBy,
+  }: Pick<ChatAgent, "context" | "env" | "runs" | "scope" | "typedBy">,
+  work: boolean
+): Extension => {
+  const answerer = work ? mailAnswererOf(context) : undefined;
+  return defineExtension({
+    name: `${chatAgentName(scope.chatId)}:desk`,
+    tools:
+      answerer === undefined
+        ? []
+        : roundTools(
+            capabilityTools(
+              {
+                env,
+                apis: [teammateWriteApi(answerer, typedBy)],
+                scope,
+                runs,
+                known: new Map(),
+              },
+              () => true
+            )
+          ),
+  });
 };
 
 /** Whether `agent` offers `showSteps` and holds a turn to open steps. */
@@ -1548,6 +1586,15 @@ const hasWhoToAsk = ({
   asked !== true &&
   routine !== true &&
   scope.teammate === undefined;
+
+/**
+ * Whether an admin is there, in Grasp's own chat, to add an MCP server by the
+ * card that proposes it: nobody sees that where another chat asks.
+ */
+const addsMcp = ({
+  context: { admin, asked, channel },
+}: Pick<ChatAgent, "context">): boolean =>
+  channel === undefined && admin === true && asked !== true;
 
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
@@ -1630,18 +1677,19 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(agent.context.channel === undefined && !planning
       ? [
           ...(steps ? [showSteps] : []),
-          // Not for another chat's part: only its words go back there.
-          ...(agent.context.asked === true ? [] : documentTools(agent.readLog)),
-          proposeConnectAppTool(env, scope),
+          // Not for another chat's part: only its words go back there, and a
+          // file or a card would stay behind, where nobody looks.
+          ...(agent.context.asked === true
+            ? []
+            : [
+                ...documentTools(agent.readLog),
+                proposeConnectAppTool(env, scope),
+              ]),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
         ]
       : []),
-    ...(agent.context.channel === undefined &&
-    agent.context.admin === true &&
-    !planning
-      ? [proposeAddMcpTool(env, scope)]
-      : []),
+    ...(addsMcp(agent) && !planning ? [proposeAddMcpTool(env, scope)] : []),
   ];
   return [
     defineExtension({
@@ -1661,15 +1709,16 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           ended: (callId) => sandbox.ended(callId),
         }),
         ...agent.toolHooks,
+        workNotRemembered(agent.ownSoul, agent.note !== undefined),
         hook(GenerationTask, {
           // Each section of the system prompt given only where it was
           // given last, so a stale one (memory a person lost) never
           // reaches the model. Whether the request may go at all, the
           // turn's provider asks (`guardedStream`). Never throws, as pi
           // sends the request unchanged past a hook that throws.
-          beforeRequest: async ({ messages }) => {
+          beforeRequest: async ({ messages }, _api, { abortSignal }) => {
             agent.asking();
-            const teammate = await agent.teammate?.();
+            const teammate = await agent.teammate?.(abortSignal);
             const sent = latestSections(
               questionsShown(
                 // The teammate first: what is open goes with one question
@@ -1763,11 +1812,13 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           ),
         })
       ),
-    // The last tool, as it comes with the person's first Soul, in chats under
-    // way too: before another, pi would give the model every tool once more.
+    // The last tools, as each comes to a chat under way, with the person's
+    // first Soul or a mail: before another, pi would give the model every
+    // tool once more.
     defineExtension({
       name: `${chatAgentName(scope.chatId)}:askSoul`,
       tools: roundTools([agent.askSoul].filter((tool) => tool !== undefined)),
     }),
+    deskExtension(agent, agent.deskWork === true),
   ];
 };

@@ -120,11 +120,12 @@ const ratedSchema = z.strictObject({
 /**
  * A question as the page sends it: what it is about, and what it
  * mentions, named by ID alone. What Build it made (`build`), which of its
- * words nobody typed and what they rest on is core's to say, never the page's.
+ * words nobody typed, what they rest on and which message it asks again is
+ * core's to say, never the page's.
  */
 const askedSchema = lazy(() =>
   questionSchema
-    .omit({ built: true, handed: true, rests: true, typed: true })
+    .omit({ again: true, built: true, handed: true, rests: true, typed: true })
     .extend({
       model: questionSchema.shape.model.unwrap(),
       about: chatAboutSchema.optional(),

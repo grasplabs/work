@@ -1556,7 +1556,7 @@ A connection can have hundreds of tools, so find the ones a task needs with \`to
       callers: ["model", "code"],
       executionMode: "parallel",
       description:
-        "Check live access. Use label and account for display, name (ID or binding) for calls, and mailbox in a mail tool: the address of the account's own mailbox, null where it has none or resource says all it covers. Counts include only callable tools. For needs_reauth ask the person to sign in again. For no_tools or no_read_tools check tool choices on the connection. For closed explain why, never ask for access.",
+        "Check live access. Use label and account for display, name (ID or binding) for calls, and mailbox in a mail tool: the address of the account's own mailbox, null where it has none or resource says all it covers. Counts include only callable tools. For needs_reauth the person must sign in again. For no_tools or no_read_tools check tool choices on the connection. For closed explain why, never ask for access.",
       parameters: obj({}),
       returns: arr(
         union([

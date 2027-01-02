@@ -698,7 +698,7 @@ describe("the mailbox a search hands a chat's agent", setUpTime, () => {
     });
   });
 
-  it("is that of an Outlook as signing in leaves it, which the chat reads, and never by a folder", async () => {
+  it("is that of an Outlook as signing in leaves it, which the chat is told how to read, and reads", async () => {
     await env.DB.prepare("DELETE FROM shared_mailbox_pointers").run();
     const member = await signedInApi(idp, "user");
     const subject = String(member.person.oid);
@@ -706,6 +706,7 @@ describe("the mailbox a search hands a chat's agent", setUpTime, () => {
     const folder = { folder: "inbox" };
     const chat = await chatOf(
       member.userId,
+      toolStep("proposeConnectApp", { service: "email", app: "Outlook" }),
       reading(outlook, "list messages", "users.messages.list", {}),
       calling(outlook, "me.mailFolders.messages.list", folder),
       says("Nothing new.")
@@ -713,7 +714,7 @@ describe("the mailbox a search hands a chat's agent", setUpTime, () => {
 
     await chat.ask("Check my Outlook inbox.");
 
-    const [read, byFolder] = await toolResults(chat.stub, chat.chat.id);
+    const [told, read, byFolder] = await toolResults(chat.stub, chat.chat.id);
     const rights = await connectDb()
       .prepare(
         "SELECT granted_scopes FROM connection_tokens WHERE connection_id = ?"
@@ -721,6 +722,11 @@ describe("the mailbox a search hands a chat's agent", setUpTime, () => {
       .bind(outlook)
       .first<string>("granted_scopes");
     expect({
+      told: [
+        told?.text.includes("already connected"),
+        told?.text.includes("users.messages.list"),
+        told?.text.includes("me.mailFolders.messages.list"),
+      ],
       // Its own mailbox takes no right to those shared with it.
       rights: ["Mail.ReadWrite", "Mail.ReadWrite.Shared"].map((right) =>
         rights?.split(" ").includes(right)
@@ -729,6 +735,7 @@ describe("the mailbox a search hands a chat's agent", setUpTime, () => {
       // Named all the same, connect refuses it.
       byFolder: returnedOf(byFolder?.text),
     }).toStrictEqual({
+      told: [true, true, false],
       rights: [true, false],
       read: { items: [], next: null },
       byFolder: connectErrors.create("connect.mailbox_not_address").message,

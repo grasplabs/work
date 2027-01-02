@@ -100,10 +100,10 @@ export const proposedBy = (
   env: Env,
   userId: string,
   teammateId: Key["teammateId"],
-  renames: boolean,
+  { renames, notes }: { renames: boolean; notes: boolean },
   recent: () => Promise<Said>
 ) => ({
-  note: proposeNoteTool(env, userId, teammateId, recent),
+  ...(notes ? { note: proposeNoteTool(env, userId, teammateId, recent) } : {}),
   ...(renames
     ? { rename: proposeNameTool(env, userId, teammateId, recent) }
     : {}),

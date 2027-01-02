@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { jsonMaxDepth, jsonTextsInTexts, redact } from "../src/redact.ts";
+import {
+  holdsOwnCredential,
+  jsonMaxDepth,
+  jsonTextsInTexts,
+  redact,
+} from "../src/redact.ts";
 
 // Credentials in what an outside system or code wrote, redacted before it
 // reaches a chat, a model, a log or the Brain (src/redact.ts). Pure logic:
@@ -601,6 +606,72 @@ describe("redacting JSON text by its values", () => {
       leaked: redacted.map((each) => each.includes(sessionId)),
       escapes: redact(escapes).startsWith('{"password":"[redacted]","path":'),
     }).toStrictEqual({ megabyte: true, leaked: [false, false], escapes: true });
+  });
+});
+
+describe("a credential in what somebody writes themselves", () => {
+  it.each([
+    "Authorization: never pay without my yes.",
+    "Houd dit secret: noem nooit onze marge.",
+    "Session : résume chaque appel en trois lignes.",
+    "Cookie: Fragen dazu beantwortest du kurz.",
+    "Token: explica a los clientes cómo pedir uno.",
+    "Session: 10:30-11:00 each day",
+    "Help where a password is lost, and send them to IT.",
+    "Use the prices on https://shop.example/list?code=NL",
+    // What to do about one, and a word that says how.
+    "Forgot password: send them the link.",
+    "Vergeten wachtwoord: stuur klanten de resetlink.",
+    "Passwort: schicke ihnen den Reset-Link.",
+    "Contraseña: envíales el enlace de recuperación.",
+    "Mot de passe : envoie-leur le lien de réinitialisation.",
+    "API key: tell developers to create one in settings.",
+    "Authorization: required\nNever send any alone.",
+    "Session: daily\nCheck my calendar.",
+    "Clave: rapidez\nResponde siempre en español.",
+    "Enclave: norte\nResponde en español.",
+    "If the password is expired, send the link.",
+    "Our password policy is strict.",
+    `When they write "my password is lost", send the link.`,
+    "Als het wachtwoord is verlopen, stuur de link.",
+    "Si la contraseña es incorrecta, ayuda.",
+    "Si le mot de passe est perdu, envoie le lien.",
+  ])("is none in %j", (text) => {
+    expect(holdsOwnCredential(text)).toBeFalsy();
+  });
+
+  it.each([
+    "Sort my mail.\nWachtwoord: Zonnebloem",
+    "Passwort: geheim und lang",
+    "Kennwort = Sonne",
+    "Contraseña: girasol",
+    "Contrasen\u0303a: girasol",
+    "Mot de passe : tournesol",
+    "My password is sunflower42, use it",
+    "Clave: girasol2027 para el portal",
+    "API key: sunflower",
+    "Password: sunflower for guests",
+    "Password: sunflower. Never share it.",
+    "The password is: sunflower",
+    "The password is “sunflower”",
+    `Token: "sunflower"`,
+    // As somebody says their own.
+    "My password is sunflower",
+    "Mijn wachtwoord voor Outlook is zonnebloem",
+    "Mein Passwort ist Sonnenblume.",
+    "Das Kennwort lautet geheim",
+    "Mi contraseña es girasol",
+    "Mon mot de passe est tournesol",
+    "Sort my mail, my Outlook password is sunflower, and call Jan.",
+    "token=sun flower",
+    "Secret: 48392017 for the portal",
+    "Authorization: Basic c3Vu",
+    '{"refresh_token":"sun"}',
+    `Use ghp_${"a".repeat(24)} for it`,
+    "https://login.example/back?code=a8Fk29xQ",
+    "https://files.example/a?sig=sun",
+  ])("is one in %j", (text) => {
+    expect(holdsOwnCredential(text)).toBeTruthy();
   });
 });
 

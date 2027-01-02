@@ -29,6 +29,7 @@ import { resultLimits } from "./assistant/code-mode.ts";
 import {
   answerBeforeName,
   listRoutinesName,
+  proposeConnectAppName,
   proposeRoutineName,
 } from "./assistant/messages.ts";
 import { asPerson } from "./assistant/person.ts";
@@ -72,6 +73,10 @@ import {
 //   the task. The card has the routine as it was too, and shows what
 //   differs alone. Nor does a task push its own words out of sight: space
 //   in it is closed up, and a name has a letter or a digit.
+// - A yes to another hour counts as one to the brief, which its card left
+//   out, and what the chat read has it search the web for a name in there.
+//   Only a brief that is new or changed counts as said (transcript.ts
+//   `agreedRoutineTask`).
 // - A yes is done, and its answer lost: the page never heard, or the object
 //   restarted before the call did. The card still waits, and another yes
 //   does nothing twice (routines.ts `save`). A no takes a new routine away
@@ -469,7 +474,7 @@ const askOf = (
 
 /** What the model does once a new routine is kept: its person judges a result, not a brief. */
 const firstRunText =
-  " Now do the first run here at once, as its brief says, so they see what they will get; leave that out only where it makes sense at its own time alone. End with one short question: what should be different? What they answer goes in the brief, as a change you propose.";
+  " Now do the first run here at once, as its brief says, so they see what they will get; leave that out only where it makes sense at its own time alone, or still needs an app they haven't connected. After a run, end with one short question: what should be different? What they answer goes in the brief, as a change you propose.";
 
 /** Proposes one change to the person's routines in `reach`, and waits for their answer. */
 export const proposeRoutine = (
@@ -491,6 +496,7 @@ export const proposeRoutine = (
     description: [
       `Proposes to make, change, stop, start or delete one of ${kindOf(reach)}. Use it when they ask for something regularly ("do this every weekday at eight"). The chat shows them what you propose on a card, to say yes or no to, and this answers with what they said. Nothing is kept before their yes, so never ask for it in words first, and never say it is done before this says so.`,
       `Propose, don't interview. A few words ("research competitors every morning") are enough: first look up what you can (the Brain, what is connected, a skill that fits), then fill in the rest yourself and propose it whole. The card is where they correct you. In the same response, say in a sentence or two what you chose for them. Ask first only where a wrong guess would make the first run useless, or where they named no wish at all: one question, with answers of your own that fit their work. Never ask for the days, the time or a name: keep to what they said (every day is every day, not weekdays) and choose the rest.`,
+      `It never waits for an app. Where it reads something of theirs you can't read yet, propose it all the same, also where they said that they can't connect it now, and say plainly that it can't read that until they do. Where they can, call \`${proposeConnectAppName}\` before it, which shows what connects it.`,
       `A routine runs at one time a day, on weekdays, every day or one day of the week. It can't run on two or three chosen days, more than once a day, every other week, once on a date, or when something happens. Asked for that, ${reach === "theirs" ? "propose a workflow with `proposePlan`; without that tool, " : ""}propose nothing yet: say plainly that you can't, and offer the nearest you can do, such as a routine for each of the two days.`,
     ].join("\n"),
     parameters: proposalSchemaOf(reach),

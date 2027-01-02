@@ -5,11 +5,10 @@ import type { Colour, Look } from "./look.ts";
 import type { Listed } from "./pages.tsx";
 import { readySouls } from "./ready-souls.ts";
 import type { ReadySoulId } from "./ready-souls.ts";
-import type { Told } from "./told.ts";
 
-// The Souls somebody can take as they are: what New Soul asks was answered for
-// them already, so a press on one opens its chat, where it says what it does.
-// It is theirs only once they add it there (creator.tsx).
+// The Souls somebody can take as they are: their work is known already, so a
+// press on one opens New Soul with its name and look filled in
+// (new-soul-dialog.tsx). It is theirs only once they create it there.
 
 interface Words {
   /** Its job in a few words, as on a business card. */
@@ -149,22 +148,3 @@ export const useToTake = (
   const ready = useReady(mine.items);
   return mine.unread === true ? undefined : ready;
 };
-
-/** What New Soul begins with for `soul`: everything it asks is known. */
-export const toldOf = ({
-  name,
-  role,
-  starter,
-  job,
-  way,
-  asks,
-  about,
-  first,
-  look,
-}: Ready): Told => ({
-  answers: [name, job, way, asks],
-  talk: [],
-  ready: { role, starter, about, first },
-  key: crypto.randomUUID(),
-  look,
-});

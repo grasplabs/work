@@ -407,6 +407,33 @@ describe("a Soul proposed in a chat", slow, () => {
     ]);
   });
 
+  it("waits for its card through what else is said: a yes in words makes nothing, and the card still does", async () => {
+    const ann = await member(idp);
+    await fakeProvider(
+      proposes(),
+      says("We can leave that open."),
+      says("Press Make Fay on the card.")
+    );
+    const { chatId, tab, makes } = await proposedTo(ann);
+    const messageId = newestIn(tab);
+    for (const text of ["idk", "ok make her"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person types them
+      await ask(ann.api.chats, chatId, text);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await answered(tab, text);
+    }
+    const before = await mineOf(ann);
+    const made = await makes(messageId);
+
+    expect({ before, newest: newestIn(tab) }).toStrictEqual({
+      before: [],
+      newest: messageId,
+    });
+    await expect(mineOf(ann)).resolves.toMatchObject([
+      { ...made, name: fay.name, role: fay.role },
+    ]);
+  });
+
   it("is refused where it is out of bounds, or says what its agent may not", async () => {
     const ann = await member(idp);
     await fakeProvider(

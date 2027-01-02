@@ -13,7 +13,13 @@ import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
@@ -33,20 +39,21 @@ import { useNarrow } from "../hooks/use-narrow.ts";
 import { SoulIcon } from "../souls/soul-icon.ts";
 import { Company, MoreSouls } from "../teammates/company.tsx";
 import type { Teams } from "../teammates/company.tsx";
-import { Creator } from "../teammates/creator.tsx";
 import { Desk } from "../teammates/desk.tsx";
 import { Details, hasDetails } from "../teammates/details.tsx";
 import type { Thread, WaitingDraft } from "../teammates/draft-words.ts";
 import type { Mood } from "../teammates/look.ts";
 import { isGoing } from "../teammates/message.ts";
+import { NewSoulDialog } from "../teammates/new-soul-dialog.tsx";
 import { Overview } from "../teammates/overview.tsx";
 import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
 import { Profile } from "../teammates/profile.tsx";
+import { makes } from "../teammates/quiet-rows.tsx";
 import { ReadyPage } from "../teammates/ready-page.tsx";
 import { readySouls } from "../teammates/ready-souls.ts";
-import type { ReadySoulId } from "../teammates/ready-souls.ts";
+import type { Making } from "../teammates/ready-souls.ts";
 import { useToTake } from "../teammates/ready.ts";
 import type { Ready } from "../teammates/ready.ts";
 import { SearchField } from "../teammates/search-field.tsx";
@@ -61,20 +68,23 @@ import type { Person } from "../teammates/whom.ts";
 
 interface Search {
   /** With `item`, `work` is that one's work. */
-  view?: "company" | "new" | "ready" | "work" | undefined;
+  view?: "company" | "ready" | "work" | undefined;
   /** The team whose people's Souls the company's page lists. */
   team?: string | undefined;
+  /** New Soul is open over the page, for this. */
+  make?: Making | undefined;
+  /** With `make`, whom an admin makes it for. */
   for?: string | undefined;
-  /** With `new`, the ready-made Soul to look at. */
-  ready?: ReadySoulId | undefined;
   item?: string | undefined;
   /** The piece of `item`'s work that is open. */
   draft?: string | undefined;
 }
 const idOf = (prefix: string) =>
   z.string().regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"));
-const views = z.enum(["company", "new", "ready", "work"]);
+const views = z.enum(["company", "ready", "work"]);
 const named = z.string().min(1);
+const makingOf = (asked: unknown): Making | undefined =>
+  asked === "new" ? asked : readySouls.find(({ id }) => id === asked)?.id;
 /**
  * What the address asks for, where a Soul it names comes first. A value it
  * doesn't know, or one of another of these pages, is left out: every key is
@@ -85,6 +95,7 @@ const validateSearch = (search: Record<string, unknown>): Search => {
   const asked = views.safeParse(search.view).data;
   // "work" is a Soul's own, and the only page beside its own that names one.
   const view = (asked === "work") === (item !== undefined) ? asked : undefined;
+  const make = item === undefined ? makingOf(search.make) : undefined;
   return {
     view,
     item,
@@ -93,11 +104,8 @@ const validateSearch = (search: Record<string, unknown>): Search => {
         ? undefined
         : idOf("tmdraft").safeParse(search.draft).data,
     team: view === "company" ? named.safeParse(search.team).data : undefined,
-    for: view === "new" ? named.safeParse(search.for).data : undefined,
-    ready:
-      view === "new"
-        ? readySouls.find(({ id }) => id === search.ready)?.id
-        : undefined,
+    make,
+    for: make === undefined ? undefined : named.safeParse(search.for).data,
   };
 };
 
@@ -111,11 +119,11 @@ interface Asked {
   /** A piece of its work is named: that is on the page of its work. */
   work: boolean;
   you: string;
-  owner: string | undefined;
-  admin: boolean;
+  /** Whom a Soul is made for, where that is somebody else. */
+  whose: string | undefined;
 }
 
-/** Whom a teammate is made for, by the name they have here; nobody who isn't. */
+/** Whom a Soul is made for, by the name they have here; nobody who isn't. */
 const personNamed = async (
   api: TeammatesApi,
   userId: string
@@ -266,7 +274,7 @@ const readWork = async (api: TeammatesApi, item: string) => {
 /** What the page open in Teammates shows, and none of what the others do. */
 const readView = async (
   api: TeammatesApi,
-  { view, item, work, you, owner, admin }: Asked
+  { view, item, work, you }: Asked
 ) => {
   if (item !== undefined) {
     return work ? await readWork(api, item) : await readOne(api, item, you);
@@ -278,12 +286,6 @@ const readView = async (
       teamsOfPeople(api),
     ]);
     return { view, directory, mine, teams } as const;
-  }
-  if (view === "new") {
-    // Only an admin makes one for someone else.
-    const person =
-      admin && owner !== undefined ? await personNamed(api, owner) : undefined;
-    return { view, owner: person } as const;
   }
   if (view === "ready") {
     return {
@@ -300,11 +302,12 @@ const readView = async (
 
 const read = async (session: Session, asked: Asked) => {
   const api = session.teammates;
-  const [{ canCreate }, open] = await Promise.all([
+  const [{ canCreate }, open, whose] = await Promise.all([
     api.capabilities(),
     readView(api, asked),
+    asked.whose === undefined ? undefined : personNamed(api, asked.whose),
   ]);
-  return { canCreate, open };
+  return { canCreate, open, whose };
 };
 
 /** What its head shows: that it sleeps, or is writing something for the person. */
@@ -624,9 +627,8 @@ const Everyone = ({
 const First = ({
   open,
   canCreate,
-  you,
   sought,
-}: Pick<Reader, "you"> & {
+}: {
   open: Open<"overview">;
   canCreate: boolean;
   sought: string;
@@ -653,7 +655,6 @@ const First = ({
       unread={unread}
       waiting={items}
       whole={mine.whole}
-      you={you}
     />
   );
 };
@@ -771,7 +772,7 @@ const Views = ({
             ) : null}
             {company && canCreate ? (
               <Button asChild>
-                <Link search={{ view: "new" }} to="/souls">
+                <Link {...makes("new")}>
                   <Icon icon={PlusIcon} />
                   {t`New Soul`}
                 </Link>
@@ -792,12 +793,7 @@ const Views = ({
               you={you}
             />
           ) : (
-            <First
-              canCreate={canCreate}
-              open={open}
-              sought={sought}
-              you={you}
-            />
+            <First canCreate={canCreate} open={open} sought={sought} />
           )}
         </div>
       </PillTabs>
@@ -822,7 +818,38 @@ const AllReady = ({ open }: { open: Open<"ready"> }) => (
   <ReadyPage ready={useToTake(open.mine)} />
 );
 
-const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
+/** New Soul, over the page it was pressed on; closed, that page is there as it was. */
+const New = ({
+  making,
+  whose,
+}: {
+  making: Making | undefined;
+  whose: Person | undefined;
+}) => {
+  const navigate = Route.useNavigate();
+  const { history } = useRouter();
+  const pressed = useLocation({ select: ({ state }) => state.overSouls });
+  return (
+    <NewSoulDialog
+      making={making}
+      whose={whose}
+      onClose={() => {
+        if (pressed === true) {
+          history.back();
+          return;
+        }
+        // Come to by its address, there is nothing behind it to go back to.
+        void navigate({
+          search: (was) => ({ ...was, make: undefined, for: undefined }),
+          replace: true,
+          resetScroll: false,
+        });
+      }}
+    />
+  );
+};
+
+const Pages = ({ data: { canCreate, open, whose } }: { data: Data }) => {
   const search = Route.useSearch();
   const { userId: you, role } = Route.useRouteContext().identity;
   const admin = role === "admin";
@@ -850,25 +877,28 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
       </Whole>
     );
   }
-  if (open.view === "new") {
-    const whose = search.for !== undefined && search.for !== you;
-    if (!canCreate || (whose && open.owner === undefined)) {
-      return <Nowhere />;
-    }
-    return (
-      <Whole>
-        <Creator
-          owner={whose ? open.owner : undefined}
-          ready={search.ready}
-          you={you}
-        />
-      </Whole>
-    );
+  const forOther = search.for !== undefined && search.for !== you;
+  // Only an admin makes one for somebody else, and only for somebody here: it
+  // is never made for whoever asked in their place.
+  const mayMake = canCreate && (!forOther || (admin && whose !== undefined));
+  if (
+    (open.view === "ready" && !canCreate) ||
+    (search.make !== undefined && !mayMake)
+  ) {
+    return <Nowhere />;
   }
-  if (open.view === "ready") {
-    return canCreate ? <AllReady open={open} /> : <Nowhere />;
-  }
-  return <Views canCreate={canCreate} open={open} you={you} />;
+  return (
+    <>
+      {open.view === "ready" ? (
+        <AllReady open={open} />
+      ) : (
+        <Views canCreate={canCreate} open={open} you={you} />
+      )}
+      {canCreate ? (
+        <New making={search.make} whose={forOther ? whose : undefined} />
+      ) : null}
+    </>
+  );
 };
 
 /** What on the page core may still be writing, sending or learning from; `waiting`, what waits on the person, stands on the first page alone. */
@@ -914,7 +944,7 @@ export const Route = createFileRoute("/_shell/souls")({
     view: search.item === undefined ? search.view : undefined,
     item: search.item,
     work: search.view === "work" || search.draft !== undefined,
-    owner: search.for,
+    whose: search.for,
   }),
   loader: async ({ context: { core, identity }, deps, abortController }) =>
     await loadFromCore(
@@ -923,7 +953,10 @@ export const Route = createFileRoute("/_shell/souls")({
         await read(session, {
           ...deps,
           you: identity.userId,
-          admin: identity.role === "admin",
+          whose:
+            identity.role === "admin" && deps.whose !== identity.userId
+              ? deps.whose
+              : undefined,
         }),
       abortController.signal
     ),

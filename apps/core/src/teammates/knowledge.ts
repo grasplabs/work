@@ -1,4 +1,5 @@
 import { playbookSays } from "@grasp-os/shared/playbook";
+import { cleanTeammateText } from "@grasp-os/shared/teammates";
 
 import type { Fact, Proof } from "./writing.ts";
 
@@ -11,6 +12,17 @@ export const bookOf = (sql: SqlStorage) =>
   sql
     .exec<Book>("select * from playbook_versions order by version desc limit 1")
     .one();
+/**
+ * Whether `playbook` holds `message`, what its owner gave it as its work
+ * (teammate.ts `takeWork`), whole and as they said it: from the start of a
+ * paragraph to the end of a line, so also with more written under it. Not where
+ * it is an item under a line of theirs, which may say never to do that. Asked
+ * before it is written and wherever it is said to be kept, so the two agree.
+ */
+export const holdsWhole = (playbook: string, message: string): boolean => {
+  const said = cleanTeammateText(message);
+  return said !== "" && `\n\n${playbook}\n`.includes(`\n\n${said}\n`);
+};
 /** Whether any playbook so far held `rule`: read one by one, as there may be many. */
 export const everHeld = (sql: SqlStorage, rule: string): boolean => {
   for (const { body } of sql.exec<Pick<Book, "body">>(

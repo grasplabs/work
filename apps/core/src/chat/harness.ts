@@ -90,6 +90,7 @@ import {
 import type { CodeRunStatus } from "../platform/code-run-statuses.ts";
 import { allInOrder } from "../platform/in-order.ts";
 import { isChannelWorkspace } from "../platform/personal-workspace.ts";
+import { holdsWhole } from "../teammates/knowledge.ts";
 import { unquoted } from "./addresses.ts";
 import { askSoul, SoulAnswered, waitsForAsk } from "./ask-soul.ts";
 import type { Hears } from "./ask-soul.ts";
@@ -113,6 +114,7 @@ import {
   noteKind,
   noticeKind,
   changedConnections,
+  deskExtension,
   questionContent,
   questionText,
   relayedStream,
@@ -196,9 +198,18 @@ import {
 import type { ShownRange } from "./shown.ts";
 import { viewedSubject } from "./subjects.ts";
 import { proposedBy } from "./teammate-name.ts";
+import { hasDeskWork } from "./teammate-tools.ts";
+import type { TypedBy } from "./teammate-tools.ts";
+import { takeWorkFrom } from "./teammate-work.ts";
+import type { DecidedWork } from "./teammate-work.ts";
 import type { ChatTeammate } from "./teammate.ts";
-import { answeredAtIn, asksPerson, messageIdOf } from "./transcript.ts";
-import type { ChatTranscript, ShownMessage } from "./transcript.ts";
+import {
+  answeredAtIn,
+  asksPerson,
+  messageIdOf,
+  typedOf,
+} from "./transcript.ts";
+import type { ChatTranscript, ShownMessage, Typed } from "./transcript.ts";
 import type { ChatTurn } from "./turn-records.ts";
 import { turnStopError, turnStopReason } from "./turn.ts";
 
@@ -336,6 +347,8 @@ export interface ChatOwn {
    * chat with it.
    */
   teammate: (personId: string) => Promise<ChatTeammate | undefined>;
+  /** Refuses, as no such chat, anyone but the chat's person, and once it is gone. */
+  ownedBy: (personId: string) => Promise<void>;
   /**
    * The turn's agent wrote a plan, in call `callId`, over revision `over` of
    * the chat's App's draft (binding.ts).
@@ -420,6 +433,8 @@ export interface TurnRequest {
      * (chat/assistant/conversation.ts `#takeHanded`).
      */
     handed?: string;
+    /** The entry of the message it asks again (`questionDataOf`), where it does. */
+    again?: number;
     /**
      * Asked in Plan mode (`ChatQuestion.planMode`): it reads what Plan
      * mode asks with it, and its entry keeps that it was. Its turn's
@@ -982,6 +997,28 @@ const StoppedDoc = defineDoc<{ turnId: string }>({
   checkpointWhen: () => true,
 });
 
+/**
+ * What was decided on their messages as work for the Soul the chat is with
+ * (`takeWork`): which was decided last not to be kept as that, and which gave
+ * it work last, kept or not. Each by its entry, or by that of the message it
+ * asks again (`questionDataOf`), and no word of it. Decided once: a restart, a
+ * continue and a message asked again go by it, as the next answer could be
+ * another and they said nothing new. One that is to be kept is only in
+ * `closed`: it is judged again where its role couldn't be written. Nothing is
+ * kept of one nobody could judge. The Soul's desk goes by it too
+ * (`#sinceWork`).
+ */
+const WorkAskedDoc = defineDoc<{
+  settled: number | null;
+  closed: number | null;
+}>({
+  kind: "grasp.work-asked",
+  version: 1,
+  scope: "session",
+  initial: () => ({ settled: null, closed: null }),
+  checkpointWhen: () => true,
+});
+
 /** What a Build it shows of what core made (`QuestionBuilt`), with no part left undefined. */
 const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
   plan,
@@ -1028,6 +1065,7 @@ const questionInput = (
     | "built"
     | "plan"
     | "handed"
+    | "again"
     | "key"
   >,
   reactions: readonly Reaction[],
@@ -1083,6 +1121,9 @@ const questionInput = (
       ...(question.typed === undefined ? {} : { typed: question.typed }),
       // Whose words they are: the run they rest on, of another chat.
       ...(question.handed === undefined ? {} : { handed: question.handed }),
+      // In the commit that places it, so what goes by the message it asks
+      // again is never without it.
+      ...(question.again === undefined ? {} : { again: question.again }),
       // Shown with the question, as asked in Plan mode.
       ...(question.plan === undefined ? {} : { plan: true }),
       // Shown with the person's Build it, as what it built.
@@ -1111,6 +1152,18 @@ const questionInput = (
     },
   },
 });
+
+/**
+ * What of a question its person says themselves: nothing they quote, nor any of
+ * a routine's task they didn't type whole (routines.ts `typedInTask`).
+ */
+const ownWordsOf = (
+  message: Parameters<typeof questionText>[0],
+  { typed }: ReturnType<typeof questionDataOf>
+): string => {
+  const text = questionText(message);
+  return typed === undefined || typed === text ? unquoted(text).trim() : "";
+};
 
 /** A turn's request, as `TurnDoc` keeps it: our own JSON, checked as an object. */
 const turnRequestSchema = z.custom<TurnRequest>(
@@ -2633,13 +2686,12 @@ export class ChatHarness {
     const prior = before === undefined ? undefined : requestOf(before);
     const beforeId = prior?.turnId;
     // A continue counts on from where the turn it picks up began.
-    const counted: TurnRequest =
-      request.scope.unattended === true
-        ? {
-            ...request,
-            spentBefore: continues ? prior?.spentBefore : await this.#spent(),
-          }
-        : request;
+    const counted: TurnRequest = {
+      ...request,
+      ...(request.scope.unattended === true
+        ? { spentBefore: continues ? prior?.spentBefore : await this.#spent() }
+        : {}),
+    };
     const kept: TurnRequest = continues
       ? { ...counted, continues: { ...counted.continues, after: newest?.id } }
       : counted;
@@ -3615,10 +3667,26 @@ export class ChatHarness {
       throw agentErrors.create("agent.payer_changed");
     }
     await Promise.allSettled(before);
+    const deskWork = await this.#hasDeskWork(open, question);
     const reactions = await this.#reactionsWith(question);
     // A failure may have settled the turn meanwhile.
     if (this.#active !== turnId) {
       return false;
+    }
+    // A turn that began with no mail takes one all the same: pi offers what
+    // is installed as it puts each request together. With nothing awaited
+    // since the turn was found open, so it is never another's.
+    if (deskWork) {
+      this.#registry.install(
+        deskExtension(
+          {
+            ...this.#codeTurn(open),
+            context: open.context,
+            typedBy: this.#typedBy,
+          },
+          true
+        )
+      );
     }
     // Its mode is decided in the commit that queues it too, on the queue as
     // that commit finds it, so two sent at once are each decided on the
@@ -4487,6 +4555,107 @@ export class ChatHarness {
   }
 
   /**
+   * What the chat's person typed of each question pi has in it, the latest
+   * last (`ChatTranscript.typed`): one just placed too, as the transcript is
+   * brought up to date first. Fails where that does, rather than answer
+   * without one.
+   */
+  async #typed(): Promise<Typed[]> {
+    await this.#synced();
+    return await this.#host.transcript.typed();
+  }
+
+  /**
+   * What the desk of the chat's Soul may go by of what was typed, for its offer
+   * and its calls alike: nothing up to the message that gave the Soul work last
+   * (`WorkAskedDoc`), nor that one asked again. What it is for is no mail and no
+   * word on a draft, and no older mail is answered in its place.
+   */
+  async #sinceWork(): Promise<(typed: readonly Typed[]) => Typed[]> {
+    const asked = await this.#harness.snapshot(WorkAskedDoc, context);
+    const closed = asked?.closed ?? 0;
+    return (typed) => typed.filter(({ wrote }) => wrote > closed);
+  }
+
+  /**
+   * What was typed for a call of the turn's desk, as what `personId` typed:
+   * whether the chat is still theirs is asked last, right before the read. Fails
+   * once this pi closes, which waits for the call: it never waits for another pi.
+   */
+  readonly #typedBy: TypedBy = async (personId) => {
+    await this.#synced();
+    const sinceWork = await this.#sinceWork();
+    await this.#host.own.ownedBy(personId);
+    return sinceWork(await this.#host.transcript.typed());
+  };
+
+  /**
+   * Whether the desk of the teammate `request`'s chat is with has work in what
+   * its person typed there (`hasDeskWork`), up to the last question on its
+   * way: the turn's own, which the chat has already where a restart sets
+   * the turn up again, those pi holds queued, and `next`. None where the
+   * chat can't tell what was typed: the turn goes on without the desk.
+   */
+  async #hasDeskWork(
+    { context: asks, continues, question, scope, turnId }: TurnRequest,
+    next?: QueuedQuestion
+  ): Promise<boolean> {
+    const answerer = mailAnswererOf(asks);
+    if (answerer === undefined) {
+      return false;
+    }
+    const own = await this.#conversation.commit(
+      async (tx) => await tx.submissionByRequest(this.#conversation.id, turnId),
+      context
+    );
+    const isPlaced =
+      continues !== undefined ||
+      (own?.type === "input" && own.entry !== undefined);
+    let queued: readonly InboxQuestion[];
+    let placed: Typed[];
+    try {
+      // Again where pi placed one meanwhile, so each is in one of the two.
+      do {
+        queued = this.#inbox;
+        // oxlint-disable-next-line no-await-in-loop -- until both are of one moment
+        placed = await this.#typed();
+      } while (
+        queued.map(({ id }) => id).join(",") !==
+        this.#inbox.map(({ id }) => id).join(",")
+      );
+    } catch {
+      // Logged, and tried again, by the sync itself (`#syncSoon`).
+      return false;
+    }
+    const sinceWork = await this.#sinceWork();
+    return await hasDeskWork(
+      this.#env,
+      scope.personId,
+      answerer,
+      sinceWork([
+        ...placed,
+        // Newer than any entry, unless it asks one of them again.
+        ...(isPlaced
+          ? []
+          : [
+              {
+                question: 0,
+                wrote: question.again ?? Infinity,
+                text: typedOf(question, question.text),
+              },
+            ]),
+        ...[
+          ...queued.map((each) =>
+            typedOf(questionDataOf(each.data), inboxText(each))
+          ),
+          ...(next === undefined ? [] : [typedOf(next, next.text)]),
+        ].map((text) => ({ question: 0, wrote: Infinity, text })),
+      ]),
+      asks.reviews !== undefined
+    );
+  }
+
+  /**
    * What the person had open as they asked `request`, by name, as they may
    * open it now: none for what they may not, or when it can't be read, as
    * the question stands without it.
@@ -4573,11 +4742,14 @@ export class ChatHarness {
     // goes by an earlier read. Why it couldn't be read is the guard's to
     // say, which is asked next: a hook can refuse nothing itself.
     let teammateRefused: Error | undefined;
-    const teammate = async (): Promise<string | undefined> => {
+    const { takesWork } = request.context;
+    // Their last message, where it gave the Soul work (`takeWork`).
+    let gave: string | undefined;
+    const teammate = async (): Promise<ChatTeammate | undefined> => {
       try {
         const now = await this.#host.own.teammate(scope.personId);
         teammateRefused = undefined;
-        return now === undefined ? undefined : teammateNoteText(now);
+        return now;
       } catch (error) {
         teammateRefused =
           error instanceof Error ? error : new Error(String(error));
@@ -4655,11 +4827,9 @@ export class ChatHarness {
       reader: this.#harness,
       conversationId: this.#conversation.id,
     });
-    // The same guard for what a tool of the turn asks a model: one that
-    // stops the turn has it ask nothing. Whom the chat is with is read here,
-    // as no request of the turn's own does while a tool is at work.
-    const mayAsk = async () => {
-      await teammate();
+    // The same guard for what else of the turn asks a model: one that stops
+    // the turn has it ask nothing.
+    const admit = async () => {
       const stop = await requestRefusal(guard, reader(), context);
       if (stop !== undefined) {
         guard.stop(stop);
@@ -4668,6 +4838,63 @@ export class ChatHarness {
       // pi sees nothing of a tool at work, and one that goes on to its next
       // request isn't overdue (`#watchdog`).
       this.#progressAt = Date.now();
+    };
+    // For a tool, whom the chat is with is read here, as no request of the
+    // turn's own does while it is at work.
+    const mayAsk = async () => {
+      await teammate();
+      await admit();
+    };
+    // What its owner wants `now`, a Soul without work, for, kept before the
+    // model reads what they said, whichever request is the first to: one they
+    // sent while the turn ran too, where it is still theirs by then. What
+    // fails here leaves it without, and its request goes. Whether it asked:
+    // the Soul may be another since.
+    const takeWork = async (
+      now: ChatTeammate | undefined,
+      signal: AbortSignal | undefined
+    ): Promise<boolean> => {
+      if (takesWork === undefined) {
+        return false;
+      }
+      let asks = false;
+      try {
+        const unanswered = await this.#unanswered();
+        if (unanswered === undefined) {
+          return false;
+        }
+        const { id: message, said } = unanswered;
+        gave = undefined;
+        if (said === "" || now?.theirs !== true || now.role !== "") {
+          return false;
+        }
+        const before = await this.#harness.snapshot(WorkAskedDoc, context);
+        if (before?.settled !== message) {
+          await admit();
+          asks = true;
+          await takeWorkFrom(
+            env,
+            {
+              scope,
+              session: asked,
+              provenance: this.#sources,
+              signal,
+              decided: async (work) => {
+                await this.#keepDecided(message, work);
+              },
+            },
+            now,
+            said
+          );
+          this.#progressAt = Date.now();
+        }
+        const after = await this.#harness.snapshot(WorkAskedDoc, context);
+        gave = after?.closed === message ? said : undefined;
+        return asks;
+      } catch (error) {
+        log.warn("chat.work_undecided", errorFields(error));
+        return asks;
+      }
     };
     const asking = guardedStream(guard, reader, context, sending);
     this.#models.setProvider(
@@ -4698,6 +4925,25 @@ export class ChatHarness {
         this.#heard(id);
       },
     });
+    // As the routine's, only where its card is.
+    const proposed =
+      request.context.reviews === undefined ||
+      scope.via !== "web" ||
+      scope.plan === true ||
+      scope.unattended === true ||
+      request.context.asked === true
+        ? {}
+        : proposedBy(
+            env,
+            scope.personId,
+            request.context.reviews,
+            {
+              renames: request.context.renames === true,
+              // One with no set work keeps its rules with that.
+              notes: takesWork === undefined,
+            },
+            async () => await this.#recentQuestions()
+          );
     const extensions = [
       // First: its gate decides before any other opens a run for a call.
       answersFirst ? heldAnswers({ waiting }) : waits,
@@ -4730,6 +4976,8 @@ export class ChatHarness {
         context: contextOf(request, history, this.#host.kv),
         assets: env.ASSETS,
         history,
+        deskWork: await this.#hasDeskWork(request),
+        typedBy: this.#typedBy,
         readLog: async (cursor, reading) =>
           await this.#conversation.entries(
             { order: "descending" },
@@ -4750,7 +4998,32 @@ export class ChatHarness {
         ...(viewing === undefined
           ? {}
           : { viewing: { question: request.question.text, subject: viewing } }),
-        teammate,
+        teammate: async (signal) => {
+          const before = await teammate();
+          const now = (await takeWork(before, signal))
+            ? await teammate()
+            : before;
+          // It may be another's since it took on its work, which is told to
+          // its owner alone. Whether that is kept goes by what it holds now.
+          return now === undefined
+            ? undefined
+            : teammateNoteText(
+                now,
+                now.theirs &&
+                  gave !== undefined &&
+                  holdsWhole(now.playbook ?? "", gave)
+              );
+        },
+        // What they said is read only where the Soul is theirs.
+        ownSoul: async () => {
+          const now = await this.#host.own.teammate(scope.personId);
+          return now?.theirs === true
+            ? {
+                playbook: now.playbook ?? "",
+                ...(await this.#recentQuestions()),
+              }
+            : undefined;
+        },
         ...(request.context.routines === undefined
           ? {}
           : {
@@ -4773,20 +5046,7 @@ export class ChatHarness {
                 }
               ),
             }),
-        // As the routine's, only where its card is.
-        ...(request.context.reviews === undefined ||
-        scope.via !== "web" ||
-        scope.plan === true ||
-        scope.unattended === true ||
-        request.context.asked === true
-          ? {}
-          : proposedBy(
-              env,
-              scope.personId,
-              request.context.reviews,
-              request.context.renames === true,
-              async () => await this.#recentQuestions()
-            )),
+        ...proposed,
         ...(request.context.helpers === undefined
           ? {}
           : {
@@ -4916,9 +5176,7 @@ export class ChatHarness {
           take();
           if (left > 0) {
             left -= 1;
-            const text = questionText(message);
-            const { typed = text } = questionDataOf(data);
-            asked = { id, words: typed === text ? unquoted(text).trim() : "" };
+            asked = { id, words: ownWordsOf(message, questionDataOf(data)) };
           }
         }
         if (left === 0 && asked === undefined) {
@@ -4933,6 +5191,62 @@ export class ChatHarness {
       answering:
         latest === undefined ? undefined : await this.#answeringBefore(latest),
     };
+  }
+
+  /** Keeps what was decided on `message` as work (`WorkAskedDoc`): a later one that gave none leaves which gave some. */
+  async #keepDecided(
+    message: number,
+    { gave, settled }: DecidedWork
+  ): Promise<void> {
+    await this.#conversation.commit(async (tx) => {
+      const asked = await tx.doc(WorkAskedDoc);
+      if (settled) {
+        asked.settled = message;
+      }
+      if (gave) {
+        asked.closed = Math.max(asked.closed ?? message, message);
+      }
+    }, context);
+  }
+
+  /**
+   * The person's own words in the newest question, and its entry, or that of
+   * the message it asks again, while the agent has answered nothing to it: what
+   * a failed or cut-off request left is no answer. "" where it holds none, as a
+   * card's answer: never an older one's.
+   */
+  async #unanswered(): Promise<{ id: number; said: string } | undefined> {
+    let cursor: Cursor | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- newest first, until either
+      const page = await this.#conversation.entries(
+        { order: "descending" },
+        10,
+        cursor,
+        context
+      );
+      for (const { id, kind, data, model } of page.items) {
+        const [message] = model ?? [];
+        if (kind === questionKind && message?.role === "user") {
+          const question = questionDataOf(data);
+          return {
+            id: question.again ?? id,
+            said: isCardAnswer(question.key)
+              ? ""
+              : ownWordsOf(message, question),
+          };
+        }
+        if (
+          message?.role === "assistant" &&
+          message.stopReason !== "error" &&
+          message.stopReason !== "aborted"
+        ) {
+          return undefined;
+        }
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return undefined;
   }
 
   /**

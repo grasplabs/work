@@ -116,10 +116,11 @@ export const removeText = (
  * Keeps what `by` asked to have changed, and the reply as they had
  * `rewritten` it, beside what was written, also where writing it again
  * fails. Of the figures in it, theirs are those that stood nowhere yet: not
- * in the customer's words, what stood over their mail or a file, what is kept
- * about the reader, and not in this reply, a version before it or what was
- * looked up for one. Of a figure that only the company's sources or such a
- * fact gave nothing is kept: it has to go when its source does.
+ * in the customer's words, a file or what is kept about the reader, and not in
+ * this reply, a version before it or what was looked up for one. One that
+ * stood over the mail is theirs once they write it in the reply themselves.
+ * Of a figure that only the company's sources or such a fact gave nothing is
+ * kept: it has to go when its source does.
  */
 export const keepAsked = (
   sql: SqlStorage,
@@ -161,7 +162,6 @@ export const keepAsked = (
               body,
               ...looked,
               draft.subject,
-              draft.note ?? "",
               draft.task,
               ...files,
               ...stood,

@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 
 import { test } from "./csp.ts";
 import { maySend, ownMailbox } from "./home-mail.ts";
+import { modelScripts, workTaken } from "./model-scripts.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 
@@ -106,8 +107,8 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   const page = await pageOf(member);
   const { main, press, field } = on(page);
 
-  // How a Soul comes into being is a film, which this run's machine draws too
-  // slowly: there are still pictures instead, from the first page on.
+  // Stephen moves on the first page, which this run's machine draws too
+  // slowly: there are still pictures instead.
   await page.emulateMedia({ reducedMotion: "reduce" });
   // Nobody yet but Stephen.
   await page.goto("/souls");
@@ -116,59 +117,65 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     .getByRole("link", { name: "New Soul", exact: true })
     .first()
     .click();
-  // Only a name, and three answers in their own words.
-  await field("What shall we call your new Soul?").fill("Ada");
-  await page.keyboard.press("Enter");
-  const what = field("Ada it is. What should Ada do for you?");
-  await what.fill("Answers customer questions");
-  await what.press("Enter");
-  // On a phone with its keyboard open, what is asked can still be read.
+  // A name and a look are all it needs, on a phone as well.
   const window = page.viewportSize() ?? { width: 1280, height: 720 };
-  await page.setViewportSize({ width: 390, height: 500 });
-  const asked = main.locator("[data-said]").last();
-  await expect(asked).toBeInViewport({ ratio: 1 });
-  await expect(asked).toHaveCSS("opacity", "1");
-  await page.setViewportSize(window);
-  const how = field(
-    "How do you do that today? Tell it as you would to a new colleague."
-  );
-  await how.fill("Short and friendly");
-  await how.press("Enter");
-  const last = field("One last thing. When should Ada ask you first?");
-  await expect(last).toBeVisible();
-  await last.fill("When a date is asked for");
-  await last.press("Enter");
-  // It is made only once it is added.
-  await press("Add to my Souls");
-  await expect(
-    main.getByText("I answer customer questions.").first()
-  ).toBeVisible({ timeout: 30_000 });
-  await expect(main.getByText("Hi, I’m Ada 👋").first()).toBeVisible();
-  await page.emulateMedia({ reducedMotion: null });
-  // It goes on in Ada's own chat, and what was said to make it is gone.
+  await page.setViewportSize({ width: 390, height: 700 });
+  const dialog = page.getByRole("dialog", { name: "New Soul" });
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Ada");
+  await dialog.getByRole("radio", { name: "Cloud" }).check();
+  const create = dialog.getByRole("button", { name: "Create", exact: true });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await create.click();
+  // Its own chat opens, where it says hello and asks what to help with.
   await expect(page).toHaveURL(/chats\//u, { timeout: 30_000 });
+  await page.setViewportSize(window);
+  await page.emulateMedia({ reducedMotion: null });
+  await expect(main.getByText(/I’m Ada 👋$/u)).toBeVisible();
+  await expect(
+    main.getByText("What would you like me to help with most?")
+  ).toBeVisible();
+  const answer = main.getByRole("radio", {
+    name: modelScripts.takesWork.opener,
+  });
+  await expect(answer).toBeEnabled();
+  // The box takes any other answer.
   const message = field("Message Ada…");
-  await expect(message).toBeVisible();
-  await expect(main.getByText("Short and friendly")).toBeHidden();
-  // Ada opens with its greeting and the box ready to type a first message.
-  await expect(main.getByText("Hi, I’m Ada 👋")).toBeVisible();
-  await expect(main.getByText("I answer customer questions.")).toBeVisible();
   await message.fill("Can you help with a subscription transfer?");
   await expect(message).toHaveText(
     "Can you help with a subscription transfer?"
   );
   await message.fill("");
   await expect(message).toHaveText("");
+  // One press is its work from then on, and it starts on it at once.
+  await answer.click();
+  await expect(main.getByText(workTaken.said)).toBeVisible({ timeout: 30_000 });
+  // In that same answer, each app that connects its mail, by core's catalog.
+  const mailApps = ["Microsoft 365", "Google Workspace"].map((name) =>
+    main.getByRole("link", { name: `Connect ${name}`, exact: true })
+  );
+  for (const app of mailApps) {
+    // oxlint-disable-next-line no-await-in-loop -- one card after the other
+    await expect(app).toBeVisible();
+  }
+  await mailApps[1]?.click();
+  await expect(page).toHaveURL(/connectors\/native(?::|%3A)google/u);
+  await expect(
+    main.getByRole("heading", { name: "Google Workspace" }).first()
+  ).toBeVisible();
+  await page.goBack();
   // Behind its name: what it does, how it works, and the way to its own page.
   await press("About Ada");
-  await expect(page.getByText("When a date is asked for").last()).toBeVisible();
   await page.getByRole("link", { name: "Open Ada’s page" }).click();
   await expect(page).toHaveURL(/souls\?item=tm_/u);
-  // Its playbook is a whole one, written from those answers.
-  await expect(main.getByText("Meanwhile answer the rest")).toBeVisible();
-  // It is given work in its chat, by a press on it anywhere.
+  await expect(main.getByText(workTaken.role).first()).toBeVisible();
+  // Its chat opens by a press on it anywhere, as it was.
   await main.getByRole("button", { name: "Chat with Ada" }).click();
   await expect(page).toHaveURL(/chats\//u);
+  await page.reload();
+  await expect(
+    main.getByText("What would you like me to help with most?")
+  ).toBeVisible();
+  await expect(main.getByText(workTaken.said)).toBeVisible();
   await main.getByRole("link", { name: "Back to Souls" }).click();
   await expect(line.getByRole("link", { name: /^Ada/u })).toBeVisible();
 
