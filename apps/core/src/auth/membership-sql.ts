@@ -221,14 +221,22 @@ export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
  * That a member row of something shared (organization/sharing.ts) is `userId`'s
  * as the statement runs: their own, or a team's they are in then, whatever
  * teams their session said.
+ *
+ * What decides is the `OR`. The two lists after it follow from it and
+ * change no answer: with them SQLite looks each of the person's own rows
+ * up by the table's key, where the `OR` alone made it read everyone
+ * the resource is shared with.
  */
-export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
-  sql`((${columns.memberType} = 'person' AND ${columns.memberId} = ${userId})
-    OR (${columns.memberType} = 'team' AND ${columns.memberId} IN (
-      SELECT ${teamMembers.teamId} FROM ${teamMembers}
+export const rowsOfNow = (columns: MemberColumns, userId: string): SQL => {
+  const theirTeams = sql`SELECT ${teamMembers.teamId} FROM ${teamMembers}
       INNER JOIN ${teams} ON ${teams.id} = ${teamMembers.teamId}
       WHERE ${teamMembers.userId} = ${userId}
-        AND ${teams.organizationId} = ${organizationId})))`;
+        AND ${teams.organizationId} = ${organizationId}`;
+  return sql`(((${columns.memberType} = 'person' AND ${columns.memberId} = ${userId})
+    OR (${columns.memberType} = 'team' AND ${columns.memberId} IN (${theirTeams})))
+    AND ${columns.memberType} IN ('person', 'team')
+    AND ${columns.memberId} IN (SELECT ${userId} UNION ALL ${theirTeams}))`;
+};
 
 /**
  * That `userId` builds something shared as the statement runs, as SQL: an

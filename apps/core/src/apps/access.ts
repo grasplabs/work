@@ -178,15 +178,15 @@ export const appSharesRead = (
     })
     .from(appMembers)
     .where(
-      and(
-        eq(appMembers.appId, app),
-        or(
-          and(
-            eq(appMembers.memberType, "person"),
-            eq(appMembers.memberId, userId)
-          ),
-          eq(appMembers.memberType, "team")
-        )
+      // The App named in each half, so SQLite finds each by the primary
+      // key: named once beside the `or`, it read every share of the App.
+      or(
+        and(
+          eq(appMembers.appId, app),
+          eq(appMembers.memberType, "person"),
+          eq(appMembers.memberId, userId)
+        ),
+        and(eq(appMembers.appId, app), eq(appMembers.memberType, "team"))
       )
     );
 
