@@ -387,8 +387,16 @@ describe("work that takes a while, in its chat", () => {
   });
 
   it("shows which document is being changed before its first new words, with no empty room under it", async () => {
-    const change = { callId: "call-1", title: "The move" };
-    await thread([asked], true, writes({ ...change, markdown: "" }));
+    const change = {
+      callId: "call-1",
+      kind: "change" as const,
+      title: "The move",
+    };
+    const show = await thread(
+      [asked],
+      true,
+      writes({ ...change, markdown: "" })
+    );
     await vi.waitFor(async () => {
       await act(async () => {
         await Promise.resolve();
@@ -396,9 +404,75 @@ describe("work that takes a while, in its chat", () => {
       expect(line()).not.toBeNull();
     });
     expect(coming()).toBeNull();
-    await thread([asked], true, writes({ ...change, markdown: "in April" }));
-    await comes("in April");
-    expect(line()).not.toBeNull();
+    // A heading alone isn't the document's title, and two changes are one line.
+    show(
+      [asked],
+      true,
+      writes(
+        { ...change, markdown: "in April" },
+        { ...change, callId: "call-2", markdown: "## Costs in April" }
+      )
+    );
+    await comes("Costs in April");
+    expect(
+      document.querySelectorAll('section[aria-label="Document: The move"]')
+    ).toHaveLength(1);
+  });
+
+  it("keeps a change on its line, by its kind of file, until its result is there, and never the version before as done", async () => {
+    const stored: ChatMessage[] = [
+      asked,
+      {
+        ...replies(2, ""),
+        calls: true,
+        documents: [
+          {
+            callId: "call-1",
+            title: "The move",
+            format: "pdf",
+            markdown: "In March",
+          },
+        ],
+      },
+      {
+        id: 3,
+        role: "result",
+        callId: "call-1",
+        text: "",
+        failed: false,
+        wrote: { version: 1 },
+        at,
+      },
+      {
+        ...replies(4, ""),
+        calls: true,
+        changes: [{ callId: "call-2", title: "The move" }],
+      },
+    ];
+    const show = await thread(stored, true);
+    await vi.waitFor(() => {
+      expect(line()?.textContent).toBe("The movePDF");
+    });
+    expect(openers()).toHaveLength(0);
+    show(
+      [
+        ...stored,
+        {
+          id: 5,
+          role: "result",
+          callId: "call-2",
+          text: "",
+          failed: false,
+          wrote: {
+            version: 2,
+            work: { title: "The move", format: "pdf", markdown: "In April" },
+          },
+          at,
+        },
+      ],
+      true
+    );
+    await opens(1);
   });
 
   it("shows a document's words before its title came, and that it writes, not what an earlier search found", async () => {

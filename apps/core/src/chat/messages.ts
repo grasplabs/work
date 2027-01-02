@@ -36,6 +36,7 @@ import type {
 } from "@grasp-os/shared/chat-plans";
 import {
   chatDocumentLimits,
+  chatChangeSchema,
   chatDocumentSchema,
   chatSheetSchema,
   chatStepsSchema,
@@ -480,7 +481,13 @@ const cardsOf = (
   cards?: CardStates
 ): Pick<
   Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "appPlan" | "documents" | "secretRequest" | "soul"
+  | "asked"
+  | "planned"
+  | "appPlan"
+  | "documents"
+  | "changes"
+  | "secretRequest"
+  | "soul"
 > => {
   const secretRequest =
     cards === undefined ? undefined : secretCardOf(id, message, cards);
@@ -493,6 +500,9 @@ const cardsOf = (
     ...takenOf(message, writeDocumentName, chatDocumentSchema),
     ...takenOf(message, writeSheetName, chatSheetSchema),
   ];
+  const changes = takenOf(message, changeDocumentName, chatChangeSchema).map(
+    ({ callId, title }) => ({ callId, title })
+  );
   const soul = soulOf(id, message, cards?.soulMade);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
@@ -500,6 +510,7 @@ const cardsOf = (
     ...(planned === undefined ? {} : { planned }),
     ...(appPlan === undefined ? {} : { appPlan }),
     ...(documents.length === 0 ? {} : { documents }),
+    ...(changes.length === 0 ? {} : { changes }),
     ...(soul === undefined ? {} : { soul }),
   };
 };
@@ -614,7 +625,7 @@ const changeComing = (edits: unknown): string =>
  * a document, a change of one (of a spreadsheet only which it is), a
  * spreadsheet, a plan (`writeAppPlan`, `proposePlan`, whose App names it), or
  * a Soul, never by a name it would be refused for.
- * Nothing for any other, and before its first words.
+ * Nothing for any other, and before its first words, or a change's first edit.
  */
 const writtenBy = (
   name: string,
@@ -636,9 +647,11 @@ const writtenBy = (
         };
   }
   if (name === changeDocumentName) {
-    return args.edits === undefined && args.cells === undefined
+    // Its title comes first: whole once what it changes begins.
+    return typeof title !== "string" ||
+      (args.edits === undefined && args.cells === undefined)
       ? undefined
-      : { title, markdown: changeComing(args.edits) };
+      : { kind: "change", title, markdown: changeComing(args.edits) };
   }
   if (name === proposeSoulName) {
     return typeof args.playbook === "string"
@@ -666,7 +679,7 @@ const writtenBy = (
     : undefined;
 };
 
-/** What a response writes for its person, each from its first words on. What streamed in was held to no bound yet. */
+/** What a response writes for its person, as far as it came. What streamed in was held to no bound yet. */
 const writingOf = (message: AssistantMessage): ChatWriting[] =>
   message.content.flatMap((part) => {
     const written =

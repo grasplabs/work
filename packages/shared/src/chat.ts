@@ -469,6 +469,8 @@ export type ChatMessage =
        * (`changeDocument`) is on its result (`wrote`).
        */
       documents?: ChatDocumentWritten[];
+      /** What it changes (`changeDocument`), to stand on its line until that result is there. */
+      changes?: { callId: string; title: string }[];
       /**
        * The Soul it proposed, if it ended its response proposing one
        * (`proposeSoul`): shown as a card with a yes.
@@ -578,18 +580,18 @@ export interface ChatPartial {
 }
 
 /**
- * A document or slides being written, or a spreadsheet, a plan or a Soul
- * (`kind`), to read along: no version, and nothing to open, save or approve, until its
+ * A document or slides being written, or a spreadsheet, a plan, a Soul or a
+ * change of a document or spreadsheet (`kind`), to read along: no version, and nothing to open, save or approve, until its
  * call is done.
  */
 export interface ChatWriting {
   callId: string;
-  kind?: "sheet" | "plan" | "soul";
+  kind?: "sheet" | "plan" | "soul" | "change";
   /** None while it hasn't come: a model may write the words first. */
   title?: string;
   /** None while it hasn't come. */
   format?: ChatSheetFormat | ChatTextFormat;
-  /** Of a spreadsheet, its newest rows alone (sheet-coming.ts); of a Soul, how it works, as plain text. */
+  /** Of a spreadsheet, its newest rows alone (sheet-coming.ts); of a Soul, how it works, as plain text; of a change, the words it puts in, none for a spreadsheet. */
   markdown: string;
 }
 

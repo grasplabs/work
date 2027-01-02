@@ -82,7 +82,7 @@ export const DocumentComing = ({
       </div>
     );
   }
-  // A change is on its line before its first new words.
+  // A change is on its line without its new words: before they come, and once stored.
   if (words === "") {
     return null;
   }
@@ -112,7 +112,9 @@ export const DocumentComing = ({
             {kind === "sheet"
               ? part
               : citedAnswer(
-                  place === 0 ? withoutTitle(title, part) : part,
+                  place === 0 && kind !== "change"
+                    ? withoutTitle(title, part)
+                    : part,
                   found,
                   writing
                 ).words}

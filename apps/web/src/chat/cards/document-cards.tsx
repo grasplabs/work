@@ -148,6 +148,14 @@ const useComingKind = ({
   about: string | undefined;
 } => {
   const { t } = useLingui();
+  const documents = useDocuments();
+  if (kind === "change") {
+    const changed = documents?.referred(title);
+    return {
+      mark: changed,
+      about: changed === undefined ? undefined : kinds[formatsOf(changed)[0]],
+    };
+  }
   if (kind === "plan") {
     return {
       mark: kind,
@@ -211,6 +219,18 @@ export const DocumentCards = ({
   coming?: readonly ChatWriting[];
   found: FoundPages;
 }) => {
+  // A document may be changed more than once at a time: it has one line.
+  const lines = coming.filter(
+    ({ kind, title = "" }, at) =>
+      kind !== "change" ||
+      !coming
+        .slice(at + 1)
+        .some(
+          (later) =>
+            later.kind === kind &&
+            titleKey(later.title ?? "") === titleKey(title)
+        )
+  );
   const last = coming.at(-1);
   // One written again is its new words until that is done, in the same place.
   const again = new Set(
@@ -222,15 +242,15 @@ export const DocumentCards = ({
   );
   const there = documents.filter(({ title }) => !again.has(titleKey(title)));
   const list = useGliding<HTMLDivElement>(
-    `${there.length} ${coming.length}`,
+    `${there.length} ${lines.length}`,
     "height"
   );
-  return there.length + coming.length === 0 ? null : (
+  return there.length + lines.length === 0 ? null : (
     <div data-slot="chat-card" ref={list} {...stylex.props(styles.list)}>
       {there.map((document) => (
         <DocumentRow document={document} found={found} key={document.title} />
       ))}
-      {coming.map((document) => (
+      {lines.map((document) => (
         <ComingRow document={document} key={`coming ${document.callId}`} />
       ))}
       {last === undefined ? null : (

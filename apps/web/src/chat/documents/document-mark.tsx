@@ -33,7 +33,7 @@ const styles = stylex.create({
 
 /** The mark of `document`, by what it is to read, whatever file it is saved as. */
 const markOf = (
-  document: ChatDocumentWritten | ChatWriting["kind"]
+  document: ChatDocumentWritten | Exclude<ChatWriting["kind"], "change">
 ): { icon: IconData; look: stylex.StyleXStyles } => {
   if (document === undefined) {
     return { icon: FileIcon, look: styles.unknown };
@@ -58,7 +58,7 @@ export const DocumentMark = ({
   small = false,
 }: {
   /** For one being written, only its kind, and none until that is known. */
-  document: ChatDocumentWritten | ChatWriting["kind"];
+  document: ChatDocumentWritten | Exclude<ChatWriting["kind"], "change">;
   small?: boolean;
 }) => {
   const { icon, look } = markOf(document);

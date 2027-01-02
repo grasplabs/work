@@ -200,9 +200,29 @@ describe("a response's tool calls", () => {
       )
     );
     expect(shown.documents).toStrictEqual([
-      { callId: "call_0", title: "Plan", markdown: "" },
-      { callId: "call_1", title: "Plan", markdown: "in April\n\nNina kno" },
-      { callId: "call_2", title: "Plan", markdown: "" },
+      { callId: "call_0", kind: "change", title: "Plan", markdown: "" },
+      {
+        callId: "call_1",
+        kind: "change",
+        title: "Plan",
+        markdown: "in April\n\nNina kno",
+      },
+      { callId: "call_2", kind: "change", title: "Plan", markdown: "" },
+    ]);
+
+    // Stored, it says what it changes until its result does.
+    const stored = chatMessageOf(
+      1,
+      response(
+        change({ edits: [{ find: "spring", replace: "April" }] }),
+        change({ edits: [] })
+      ),
+      new Date(0),
+      null,
+      true
+    );
+    expect(stored?.role === "assistant" && stored.changes).toStrictEqual([
+      { callId: "call_0", title: "Plan" },
     ]);
   });
 

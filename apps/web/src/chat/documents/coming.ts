@@ -32,7 +32,7 @@ export const comingIn = ({
   partial: ChatPartial | null;
   replies: readonly Pick<
     Answer,
-    "id" | "documents" | "end" | "proposing" | "proposingSoul"
+    "id" | "documents" | "changes" | "end" | "proposing" | "proposingSoul"
   >[];
   results: readonly Pick<Result, "id" | "callId">[];
   ranAfter?: number | undefined;
@@ -43,6 +43,7 @@ export const comingIn = ({
   const {
     id: last = 0,
     documents = [],
+    changes = [],
     end,
     proposing,
     proposingSoul,
@@ -73,10 +74,13 @@ export const comingIn = ({
             markdown: proposingSoul.playbook,
           },
         ];
+  const ended = (call: { callId: string }): boolean =>
+    results.some(({ id, callId }) => id > last && callId === call.callId);
+  const changing = changes
+    .filter((change) => !ended(change))
+    .map((change) => ({ ...change, kind: "change" as const, markdown: "" }));
   const works = documents.flatMap((document): ChatWriting[] => {
-    if (
-      results.some(({ id, callId }) => id > last && callId === document.callId)
-    ) {
+    if (ended(document)) {
       return [];
     }
     if (!isChatSheet(document)) {
@@ -94,7 +98,7 @@ export const comingIn = ({
       },
     ];
   });
-  return [...works, ...plans, ...souls];
+  return [...works, ...changing, ...plans, ...souls];
 };
 
 /** A part is at least this long: more than the place its end is shown in holds. */
