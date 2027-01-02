@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { directoryErrors } from "@grasp-os/shared/directory";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
@@ -13,16 +14,24 @@ import {
   createRootRoute,
   createRouter,
 } from "@tanstack/react-router";
+import { act } from "react";
 import type { ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vite-plus/test";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { setVoiceOn } from "../voice/voice.ts";
+import { SetupCard } from "./setup-card.tsx";
 import { SetupStepBody, directoryProblemOf } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
 import type { AiReadiness, SetupStep } from "./setup.ts";
 
 // What the setup's steps tell the company's admin, from what they render.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// Stephen keeps quiet: nothing here asks core to say a line.
+setVoiceOn(false);
 
 const today = "2026-10-14";
 
@@ -45,11 +54,22 @@ await router.load();
 /** Drawn as the page draws it: in the page's language, on its route. */
 const page = (children: ReactElement): string => {
   onRoute.node = children;
-  return renderToStaticMarkup(
-    <I18nProvider i18n={i18n}>
-      <RouterProvider router={router} />
-    </I18nProvider>
-  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => {
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+  });
+  const markup = host.innerHTML;
+  act(() => {
+    root.unmount();
+  });
+  host.remove();
+  return markup;
 };
 
 const view = (
@@ -177,17 +197,19 @@ const drawn = (
     },
   };
   return page(
-    <SetupStepBody
-      data={data}
-      askedFor={0}
-      go={() => {}}
-      message={null}
-      onMessage={() => {}}
-      onward={async () => {}}
-      path={steps}
-      step={step}
-      today={today}
-    />
+    <SetupCard back={false} place="beside">
+      <SetupStepBody
+        data={data}
+        askedFor={0}
+        go={() => {}}
+        message={null}
+        onMessage={() => {}}
+        onward={async () => {}}
+        path={steps}
+        step={step}
+        today={today}
+      />
+    </SetupCard>
   );
 };
 
@@ -201,7 +223,9 @@ describe("a setup without a staff list", () => {
   it("asks who to talk to, by email or with a staff list, and lets the admin skip it for Grasp's staff", () => {
     const leads = said("leads", {});
     expect({
-      said: leads.includes("Nobody on the list yet"),
+      said: leads.includes(
+        "I don’t know anyone yet. Add the people I should interview."
+      ),
       add: leads.includes("Add people"),
       skip: leads.includes("Skip for now"),
     }).toStrictEqual({ said: true, add: true, skip: true });
@@ -210,16 +234,17 @@ describe("a setup without a staff list", () => {
   it("never holds the admin at the company step: they share a list, or skip it for Grasp's staff to sort out", () => {
     const company = said("company", {});
     expect({
-      share: company.includes("Upload your staff list"),
+      share: company.includes("See an example"),
       skip: company.includes("Skip for now"),
-      sortedOut: company.includes("No list? Skip this."),
-    }).toStrictEqual({ share: true, skip: true, sortedOut: true });
+    }).toStrictEqual({ share: true, skip: true });
   });
 
-  it("asks for the message alone on the team step: Grasp's staff plan the day", () => {
+  it("says on the team step why no day can be picked yet, and how it can: add people, or plan it with Grasp's staff", () => {
     const team = said("team", {});
     expect({
-      plans: team.includes("Grasp’s staff pick the interview day with you."),
+      plans: team.includes(
+        "There’s nobody to invite yet. Add your people first and you can pick the day here. Or plan it with Grasp’s team."
+      ),
       day: team.includes("Tomorrow"),
       sent: team.includes("Continue"),
     }).toStrictEqual({ plans: true, day: false, sent: true });
@@ -233,13 +258,16 @@ describe("the AI step", () => {
     const unknown = said("ai", { ai: null });
     expect({
       // Asked for a key: the step says so (the providers stand on the page, with no card titled for it).
-      asked: [asked.includes("Paste an API key"), asked.includes("Continue")],
+      asked: [
+        asked.includes("paste your company’s API key"),
+        asked.includes("Continue"),
+      ],
       ready: [
-        ready.includes("Your API key is connected"),
+        ready.includes("Grasp runs on Anthropic"),
         ready.includes("Continue"),
       ],
       unknown: [
-        unknown.includes("Paste an API key"),
+        unknown.includes("paste your company’s API key"),
         unknown.includes("Continue"),
       ],
     }).toStrictEqual({
@@ -282,7 +310,7 @@ describe("the AI step", () => {
     expect({
       offered: [
         shown.includes("Grasp AI"),
-        shown.includes("Company AI"),
+        shown.includes("Your own key"),
         shown.includes("Continue"),
       ],
       notOffered: notOffered.includes("Grasp AI"),
@@ -293,47 +321,81 @@ describe("the AI step", () => {
   });
 });
 
-/** What the welcome says of the company's teams in the Brain. */
-const teamsOnWelcome = (teamsInBrain: OnboardingView["teamsInBrain"]) => {
-  const markup = drawn("welcome", { teamsInBrain });
-  return {
-    offer: markup.includes("Erase your teams from your Brain"),
-    erasing: markup.includes("I’m erasing your teams from your Brain"),
-  };
-};
-
 describe("the welcome", () => {
-  it("offers to forget the kickoff while it is in, and says when its erasure finishes by itself", () => {
-    const offer = "Forget our first conversation";
-    const erasing = "I’m still clearing what I learned from it";
-    const shown = (kickoff: OnboardingView["kickoff"]) => {
-      const markup = drawn("welcome", { kickoff });
-      return {
-        offer: markup.includes(offer),
-        erasing: markup.includes(erasing),
-      };
+  it("greets the admin who returns to the welcome after picking a language, with no language to pick", async () => {
+    const data: SetupData = {
+      admin: "Ada",
+      company: null,
+      view: view(false, "Sam", noContext, true, "in", "in"),
+      links: [],
+      documents: [],
+      onGo: false,
+      directory: null,
+      suites: [],
+      choices: noChoices,
+      signIn: ["microsoft"],
+      ai: aiOf({ ready: true }),
+      identity: {
+        userId: "ada",
+        email: "ada@acme.test",
+        name: "Ada",
+        role: "admin",
+        teams: [],
+        staff: false,
+        expiresAt: "2026-10-15T00:00:00Z",
+      },
     };
-    expect({
-      in: shown("in"),
-      erasing: shown("erasing"),
-      none: shown(null),
-    }).toStrictEqual({
-      in: { offer: true, erasing: false },
-      erasing: { offer: false, erasing: true },
-      none: { offer: false, erasing: false },
-    });
-  });
+    onRoute.node = (
+      <SetupCard back={false} place="beside">
+        <SetupStepBody
+          askedFor={0}
+          data={data}
+          go={() => {}}
+          message={null}
+          onMessage={() => {}}
+          onward={async () => {}}
+          path={steps}
+          step="welcome"
+          today={today}
+        />
+      </SetupCard>
+    );
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      act(() => {
+        root.render(
+          <I18nProvider i18n={i18n}>
+            <RouterProvider router={router} />
+          </I18nProvider>
+        );
+      });
+      const english = [...host.querySelectorAll("button")].find((each) =>
+        each.textContent?.includes("English")
+      );
+      if (english === undefined) {
+        throw new TypeError("No English language button");
+      }
+      await act(async () => {
+        english.click();
+        await vi.waitFor(() => {
+          expect(host.textContent).toContain("Hi Ada, let’s set up Grasp.");
+        });
+      });
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    }
 
-  it("offers to erase the company's teams from the Brain while it holds them, and says when that finishes by itself", () => {
+    // Returning to the welcome step later in the same visit shows the greeting, not the language picker.
+    const returned = drawn("welcome", {});
     expect({
-      in: teamsOnWelcome("in"),
-      erasing: teamsOnWelcome("erasing"),
-      none: teamsOnWelcome(null),
-    }).toStrictEqual({
-      in: { offer: true, erasing: false },
-      erasing: { offer: false, erasing: true },
-      none: { offer: false, erasing: false },
-    });
+      greeting: returned.includes("Hi Ada, let’s set up Grasp."),
+      languages: returned.includes("English"),
+    }).toStrictEqual({ greeting: true, languages: false });
   });
 });
 

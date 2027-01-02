@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { rosterSchema } from "@grasp-os/shared/onboarding";
 import type { OnboardingView, RosterInput } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
 import { noContext } from "@grasp-os/shared/onboarding-context";
@@ -20,6 +21,7 @@ import { wait as waitMs } from "../core/core.ts";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { stopSpeaking, useVoice } from "../voice/voice.ts";
 import { wait } from "./pixel-cursor.tsx";
+import { SetupCard } from "./setup-card.tsx";
 import { SetupStepBody } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
@@ -102,7 +104,8 @@ const shown = async (
       await Promise.reject(new Error("No directory here")),
     connect = async () => await Promise.reject(new Error("No sign-in here")),
     speechMs = 0,
-    saveRoster = async () => await Promise.resolve(view),
+    saveRoster = async (roster) =>
+      await Promise.resolve({ ...view, roster: rosterSchema.parse(roster) }),
   }: {
     /** Where the page opens: back from a sign-in, the connection in its address. */
     at?: string;
@@ -113,7 +116,7 @@ const shown = async (
     /** How long the voice takes to answer. */
     speechMs?: number;
     /** What core answers when asked to keep a staff list. */
-    saveRoster?: () => Promise<OnboardingView>;
+    saveRoster?: (roster: RosterInput) => Promise<OnboardingView>;
   } = {}
 ): Promise<{
   kept: RosterInput[];
@@ -162,7 +165,7 @@ const shown = async (
         onboarding: {
           saveRoster: async (roster) => {
             kept.push(roster);
-            return await saveRoster();
+            return await saveRoster(roster);
           },
           readDirectory,
           readDirectoryAccount: async () => await readDirectory(),
@@ -172,20 +175,22 @@ const shown = async (
       }),
   };
   const page = () => (
-    <SetupStepBody
-      data={given}
-      askedFor={0}
-      go={() => {}}
-      message={null}
-      onMessage={() => {}}
-      onward={async () => {
-        onwards += 1;
-        await Promise.resolve();
-      }}
-      path={steps}
-      step="company"
-      today="2026-11-23"
-    />
+    <SetupCard back={false} place="beside">
+      <SetupStepBody
+        data={given}
+        askedFor={0}
+        go={() => {}}
+        message={null}
+        onMessage={() => {}}
+        onward={async () => {
+          onwards += 1;
+          await Promise.resolve();
+        }}
+        path={steps}
+        step="company"
+        today="2026-11-23"
+      />
+    </SetupCard>
   );
   const router = createRouter({
     routeTree: createRootRoute({ component: page }),
@@ -369,10 +374,10 @@ describe("the staff step's voice", () => {
 
     expect({ byItsTime, said, onward: step.onward() }).toStrictEqual({
       byItsTime: [
-        "Next, let’s bring in your company directory. Connect your Microsoft account so I can see who works where—that way I’ll know who to reach out to later.",
+        "Who works at your company? I need to know that, because I’m going to interview them about their work. Connect your Microsoft account and I’ll read the names, email addresses, teams, job titles and managers. Nothing else. A staff list works too. Nobody hears from me until you’ve picked a day.",
       ],
       said: [
-        "Next, let’s bring in your company directory. Connect your Microsoft account so I can see who works where—that way I’ll know who to reach out to later.",
+        "Who works at your company? I need to know that, because I’m going to interview them about their work. Connect your Microsoft account and I’ll read the names, email addresses, teams, job titles and managers. Nothing else. A staff list works too. Nobody hears from me until you’ve picked a day.",
       ],
       onward: 0,
     });
@@ -448,12 +453,6 @@ describe("the staff step's voice", () => {
     }).toStrictEqual({ kept: 1, onward: 0, moved: false });
   });
 });
-
-/** Whether the line between a sign-in and the staff list shows (the error's own "Or use a staff list." aside). */
-const orShown = (): boolean =>
-  [...document.querySelectorAll("p, span")].some(
-    (each) => each.textContent?.trim() === "Or use a staff list"
-  );
 
 /** Presses the element that says `words`, as a person does. */
 const pressWords = async (words: string): Promise<void> => {
@@ -541,7 +540,6 @@ describe("the staff step's sign-in", () => {
     });
     await after(50);
     const text = document.body.textContent ?? "";
-    const or = orShown();
     await pressWords("Try again");
     const tried = [...asked];
     await act(async () => {
@@ -553,12 +551,10 @@ describe("the staff step's sign-in", () => {
       google: text.includes("Google didn't connect"),
       microsoft: text.includes("Microsoft didn't connect"),
       tried,
-      or,
     }).toStrictEqual({
       google: true,
       microsoft: false,
       tried: ["google", "google"],
-      or: true,
     });
   });
 
@@ -587,7 +583,7 @@ describe("the staff step's sign-in", () => {
     }).toStrictEqual({ kept: null, microsoft: true, google: false });
   });
 
-  it("says a refused sign-in with no suite to name, and offers no Or before the staff list alone", async () => {
+  it("says a refused sign-in with no suite to name, and offers nothing to try again", async () => {
     await shown(data, { at: "/?connectionError=connection.provider_refused" });
     await after(50);
     const text = document.body.textContent ?? "";
@@ -596,7 +592,133 @@ describe("the staff step's sign-in", () => {
       tryAgain: [...document.querySelectorAll("button")].some(
         (each) => each.textContent?.trim() === "Try again"
       ),
-      or: orShown(),
-    }).toStrictEqual({ said: true, tryAgain: false, or: false });
+    }).toStrictEqual({ said: true, tryAgain: false });
+  });
+});
+
+const title = () => document.querySelector("h1")?.textContent;
+const has = (words: string) => document.body.textContent?.includes(words);
+
+describe("the staff step with a list in", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+      stopSpeaking();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    said.length = 0;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks whether that is everyone, and opens a team to show who is in it", async () => {
+    const listed: SetupData = {
+      ...data,
+      view: {
+        ...view,
+        roster: rosterSchema.parse({
+          teams: [
+            { id: "sales", name: "Sales", lead: "lea" },
+            { id: "ops", name: "Ops", lead: null },
+          ],
+          people: [
+            {
+              id: "lea",
+              name: "Lea Bakker",
+              email: "lea@acme.test",
+              team: "sales",
+              title: "Head of sales",
+            },
+            {
+              id: "sam",
+              name: "Sam Visser",
+              email: "sam@acme.test",
+              team: "sales",
+              title: "",
+            },
+            {
+              id: "bo",
+              name: "Bo Smit",
+              email: "bo@acme.test",
+              team: "ops",
+              title: "",
+            },
+          ],
+        }),
+      },
+    };
+    await shown(listed);
+    await after(500);
+    const asked = {
+      title: title(),
+      openHint: has("Open a team to see who’s in it."),
+      spokenOpenHint: said.some((line) =>
+        line.includes("Open a team to see who’s in it.")
+      ),
+      sam: has("Sam Visser"),
+      ways: ways(),
+    };
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>("[data-team]")?.click();
+      await Promise.resolve();
+    });
+    const opened = { title: title(), sam: has("Sam Visser") };
+    await pressWords("Done");
+    expect({ asked, opened, back: title() }).toStrictEqual({
+      asked: {
+        title: "Is this everyone?",
+        openHint: true,
+        spokenOpenHint: true,
+        sam: false,
+        ways: ["Continue"],
+      },
+      opened: { title: "Sales", sam: true },
+      back: "Is this everyone?",
+    });
+  });
+
+  it("omits the open-a-team instruction when the only team is already expanded, and pluralizes adding to one person", async () => {
+    const onePerson: SetupData = {
+      ...data,
+      view: {
+        ...view,
+        roster: rosterSchema.parse({
+          teams: [{ id: "sales", name: "Sales", lead: "lea" }],
+          people: [
+            {
+              id: "lea",
+              name: "Lea Bakker",
+              email: "lea@acme.test",
+              team: "sales",
+              title: "Head of sales",
+            },
+          ],
+        }),
+      },
+    };
+    await shown(onePerson);
+    await after(500);
+    const expanded = {
+      title: title(),
+      lea: has("Lea Bakker"),
+      teamRow: document.querySelector("[data-team]") !== null,
+      openHint: has("Open a team"),
+      spoken: [...said],
+    };
+    await pressWords("Add people");
+    const addingOne = has("They join the person I already have.");
+    expect({ expanded, addingOne }).toStrictEqual({
+      expanded: {
+        title: "Is this everyone?",
+        lea: true,
+        teamRow: false,
+        openHint: false,
+        spoken: [
+          "These are the people I have. Is someone missing? Then add them here.",
+        ],
+      },
+      addingOne: true,
+    });
   });
 });

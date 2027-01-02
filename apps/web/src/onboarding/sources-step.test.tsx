@@ -23,13 +23,14 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { stopSpeaking } from "../voice/voice.ts";
+import { SetupCard } from "./setup-card.tsx";
 import { SetupStepBody } from "./setup-steps.tsx";
 import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
 
 // Where the documents live, a place pressed by mistake: pressed again, a
 // place Grasp can't connect here is no longer noted, and a name asked for
-// under "Something else" no longer asked for, as Dropbox and Box already
+// under "Search for something else" no longer asked for, as Dropbox and Box already
 // were; what core is asked to keep says so. A place Grasp connects here
 // glows only once connect lists it connected, not as it is pressed and its
 // sign-in opens. Core's answers are faked, and Grasp connects to nothing
@@ -53,7 +54,7 @@ const view: OnboardingView = {
   mailHeld: null,
 };
 
-/** Confluence noted, and Basecamp asked for by name under "Something else". */
+/** Confluence noted, and Basecamp asked for by name under "Search for something else". */
 const choices: SetupChoices = {
   sources: ["confluence"],
   sourcesWanted: ["Basecamp"],
@@ -113,17 +114,19 @@ const readHeld = (reader: () => void) => {
 const Step = ({ given }: { given: SetupData }) => {
   const shownChoices = useSyncExternalStore(readHeld, () => held.choices);
   return (
-    <SetupStepBody
-      data={{ ...given, choices: shownChoices }}
-      askedFor={0}
-      go={() => {}}
-      message={null}
-      onMessage={() => {}}
-      onward={async () => {}}
-      path={steps}
-      step="sources"
-      today="2026-11-23"
-    />
+    <SetupCard back={false} place="beside">
+      <SetupStepBody
+        data={{ ...given, choices: shownChoices }}
+        askedFor={0}
+        go={() => {}}
+        message={null}
+        onMessage={() => {}}
+        onward={async () => {}}
+        path={steps}
+        step="sources"
+        today="2026-11-23"
+      />
+    </SetupCard>
   );
 };
 
@@ -246,11 +249,11 @@ const shown = async (
   return kept;
 };
 
-/** The press on the place named `name`, if it has one: its title's words, stretched over the whole tile. */
+/** The press on the place named `name`, if it has one: its title's words, stretched over the whole tile; or the search under them all. */
 const placePress = (name: string): HTMLElement | undefined =>
   [
     ...document.querySelectorAll<HTMLElement>(
-      '[aria-label="Where your documents live"] button'
+      '[aria-label="Where your documents live"] button, ul + button'
     ),
   ].find((each) => each.textContent?.trim().startsWith(name));
 
@@ -289,7 +292,7 @@ describe("a place pressed again on the sources step", () => {
   });
 
   it("leaves an app asked for by name that is connected already, while one that isn't still goes", async () => {
-    // Acme Wiki, asked for under "Something else" and connected for everyone since.
+    // Acme Wiki, asked for under "Search for something else" and connected for everyone since.
     const wiki: ListedConnection = {
       id: "wiki",
       source: "connector",
@@ -366,7 +369,6 @@ const heard = (box: { name: string; pressed: string }) => [
   { name: "Dropbox", pressed: "false" },
   box,
   { name: "Basecamp, requested", pressed: null },
-  { name: "Something else", pressed: null },
 ];
 
 describe("what each place on the sources step says", () => {
@@ -435,7 +437,7 @@ const connectedFor = (id: string, name: string): ListedConnection => ({
 const heardOf = (name: string): string[] =>
   [
     ...document.querySelectorAll<HTMLElement>(
-      '[aria-label="Where your documents live"] [data-slot="item"]'
+      '[aria-label="Where your documents live"] > li'
     ),
   ]
     .map((each) => {
@@ -524,12 +526,12 @@ describe("a place Grasp connects here, on the sources step", () => {
     });
   });
 
-  it("leaves nothing behind when an app picked under Something else isn't signed in to", async () => {
+  it("leaves nothing behind when an app picked under Search for something else isn't signed in to", async () => {
     const kept = await shown(
       { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
       { live: true, offered: catalog }
     );
-    await pressPlace("Something else");
+    await pressPlace("Search for something else");
     const linear = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
     ].find((each) => each.textContent?.includes("Linear"));
@@ -555,7 +557,7 @@ describe("a place Grasp connects here, on the sources step", () => {
     });
   });
 
-  it("finds an app under Something else by a product it reaches, and asks for none it holds", async () => {
+  it("finds an app under Search for something else by a product it reaches, and asks for none it holds", async () => {
     await shown(
       { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
       {
@@ -569,7 +571,7 @@ describe("a place Grasp connects here, on the sources step", () => {
         ],
       }
     );
-    await pressPlace("Something else");
+    await pressPlace("Search for something else");
     const search = document.querySelector<HTMLInputElement>(
       'input[aria-label="Search apps"]'
     );
@@ -641,7 +643,7 @@ describe("a place Grasp connects here, on the sources step", () => {
     });
   });
 
-  it("says a sign-in that came back unfinished didn't connect, draws nothing connected, and lets an app picked under Something else go", async () => {
+  it("says a sign-in that came back unfinished didn't connect, draws nothing connected, and lets an app picked under Search for something else go", async () => {
     // As the sign-ins left them: Notion noted, Linear asked for, each as its sign-in started.
     const kept = await shown(
       {
@@ -675,7 +677,7 @@ describe("a place Grasp connects here, on the sources step", () => {
       { live: true, offered: catalog, failing: 2 }
     );
     await pressPlace("Notion");
-    await pressPlace("Something else");
+    await pressPlace("Search for something else");
     const failed = {
       dialog: dialogOpen(),
       search: document.querySelector('[role="option"]') !== null,

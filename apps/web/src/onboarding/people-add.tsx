@@ -22,8 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
-import { Separator } from "@grasp-os/ui/components/separator";
-import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -35,7 +33,8 @@ import { TopError } from "../frame/top-error.tsx";
 import type { AddTo, Picks, Typed } from "./people-picks.ts";
 import { typedOf } from "./people-picks.ts";
 import { readStaffList } from "./read-staff-list.ts";
-import { exampleList, withListAdded } from "./staff-list.ts";
+import { windowTitle } from "./room-windows.ts";
+import { withListAdded } from "./staff-list.ts";
 
 // Adding people the list doesn't have, on the leads step: someone the
 // directory left out, a lead outside it, or everyone where no directory
@@ -46,10 +45,6 @@ import { exampleList, withListAdded } from "./staff-list.ts";
 
 const styles = stylex.create({
   stack: { display: "grid", gap: space[5] },
-  // "or" through the middle of a line either side.
-  or: { display: "flex", alignItems: "center", gap: space[3] },
-  orLine: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
-  example: { justifySelf: "center" },
 });
 
 /** The value of the team choice that makes a new team. */
@@ -138,9 +133,11 @@ export const PeopleAdd = ({
     <Dialog onOpenChange={close} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t`Add people`}</DialogTitle>
+          <DialogTitle>
+            <span {...stylex.props(windowTitle.serif)}>{t`Add people`}</span>
+          </DialogTitle>
           <DialogDescription>
-            {t`Paste their work email addresses, as many as you like.`}
+            {t`Paste their work email addresses, or drop in a staff list.`}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -184,26 +181,11 @@ export const PeopleAdd = ({
                 />
               </Field>
             ) : null}
-            <div {...stylex.props(styles.or)}>
-              <Separator style={styles.orLine} />
-              <Text as="span" color="muted" size="sm">
-                {t`or`}
-              </Text>
-              <Separator style={styles.orLine} />
-            </div>
             <FileUpload
               accept={[".csv", ".tsv", ".txt", ".xlsx"]}
-              description={t`A staff list as a CSV or Excel file, a row per person`}
+              description={t`A staff list, as a CSV or Excel file with one row per person`}
               onUpload={upload}
             />
-            <Button asChild size="sm" style={styles.example} variant="link">
-              <a
-                download="staff-list-example.csv"
-                href={`data:text/csv;charset=utf-8,${encodeURIComponent(exampleList)}`}
-              >
-                {t`See an example`}
-              </a>
-            </Button>
           </div>
           {open ? <TopError>{problem}</TopError> : null}
         </DialogBody>

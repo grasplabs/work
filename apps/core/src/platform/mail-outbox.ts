@@ -1,7 +1,7 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { dailyLimited } from "./mail.ts";
+import { dailyLimited, neverLeft, recipientSuppressed } from "./mail.ts";
 import type { OutgoingMail, SendOutcome } from "./mail.ts";
 
 // Mail a Durable Object means to send, exactly once each: queued in its
@@ -148,6 +148,17 @@ export interface Delivery {
    * outbox, never sent. Every mail goes when it isn't given.
    */
   wanted?: (mail: { key: string; about: string | null }) => boolean;
+  /**
+   * For a mail that must not go though whoever reads what became of it may
+   * not learn so (an invitation to someone who withdrew): what it settles
+   * as where nothing else of this delivery says how the sender does. Null
+   * for a mail that goes. Read as it is about to go; never sent, it
+   * settles as the other mails of its delivery do (`settleWithheld`).
+   */
+  withheld?: (mail: {
+    key: string;
+    about: string | null;
+  }) => SendOutcome | null;
   /** Called once a mail is sent or ended failed, to log it. */
   settled: (mail: MailState) => void;
   now: number;
@@ -435,6 +446,68 @@ const sendOne = async (
 };
 
 /**
+ * What `sent` says of the sender for mails withheld in this delivery:
+ * sender-wide outcomes stand as they are; a recipient bounce reached the
+ * mail service, so a normal mail would have gone; per-mail refusals and
+ * local fill errors say nothing of the sender.
+ */
+const senderOutcomeOf = (sent: SendOutcome): SendOutcome | undefined => {
+  if (sent.outcome === "retry") {
+    return sent.reason === "mail.fill_failed" ? undefined : sent;
+  }
+  if (sent.outcome !== "failed") {
+    return sent;
+  }
+  if (neverLeft.includes(sent.reason)) {
+    return sent;
+  }
+  return sent.reason === recipientSuppressed
+    ? { outcome: "sent", messageId: "" }
+    : undefined;
+};
+
+/** A mail withheld (`Delivery.withheld`), and what it settles as by itself. */
+interface Withheld {
+  row: MailRow;
+  alone: SendOutcome;
+}
+
+/**
+ * Settles the mails withheld as the last mail of the delivery that said how
+ * the sender does (`sent`), or by themselves without one: read beside the
+ * others, none tells that it never went. Never actually sent, so none writes
+ * a sent or failed audit event; one that would have gone keeps why it didn't
+ * as its reason.
+ */
+const settleWithheld = (
+  storage: SqlStorage,
+  withheld: readonly Withheld[],
+  sent: SendOutcome | undefined,
+  delivery: Delivery
+): void => {
+  const silent: Pick<Delivery, "now" | "settled"> = {
+    now: delivery.now,
+    settled: () => {
+      // Withheld mails were never sent; keep the audit log honest.
+    },
+  };
+  for (const { row, alone } of withheld) {
+    const as = sent ?? alone;
+    if (as.outcome === "sent") {
+      storage.exec(
+        "UPDATE mail_outbox SET state = 'sent', settled_at = ?, reason = 'mail.withheld' WHERE key = ?",
+        new Date(delivery.now).toISOString(),
+        row.key
+      );
+      const [kind = "mail"] = row.key.split("/");
+      log.info("mail.dropped", { kind });
+    } else {
+      settle(storage, row, as, silent);
+    }
+  }
+};
+
+/**
  * Holds every queued mail due before `until` back to then: the rest of a
  * full delivery, or of one a limit stopped, marked waiting for that limit
  * (`reason`) when one is given. A mail tried again later than that keeps
@@ -472,6 +545,9 @@ export const deliverMail = async (
     )
     .toArray()
     .map(({ key }) => key);
+  const withheld: Withheld[] = [];
+  /** What the last mail that says how the sender does came to. */
+  let flow: SendOutcome | undefined;
   for (const key of due) {
     // Claimed before it is sent: a delivery running meanwhile, or one
     // after this one is cut off, leaves it until the claim runs out.
@@ -506,16 +582,24 @@ export const deliverMail = async (
       );
       continue;
     }
+    const alone = delivery.withheld?.(claimed) ?? null;
+    if (alone !== null) {
+      withheld.push({ row: claimed, alone });
+      continue;
+    }
     // One at a time: a burst would only run into the quota sooner.
     // oxlint-disable-next-line no-await-in-loop
     const sent = await sendOne(claimed, delivery);
     settle(storage, claimed, sent, delivery);
+    flow = senderOutcomeOf(sent) ?? flow;
     const held = heldUntil(sent, now);
     if (held !== null) {
+      settleWithheld(storage, withheld, flow, delivery);
       holdQueued(storage, held, sent.outcome === "capped" ? sent.reason : null);
       return nextMailAt(storage);
     }
   }
+  settleWithheld(storage, withheld, flow, delivery);
   if (due.length === deliveryMax) {
     holdQueued(storage, now + paceMs, null);
   }

@@ -5,6 +5,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
 } from "@tanstack/react-router";
 import {
   afterEach,
@@ -14,6 +15,8 @@ import {
   it,
   vi,
 } from "vite-plus/test";
+
+import { stylesMeta } from "../lean-pages.ts";
 
 // A page open across a release of Grasp (newer-build.ts): the tab's
 // connection hears which build core serves as it opens, and the page's
@@ -28,6 +31,7 @@ import {
 await Promise.all([
   import("./newer-build.ts"),
   import("./core-connection.ts"),
+  import("../navigation.ts"),
   import("../testing/test-core.ts"),
 ]);
 
@@ -54,8 +58,19 @@ const person: Identity = {
  * `pagehide` says) unless `staying`: the person stays when the browser
  * asks before leaving.
  */
-const tab = async (served: string, { staying = false } = {}) => {
+const tab = async (
+  served: string,
+  {
+    staying = false,
+    home,
+  }: {
+    staying?: boolean;
+    /** Brings the code of the home page, in a file of its own. */
+    home?: () => Promise<{ default: () => null }>;
+  } = {}
+) => {
   vi.resetModules();
+  const { opensPlatform } = await import("../navigation.ts");
   const { runsEntry, loadAnewOnNavigation, loadAnewForFailedStart } =
     await import("./newer-build.ts");
   const { CoreConnection } = await import("./core-connection.ts");
@@ -65,10 +80,18 @@ const tab = async (served: string, { staying = false } = {}) => {
   const router = createRouter({
     routeTree: root.addChildren(
       ["/", "/a", "/b", "/c"].map((path) =>
-        createRoute({ getParentRoute: () => root, path })
+        createRoute({
+          getParentRoute: () => root,
+          path,
+          ...(path === "/" && home !== undefined
+            ? { component: lazyRouteComponent(home) }
+            : {}),
+        })
       )
     ),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({
+      initialEntries: [home === undefined ? "/" : "/a"],
+    }),
   });
   loadAnewOnNavigation(router.history);
   await router.load();
@@ -142,6 +165,11 @@ const tab = async (served: string, { staying = false } = {}) => {
           ...(replace === true ? { replace } : {}),
         });
       }),
+    /** Goes from the setup into the platform, its home. */
+    intoPlatform: async () =>
+      await moved(async () => {
+        await opensPlatform(router);
+      }),
     /** Goes back, as the browser's Back does. */
     back: async () =>
       await moved(async () => {
@@ -186,6 +214,74 @@ describe("a page open across a release of Grasp", () => {
       });
     } finally {
       page.close();
+    }
+  });
+
+  it("goes from the setup into the platform without a new document while home's code is here, and loads the page after it anew", async () => {
+    const page = await tab(nextBuild, {
+      home: async () => await Promise.resolve({ default: () => null }),
+    });
+    try {
+      await page.connect();
+      const home = await page.intoPlatform();
+      const after = await page.go("/b");
+
+      expect({ home, after, loads: page.loads }).toStrictEqual({
+        home: { how: "client", at: "/" },
+        after: { how: "loaded anew", at: "/" },
+        loads: ["assign /b"],
+      });
+    } finally {
+      page.close();
+    }
+  });
+
+  it("loads the platform anew from the setup when the release took the code of home away", async () => {
+    const page = await tab(nextBuild, {
+      home: async () =>
+        await Promise.reject(
+          new TypeError("Failed to fetch dynamically imported module")
+        ),
+    });
+    try {
+      await page.connect();
+      const home = await page.intoPlatform();
+
+      expect({ home, loads: page.loads }).toStrictEqual({
+        home: { how: "loaded anew", at: "/a" },
+        loads: ["assign /"],
+      });
+    } finally {
+      page.close();
+    }
+  });
+
+  it("loads the platform anew from the setup when the release took the whole stylesheet away", async () => {
+    const meta = document.createElement("meta");
+    meta.name = stylesMeta("whole");
+    meta.content = "/assets/app-Xk2.css";
+    document.head.append(meta);
+    vi.spyOn(document.head, "append").mockImplementation((link) => {
+      queueMicrotask(() => {
+        if (link instanceof Element) {
+          link.dispatchEvent(new Event("error"));
+        }
+      });
+    });
+    const page = await tab(nextBuild, {
+      home: async () => await Promise.resolve({ default: () => null }),
+    });
+    try {
+      await page.connect();
+      const home = await page.intoPlatform();
+
+      expect({ home, loads: page.loads }).toStrictEqual({
+        home: { how: "loaded anew", at: "/a" },
+        loads: ["assign /"],
+      });
+    } finally {
+      page.close();
+      meta.remove();
     }
   });
 

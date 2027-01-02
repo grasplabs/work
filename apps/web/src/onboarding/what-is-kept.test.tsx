@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -14,10 +19,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { TopErrorBar } from "../frame/top-error.tsx";
 import { withSessionOn } from "../testing/test-core.ts";
-import { ForgetTeams } from "./forget-teams.tsx";
+import { useWhatIsKept } from "./what-is-kept.tsx";
 
-// The welcome's erase of the company's teams from the Brain, against
+// The setup's menu with what Grasp keeps that can be erased, here the
+// company's teams in the Brain and the window that asks first, against
 // core's onboarding as the page reaches it over RPC, faked: it keeps
 // whether the Brain holds the teams, and the page reads that again after
 // each change, as the setup page does.
@@ -28,15 +35,23 @@ let root: Root | undefined;
 
 /**
  * Core's onboarding: the teams in the Brain until erased, back at the next
- * confirmed save. One that isn't `whole` answers before all of it is gone.
+ * confirmed save. One that isn't `whole` answers before all of it is gone;
+ * one that `fails` erases nothing.
  */
-const fakeOnboarding = (whole = true) => {
+const fakeOnboarding = (whole = true, { fails }: { fails?: Error } = {}) => {
   let teamsInBrain: OnboardingView["teamsInBrain"] = "in";
   let ready: Promise<unknown> = Promise.resolve();
+  let erases = 0;
   return {
+    /** How often core was asked to erase them. */
+    erases: () => erases,
     api: {
       eraseTeamsFromBrain: async (): Promise<void> => {
+        erases += 1;
         await Promise.resolve();
+        if (fails !== undefined) {
+          throw fails;
+        }
         teamsInBrain = whole ? null : "erasing";
         if (!whole) {
           throw onboardingErrors.create("onboarding.teams_unfinished");
@@ -58,11 +73,25 @@ const fakeOnboarding = (whole = true) => {
   };
 };
 
-/** The step on what `onboarding` holds; its router, to read core again. */
+const Menu = ({ teamsInBrain }: Pick<OnboardingView, "teamsInBrain">) => {
+  const { items, windows } = useWhatIsKept({ kickoff: null, teamsInBrain });
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger>More</DropdownMenuTrigger>
+        <DropdownMenuContent>{items}</DropdownMenuContent>
+      </DropdownMenu>
+      {windows}
+      <TopErrorBar />
+    </>
+  );
+};
+
+/** The menu on what `onboarding` holds; its router, to read core again. */
 const shown = async (onboarding: ReturnType<typeof fakeOnboarding>) => {
   const rootRoute = createRootRoute({
     loader: async () => await onboarding.teamsInBrain(),
-    component: () => <ForgetTeams teamsInBrain={rootRoute.useLoaderData()} />,
+    component: () => <Menu teamsInBrain={rootRoute.useLoaderData()} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -126,17 +155,67 @@ const press = async (name: string): Promise<void> => {
   await settled();
 };
 
+/** The menu's item `name`, while the menu is open. */
+const menuItem = (name: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (each) => spoken(each) === name
+  );
+
+const openMenu = async (): Promise<void> => {
+  const trigger = button("More");
+  await act(async () => {
+    trigger?.focus();
+    trigger?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+};
+
 /** What the page's live regions say now. */
 const heard = (): string =>
   [...document.querySelectorAll("[data-ui-sdk-announcer]")]
     .map((region) => region.textContent.trim())
     .join("");
 
-/** What the step says beside its button, and whether it offers the erase. */
-const step = () => ({
-  said: document.querySelector('[data-slot="text"]')?.textContent ?? null,
-  offered: button("Erase your teams from your Brain") !== undefined,
-});
+/** What the window says, or null while none is open. */
+const said = (): string | null =>
+  document.querySelector('[data-slot="alert-dialog-description"]')
+    ?.textContent ?? null;
+
+/** The bar at the top that says what went wrong, or null while all is well. */
+const topError = (): Element | null =>
+  document.querySelector('[data-slot="top-error"]:not([inert])');
+
+const escape = async (): Promise<void> => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+const offer = "Erase your teams from your Brain";
+
+/** Whether the menu, opened, offers the erase; shut again after. */
+const offered = async (): Promise<boolean> => {
+  await openMenu();
+  const found = menuItem(offer) !== undefined;
+  await escape();
+  return found;
+};
+
+const askToErase = async (): Promise<void> => {
+  await openMenu();
+  await act(async () => {
+    menuItem(offer)?.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
 
 describe("erasing the company's teams from the Brain", () => {
   afterEach(() => {
@@ -147,14 +226,14 @@ describe("erasing the company's teams from the Brain", () => {
     document.body.replaceChildren();
   });
 
-  it("says they are erased, and offers the erase again once a confirmed save gives them back", async () => {
+  it("says in its window they are erased, and offers the erase again once a confirmed save gives them back", async () => {
     const onboarding = fakeOnboarding();
     const router = await shown(onboarding);
-    const before = step();
-
-    await press("Erase your teams from your Brain");
+    await askToErase();
     await press("Erase them");
-    const erased = step();
+    const erased = said();
+    await press("Done");
+    const after = await offered();
 
     // Confirmed again on the leads step: the Brain holds the teams again.
     onboarding.confirmed();
@@ -163,32 +242,73 @@ describe("erasing the company's teams from the Brain", () => {
     });
     await settled();
 
-    expect({ before, erased, back: step() }).toStrictEqual({
-      before: { said: null, offered: true },
-      erased: {
-        said: "Erased. Your Brain keeps nothing of your teams until you confirm them again.",
-        offered: false,
-      },
-      back: { said: null, offered: true },
+    expect({ erased, after, back: await offered() }).toStrictEqual({
+      erased:
+        "Erased. Your Brain keeps nothing of your teams until you confirm them again.",
+      after: false,
+      back: true,
     });
   });
 
-  it("offers no second erase while the page still reads what core has now", async () => {
+  it("takes no second erase while the page still reads what core has now", async () => {
     const onboarding = fakeOnboarding();
     await shown(onboarding);
     const { promise, resolve } = Promise.withResolvers<boolean>();
     onboarding.readAfter(promise);
-    await press("Erase your teams from your Brain");
+    await askToErase();
     await press("Erase them");
-    const reading = button("Erase your teams from your Brain")?.disabled;
+    await press("Erase them");
+    const reading = onboarding.erases();
     await act(async () => {
       resolve(true);
       await promise;
     });
     await settled();
-    expect({ reading, offered: step().offered }).toStrictEqual({
-      reading: true,
-      offered: false,
+    expect({ reading, again: button("Erase them") }).toStrictEqual({
+      reading: 1,
+      again: undefined,
+    });
+  });
+
+  it("closes its window when the erase fails, so that the reason over the page can be reached, and forgets it for the next try", async () => {
+    await shown(fakeOnboarding(true, { fails: new Error("Core is away") }));
+    await askToErase();
+    await press("Erase them");
+    const failed = { window: said(), why: topError() !== null };
+    await askToErase();
+    const again = { window: said() !== null, why: topError() !== null };
+    await press("Cancel");
+
+    expect({
+      failed,
+      again,
+      left: { window: said(), why: topError() !== null },
+    }).toStrictEqual({
+      failed: { window: null, why: true },
+      again: { window: true, why: false },
+      left: { window: null, why: false },
+    });
+  });
+
+  it("keeps its window while it erases, whatever is pressed", async () => {
+    const onboarding = fakeOnboarding();
+    await shown(onboarding);
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    onboarding.readAfter(promise);
+    await askToErase();
+    await press("Erase them");
+    await escape();
+    const erasing = said() !== null;
+    await act(async () => {
+      resolve(true);
+      await promise;
+    });
+    await settled();
+    await escape();
+
+    expect({ erasing, after: said() }).toStrictEqual({
+      erasing: true,
+      after: null,
     });
   });
 
@@ -209,16 +329,15 @@ describe("erasing the company's teams from the Brain", () => {
     "tells a screen reader how the erase went, $name",
     async ({ whole, words }) => {
       await shown(fakeOnboarding(whole));
-      await press("Erase your teams from your Brain");
+      await askToErase();
       await press("Erase them");
       // The regions say one thing at a time, so first what an erase before
       // this one still had to say.
       await vi.waitFor(
         () => {
-          expect({ heard: heard(), ...step() }).toStrictEqual({
+          expect({ heard: heard(), said: said() }).toStrictEqual({
             heard: words,
             said: words,
-            offered: false,
           });
         },
         { timeout: 4000 }

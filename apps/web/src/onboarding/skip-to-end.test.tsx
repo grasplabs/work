@@ -23,9 +23,17 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import type { CoreConnection } from "../core/core-connection.ts";
+import { chooseLocale } from "../i18n.ts";
 import { Route as SetupRoute } from "../routes/setup.tsx";
 import { tabOn } from "../testing/test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
@@ -38,7 +46,9 @@ import { aiDraft, orgConfirmed, orgDraft, planDraft } from "./setup-drafts.ts";
 // the admin goes to, until the step's own Continue saves it. And a step's
 // way on, pressed twice at once, goes one step on. And leads confirmed before
 // on the page, which are sent again only once their teams were erased from
-// the Brain.
+// the Brain. And Enter on the header's language menu, which is the menu's
+// alone; the erasing offered under More on every screen; and a large
+// company all in one team, searched as any other.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -134,6 +144,22 @@ const admin: Identity = {
   expiresAt: "2099-01-01T00:00:00.000Z",
 };
 
+/** A company of `count` people, all in one team. */
+const allInOne = (count: number): OnboardingView => ({
+  ...view,
+  roster: {
+    teams: [{ id: "all", name: "All", lead: "p0", does: "", off: false }],
+    people: Array.from({ length: count }, (_, at) => ({
+      id: `p${at}`,
+      name: `Person ${at}`,
+      email: `p${at}@acme.test`,
+      team: "all",
+      title: "",
+      away: false,
+    })),
+  },
+});
+
 /** One turn of the page's timers, and what it renders. */
 const turn = async (): Promise<void> => {
   await act(async () => {
@@ -163,9 +189,10 @@ const settled = async (): Promise<void> => {
 const opened = async (
   flow: OnboardingFlow,
   at: SetupStepId,
-  ai?: AiProvidersListing
+  ai?: AiProvidersListing,
+  start = view
 ) => {
-  let current = view;
+  let current = start;
   const asked = { confirms: 0, plans: 0 };
   const core = tabOn({
     whoami: async () => await Promise.resolve(admin),
@@ -253,6 +280,82 @@ const opened = async (
     press: async (name: string): Promise<void> => {
       await act(async () => {
         button(name)?.click();
+        await Promise.resolve();
+      });
+      await settled();
+    },
+    /** The words on the page. */
+    words: () => host.textContent,
+    /** Whether there is a field named `name`. */
+    field: (name: string) =>
+      host.querySelector(`input[aria-label="${name}"]`) !== null,
+    /** Types `text` in the field named `name`. */
+    type: async (name: string, text: string): Promise<void> => {
+      const field = host.querySelector<HTMLInputElement>(
+        `input[aria-label="${name}"]`
+      );
+      await act(async () => {
+        if (field !== null) {
+          Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value"
+          )?.set?.call(field, text);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await Promise.resolve();
+      });
+      await settled();
+    },
+    /** What the header's More offers, opened and shut again; with `pick`, that one of it pressed. */
+    more: async (pick?: string): Promise<string[]> => {
+      await act(async () => {
+        const more = button("More");
+        more?.focus();
+        more?.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })
+        );
+        await Promise.resolve();
+      });
+      await settled();
+      const items = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ];
+      const names = items.map((each) => each.textContent ?? "");
+      await act(async () => {
+        if (pick === undefined) {
+          document.activeElement?.dispatchEvent(
+            new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
+          );
+        } else {
+          items.find((each) => each.textContent === pick)?.click();
+        }
+        await Promise.resolve();
+      });
+      await settled();
+      return names;
+    },
+    /** Enter on the item named `name` of the menu that is open. */
+    enterOn: async (name: string): Promise<void> => {
+      const item = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+      ].find((each) => each.textContent === name);
+      await act(async () => {
+        item?.focus();
+        item?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            bubbles: true,
+            cancelable: true,
+            key: "Enter",
+          })
+        );
+        await Promise.resolve();
+      });
+      await settled();
+    },
+    /** Looks into the team `id` on the leads step. */
+    openTeam: async (id: string): Promise<void> => {
+      await act(async () => {
+        host.querySelector<HTMLElement>(`[data-team="${id}"]`)?.click();
         await Promise.resolve();
       });
       await settled();
@@ -352,19 +455,26 @@ describe("the way straight to the end of a finished setup", () => {
   it("stays away while a lead changed is not confirmed, on the step and on the one before it, and is back once Continue confirms it", async () => {
     const page = await opened(withTeam, "leads");
     const before = page.offered();
+    await page.openTeam("sales");
     await page.press("Ana leads the team");
     const changed = { step: page.step(), offered: page.offered() };
+    // Out of the team first, to the list of teams; then a step back.
+    await page.press("Back");
+    const list = page.step();
     await page.press("Back");
     const back = { step: page.step(), offered: page.offered() };
     await page.goTo("leads");
+    await page.openTeam("sales");
     const again = {
       lead: page.button("Ana leads the team")?.getAttribute("aria-pressed"),
       offered: page.offered(),
     };
+    await page.press("Done");
     await page.press("Continue");
     expect({
       before,
       changed,
+      list,
       back,
       again,
       confirmed: { step: page.step(), offered: page.offered() },
@@ -372,6 +482,7 @@ describe("the way straight to the end of a finished setup", () => {
     }).toStrictEqual({
       before: true,
       changed: { step: "leads", offered: false },
+      list: "leads",
       back: { step: "company", offered: false },
       again: { lead: "false", offered: false },
       confirmed: { step: "team", offered: true },
@@ -422,7 +533,7 @@ describe("the leads confirmed before on the page", () => {
     await page.press("Continue");
     const unchanged = page.asked.confirms;
     await page.goTo("welcome");
-    await page.press("Erase your teams from your Brain");
+    await page.more("Erase your teams from your Brain");
     await page.agree();
     await page.goTo("leads");
     await page.press("Continue");
@@ -460,6 +571,129 @@ describe("a step's way on, pressed twice at once", () => {
       clicked: { step: "team", plans: 0 },
       held: { step: "team", plans: 0 },
       pressed: { step: "about", plans: 1 },
+    });
+  });
+});
+
+describe("Enter in the header's language menu", () => {
+  beforeEach(() => {
+    forgetAll();
+    setVoiceOn(false);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  afterEach(async () => {
+    await chooseLocale("en");
+    forgetAll();
+  });
+
+  it("chooses the language and leaves the step, and the leads on it, as they are", async () => {
+    const page = await opened(withTeam, "leads");
+    await page.press("Language: English");
+    await page.enterOn("Nederlands");
+    await vi.waitFor(() => {
+      expect(i18n.locale).toBe("nl");
+    });
+    await settled();
+    expect({
+      step: page.step(),
+      confirms: page.asked.confirms,
+    }).toStrictEqual({ step: "leads", confirms: 0 });
+  });
+});
+
+/** What of it can be erased, by the items of More. */
+const offers = (names: string[]) => ({
+  kickoff: names.includes("Forget our first conversation"),
+  teams: names.includes("Erase your teams from your Brain"),
+});
+
+describe("the erasing offered under More", () => {
+  beforeEach(() => {
+    forgetAll();
+    setVoiceOn(false);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  afterEach(forgetAll);
+
+  it("is there on every screen, says how it went, and is gone for what was erased", async () => {
+    const page = await opened(withTeam, "welcome", undefined, {
+      ...view,
+      kickoff: "in",
+      teamsInBrain: "in",
+    });
+    await page.press("English");
+    await page.press("Let’s start");
+    const before = await page.more("Erase your teams from your Brain");
+    await page.agree();
+    const said = document.body.textContent?.includes(
+      "Your Brain keeps nothing of your teams"
+    );
+    // Shut again, on the button that says so.
+    await page.agree();
+    expect({
+      before: offers(before),
+      said,
+      after: offers(await page.more()),
+    }).toStrictEqual({
+      before: { kickoff: true, teams: true },
+      said: true,
+      after: { kickoff: true, teams: false },
+    });
+  });
+});
+
+describe("a large company all in one team", () => {
+  beforeEach(() => {
+    forgetAll();
+    setVoiceOn(false);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  afterEach(forgetAll);
+
+  it("is searched from 30 people on, and not before", async () => {
+    const few = await opened(withTeam, "leads", undefined, allInOne(29));
+    const before = few.field("Search people");
+    forgetAll();
+    const many = await opened(withTeam, "leads", undefined, allInOne(30));
+    expect({ before, from30: many.field("Search people") }).toStrictEqual({
+      before: false,
+      from30: true,
+    });
+  });
+
+  it("stands everyone together above the search, as what is typed there narrows who that is", async () => {
+    await opened(withTeam, "leads", undefined, allInOne(30));
+    expect(
+      [
+        ...document.querySelectorAll(
+          '[aria-label="Everyone"], [aria-label="Search people"]'
+        ),
+      ].map((each) => each.getAttribute("aria-label"))
+    ).toStrictEqual(["Everyone", "Search people"]);
+  });
+
+  it("finds someone by name, and offers to add an address that isn't there", async () => {
+    const page = await opened(withTeam, "leads", undefined, allInOne(300));
+    const lead = page.button("Person 0 leads the team") !== undefined;
+    await page.type("Search people", "Person 217");
+    const found = {
+      wanted: page.button("Person 217 leads the team") !== undefined,
+      others: page.button("Person 0 leads the team") !== undefined,
+    };
+    await page.type("Search people", "new@acme.test");
+    expect({
+      lead,
+      found,
+      offered: page.words().includes("Not on the list yet"),
+      add: page.button("Add") !== undefined,
+    }).toStrictEqual({
+      lead: true,
+      found: { wanted: true, others: false },
+      offered: true,
+      add: true,
     });
   });
 });

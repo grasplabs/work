@@ -236,7 +236,7 @@ import {
 } from "./kickoff.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./known-work.ts";
 import { OnboardingMail } from "./mail-queue.ts";
-import type { MailContext } from "./mail-queue.ts";
+import type { MailContext, NeverLeft } from "./mail-queue.ts";
 import { updateMail } from "./mail-text.ts";
 import { OnboardingOpinions } from "./opinions.ts";
 import type { StandingOpinion } from "./opinions.ts";
@@ -424,6 +424,10 @@ const rosterConfirmedSchema = z.object({
  * confirmed save gives the Brain the teams afresh.
  */
 const rosterHandedKey = "roster_handed";
+
+/** When the admin last changed each team's moment to send (ISO 8601), by team id. */
+const momentsChangedKey = "moments_changed";
+const momentsChangedSchema = z.record(z.string(), z.string());
 
 const rosterHandedSchema = z.object({
   id: z.string(),
@@ -1373,6 +1377,7 @@ export class Onboarding extends CoreObject {
     env: () => this.env,
     locale: () => this.stephen().setup.languages[0] ?? "en",
     wanted: (mail) => this.#mailWanted(mail),
+    withheld: (mail) => this.#mailWithheld(mail),
     linkOf: (person) => this.linkOf(person),
     linkWentTo: (person, email) => {
       this.#linkWentTo(person, email);
@@ -1548,9 +1553,13 @@ export class Onboarding extends CoreObject {
     this.#mail.noteFlow(flowing);
   }
 
-  /** How many who take part have no link out and wait for the admin to confirm the organization. */
+  /** How many who take part have no link out, or one whose mail is to go again, and wait for the admin to confirm the organization. */
   #waiting(roster: Roster): number {
-    const { sent, unconfirmed } = this.#linkFacts();
+    const { plan } = this.#row();
+    const { sent, unconfirmed } =
+      plan === null
+        ? this.#linkFacts()
+        : this.#releaseFacts(roster, plan).facts;
     return roster.people.filter(
       (person) =>
         takingPart(roster, person) &&
@@ -2206,8 +2215,13 @@ export class Onboarding extends CoreObject {
   }
 
   /** Sets when the interviews run. Links go out by it, once the interviews are open. */
-  savePlan(plan: Plan, by: AuditActor): OnboardingView {
+  savePlan(
+    plan: Plan,
+    by: AuditActor,
+    now: string = new Date().toISOString()
+  ): OnboardingView {
     this.ctx.storage.transactionSync(() => {
+      this.#noteMomentsChanged(plan, now);
       this.#db
         .update(onboarding)
         .set({ plan: JSON.stringify(plan) })
@@ -2221,6 +2235,44 @@ export class Onboarding extends CoreObject {
     this.#outbox.deliverSoon();
     this.ctx.waitUntil(this.#armLinks());
     return this.view();
+  }
+
+  /**
+   * Notes, in the caller's transaction, the teams whose moment `plan`
+   * changes from the plan kept: a link mail that never left goes again once
+   * for each change (`#sendsAgain`), and not for a plan that only runs longer.
+   * Moving the first start onto or before a held team's already-due moment
+   * (kept unchanged by `replanOf`) counts as a new send decision for that
+   * team too.
+   */
+  #noteMomentsChanged(plan: Plan, now: string): void {
+    const { plan: before } = this.#row();
+    const roster = this.#roster();
+    if (before === null || roster === null) {
+      return;
+    }
+    const held = this.#momentsChanged();
+    const firstBefore = before.at ?? `${before.start}T00:00:00.000Z`;
+    const firstNext = plan.at ?? `${plan.start}T00:00:00.000Z`;
+    const firstChanged = firstBefore !== firstNext;
+    const firstMs = Date.parse(firstNext);
+    const nowMs = Date.parse(now);
+    this.ctx.storage.kv.put(
+      momentsChangedKey,
+      Object.fromEntries(
+        roster.teams.flatMap(({ id }) => {
+          const was = sendsFrom(before, id);
+          const next = sendsFrom(plan, id);
+          const dueWithFirst =
+            firstChanged &&
+            next !== null &&
+            Date.parse(next) >= firstMs &&
+            Date.parse(next) <= nowMs;
+          const at = was !== next || dueWithFirst ? now : held[id];
+          return at === undefined ? [] : [[id, at]];
+        })
+      )
+    );
   }
 
   /** Pauses the interviews, or lets them run again. */
@@ -4773,7 +4825,7 @@ export class Onboarding extends CoreObject {
     // goes out at all while the interviews are paused or the agreements
     // aren't in, and the admin can't send them once the interviews closed
     // (`openTeamLinks`).
-    const facts = this.#linkFacts();
+    const { facts } = this.#releaseFacts(roster, plan);
     const open = this.isOpen();
     const holdOfTeam = (team: string): TeamHold | null => {
       const hold =
@@ -4927,6 +4979,31 @@ export class Onboarding extends CoreObject {
   }
 
   /**
+   * Whether a mail about to go must not: an invitation to someone who
+   * withdrew or deleted their interview since. That is theirs alone to
+   * tell, so the company's admin sees the mail as everyone else's.
+   */
+  #mailWithheld({
+    key,
+    about,
+  }: {
+    key: string;
+    about: string | null;
+  }): boolean {
+    if (about === null || !key.startsWith("link/")) {
+      return false;
+    }
+    const [link] = this.#db
+      .select({ deletedAt: links.deletedAt })
+      .from(links)
+      .where(eq(links.person, about))
+      .all();
+    return (
+      (link?.deletedAt ?? null) !== null || this.#withdrawnAt(about) !== null
+    );
+  }
+
+  /**
    * People whose link went out, and when: for the links themselves
    * (GRA-287) and the admin's list. Not an erased link, nor the one
    * erasure wrote for someone never sent one; `#linkFacts` still counts
@@ -4968,6 +5045,7 @@ export class Onboarding extends CoreObject {
     );
     // Everyone's link mail read once: the list can be thousands.
     const mails = this.#mail.linkStates();
+    const again = this.#neverLeft(roster);
     return listed.map((person) => {
       const taken = out.get(person.id);
       const mail = mails.get(person.id);
@@ -4979,6 +5057,7 @@ export class Onboarding extends CoreObject {
         path: taken === undefined ? null : interviewPagePath,
         fresh: taken !== undefined && Onboarding.#unsentLink(taken, mail),
         mailFailed: mail === "failed",
+        resends: again.has(person.id),
       };
     });
   }
@@ -6344,6 +6423,30 @@ export class Onboarding extends CoreObject {
     return takenAt === null && mail !== "queued" && mail !== "sent";
   }
 
+  /**
+   * Whose link mail another moment of their team sends again, with when it
+   * failed and when their link went out: it never left, for want of a
+   * sender, and the admin never sent the link themselves. Read from the mail alone, never from whether
+   * their interview began: the admin sees who these are
+   * (`LinkToSend.resends`). None where the deployment sends no mail.
+   */
+  #neverLeft(roster: Roster): Map<string, NeverLeft> {
+    if (!mailSends(this.env)) {
+      return new Map();
+    }
+    const failed = this.#mail.linksNeverLeft();
+    return new Map(
+      roster.people.flatMap((person) => {
+        const mail = failed.get(person.id);
+        return mail === undefined ||
+          person.email === "" ||
+          !takingPart(roster, person)
+          ? []
+          : [[person.id, mail]];
+      })
+    );
+  }
+
   /** Whether `person`'s link is out and still the admin's to send (`#unsentLink`). */
   #linkUnsent(person: string): boolean {
     const [out] = this.#db
@@ -6789,7 +6892,8 @@ export class Onboarding extends CoreObject {
   /**
    * Releases every link due by `now`, while the interviews are open, and
    * emails each to whoever has an address (the others' are handed to them).
-   * Returns whose.
+   * Sends the link mails again that never left (`#sendsAgain`) too.
+   * Returns whose link went out.
    */
   async releaseDue(now: string = new Date().toISOString()): Promise<string[]> {
     // First: no other call comes in between what is read below and the
@@ -6800,21 +6904,107 @@ export class Onboarding extends CoreObject {
     if (roster === null || plan === null || !this.isOpen()) {
       return [];
     }
-    const due = dueLinks(roster, plan, this.#linkFacts(), now);
-    if (due.length === 0) {
+    const { facts, again } = this.#releaseFacts(roster, plan);
+    const all = dueLinks(roster, plan, facts, now);
+    if (all.length === 0) {
       return [];
     }
+    const due = all.filter((person) => !again.has(person));
+    const by: AuditActor = { type: "system" };
     this.ctx.storage.transactionSync(() => {
-      for (const person of due) {
-        this.#send({ roster, plan, said }, person, now);
+      for (const person of all) {
+        this.#sendDue({ roster, plan, said, again }, person, now);
       }
-      this.#changed({ type: "system" }, "onboarding.links.sent", {
-        count: due.length,
-      });
+      if (due.length > 0) {
+        this.#changed(by, "onboarding.links.sent", { count: due.length });
+      }
+      if (due.length < all.length) {
+        this.#changed(by, "onboarding.mail.resent", {});
+      }
     });
     this.#outbox.deliverSoon();
     this.#mail.deliverSoon();
     return due;
+  }
+
+  /**
+   * What decides whose links go out (`dueLinks`), with those whose link
+   * mail goes again (`#sendsAgain`) counted as not sent yet: they wait for
+   * their team's moment, the admin's confirmation and their lead as anyone
+   * does.
+   */
+  #releaseFacts(roster: Roster, plan: Plan) {
+    const facts = this.#linkFacts();
+    const again = this.#sendsAgain(roster, plan);
+    return {
+      facts: {
+        ...facts,
+        sent: new Set([...facts.sent].filter((person) => !again.has(person))),
+      },
+      again,
+    };
+  }
+
+  /**
+   * Whose link mail that never left (`#neverLeft`) is to go again: since it
+   * failed the admin decided on another moment for their team
+   * (`momentsChangedKey`), one passed already too, or their team's moment
+   * is later than that. Failed again, it waits for the next decision.
+   */
+  #sendsAgain(roster: Roster, plan: Plan): Map<string, NeverLeft> {
+    const neverLeft = this.#neverLeft(roster);
+    if (neverLeft.size === 0) {
+      return neverLeft;
+    }
+    const changed = this.#momentsChanged();
+    return new Map(
+      roster.people.flatMap(({ id, team }) => {
+        const mail = neverLeft.get(id);
+        const from = sendsFrom(plan, team);
+        if (mail === undefined || from === null) {
+          return [];
+        }
+        const failed = Date.parse(mail.failedAt);
+        return Date.parse(from) > failed ||
+          Date.parse(changed[team] ?? "") > failed
+          ? [[id, mail]]
+          : [];
+      })
+    );
+  }
+
+  /** When the admin last changed each team's moment, by team (`momentsChangedKey`). */
+  #momentsChanged(): Record<string, string> {
+    return momentsChangedSchema.parse(
+      this.ctx.storage.kv.get(momentsChangedKey) ?? {}
+    );
+  }
+
+  /**
+   * Sends one due link, in the caller's transaction: a new one (`#send`),
+   * or the mail alone of one that never left. That link stays the one it
+   * was, with whoever opened it and what they said.
+   */
+  #sendDue(
+    {
+      again,
+      ...letter
+    }: {
+      roster: Roster;
+      plan: Plan;
+      said: MailContext;
+      again: ReadonlyMap<string, NeverLeft>;
+    },
+    person: string,
+    now: string
+  ): void {
+    const mail = again.get(person);
+    if (mail === undefined) {
+      this.#send(letter, person, now);
+      return;
+    }
+    this.#mail.queueLinkAnew({ ...letter, person, sentAt: mail.sentAt }, now);
+    this.#noted(person, "mail.link.again", now, whoIs({ type: "system" }));
   }
 
   /**
@@ -6983,15 +7173,18 @@ export class Onboarding extends CoreObject {
     // Only to whom their link reached: a link mail of Grasp's went, or the
     // admin marked it sent. A link still the admin's to send, or whose
     // mail bounced, gets none by itself: never to an address known to
-    // bounce. Once the admin corrects it and the link mail goes, the next
-    // run reminds them.
+    // bounce. Once the link mail goes after all, the days count from then.
     const mails = this.#mail.linkStates();
+    const mailed = this.#mail.linksMailed();
     return this.#owedReminders(roster)
       .filter(
         (link) =>
           link.remindedAt === null &&
           dayOf(now) >=
-            addWorkingDays(dayOf(link.sentAt), remindAfterWorkingDays) &&
+            addWorkingDays(
+              dayOf(mailed.get(link.person) ?? link.sentAt),
+              remindAfterWorkingDays
+            ) &&
           (link.takenAt !== null || mails.get(link.person) === "sent")
       )
       .map(({ person, sentAt }) => ({ person, sentAt }));
@@ -7129,7 +7322,7 @@ export class Onboarding extends CoreObject {
       return "not_now";
     }
     const sent = this.ctx.storage.transactionSync(() => {
-      const facts = this.#linkFacts();
+      const { facts, again } = this.#releaseFacts(roster, plan);
       const was = facts.opened.has(team);
       const due = dueLinks(
         roster,
@@ -7146,7 +7339,7 @@ export class Onboarding extends CoreObject {
         this.#noted(team, teamOpenedEvent, now, "admin");
       }
       for (const person of due) {
-        this.#send({ roster, plan, said }, person, now);
+        this.#sendDue({ roster, plan, said, again }, person, now);
       }
       this.#changed(by, "onboarding.team.opened", {
         team,
@@ -7183,6 +7376,7 @@ export class Onboarding extends CoreObject {
       return;
     }
     const now = Date.now();
+    const neverLeft = this.#neverLeft(roster);
     // A reminder someone asked for goes at its own moment, as a team's links do.
     const asked = this.#db
       .select({ laterAt: links.laterAt })
@@ -7192,6 +7386,9 @@ export class Onboarding extends CoreObject {
       .map(({ laterAt }) => laterAt);
     const moments = [
       ...waiting.map((person) => sendsFrom(plan, person.team)),
+      ...roster.people
+        .filter((person) => neverLeft.has(person.id))
+        .map((person) => sendsFrom(plan, person.team)),
       ...asked,
     ]
       .filter((moment) => moment !== null)

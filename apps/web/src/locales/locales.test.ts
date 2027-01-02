@@ -1,3 +1,4 @@
+import { setupI18n } from "@lingui/core";
 import { parse } from "@messageformat/parser";
 import type { Token } from "@messageformat/parser";
 import { describe, expect, it } from "vite-plus/test";
@@ -212,6 +213,54 @@ describe("translations", () => {
       expect(mixed).toStrictEqual([]);
     }
   );
+
+  it("phrases a single participant in French without plural agreement", () => {
+    const id =
+      "{inTeam, plural, one {# of {all} takes part} other {# of {all} take part}}";
+    const entry = catalog("fr").find((each) => each.id === id);
+    if (entry === undefined) {
+      throw new Error(`Missing French message for ${id}`);
+    }
+    const fr = setupI18n({
+      locale: "fr",
+      messages: { fr: { [id]: entry.str } },
+    });
+    expect({
+      none: fr._(id, { all: 5, inTeam: 0 }),
+      one: fr._(id, { all: 5, inTeam: 1 }),
+      several: fr._(id, { all: 5, inTeam: 2 }),
+    }).toStrictEqual({
+      none: "0 sur 5 participe",
+      one: "1 sur 5 participe",
+      several: "2 sur 5 participent",
+    });
+  });
+
+  it("uses singular agreement when adding people to one existing person in Spanish and French", () => {
+    const id =
+      "{count, plural, one {They join the person I already have.} other {They join the # people I already have.}}";
+    const rendered = (locale: "es" | "fr", count: number): string => {
+      const entry = catalog(locale).find((each) => each.id === id);
+      if (entry === undefined) {
+        throw new Error(`Missing ${locale} message for ${id}`);
+      }
+      return setupI18n({
+        locale,
+        messages: { [locale]: { [id]: entry.str } },
+      })._(id, { count });
+    };
+    expect({
+      esOne: rendered("es", 1),
+      esMany: rendered("es", 2),
+      frOne: rendered("fr", 1),
+      frMany: rendered("fr", 2),
+    }).toStrictEqual({
+      esOne: "Se suman a la persona que ya tengo.",
+      esMany: "Se suman a las 2 personas que ya tengo.",
+      frOne: "Elles s’ajoutent à la personne que j’ai déjà.",
+      frMany: "Elles s’ajoutent aux 2 personnes que j’ai déjà.",
+    });
+  });
 
   it("calls nobody du in German, outside the interviews", () => {
     const du = /(?<!\p{L})(?:du|dich|dir|dein(?:e[mnrs]?)?)(?!\p{L})/iu;

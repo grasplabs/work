@@ -147,9 +147,13 @@ const pasted = async ({
             onReady={() => {
               ready += 1;
             }}
+            onReplaced={() => {
+              // Nor is its button to replace the key.
+            }}
             onWay={() => {
               // Their own key is already the way shown.
             }}
+            replacing={false}
             way="own"
           />
         </>

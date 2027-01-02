@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  choiceAgain,
   choiceHolds,
   choiceOfPlan,
   choiceShown,
   firstChoice,
   momentOf,
+  mondayOf,
   planOf,
   replanOf,
   unchangedFrom,
+  weeksOffered,
+  workingWeek,
 } from "./send-plan.ts";
 
 // From the prototype's `lib/send-plan.test.ts`.
@@ -43,16 +47,13 @@ describe("a choice", () => {
     ).toStrictEqual({ b: new Date("2026-10-12T09:00:00").toISOString() });
   });
 
-  it("does not hold without a real moment, with nobody to send to, or with a later team before the first", () => {
+  it("does not hold without a real moment or with nobody to send to, and no team held back stands in its way", () => {
     expect(choiceHolds({ ...choice, time: "" }, ["a"])).toBeFalsy();
     expect(
       choiceHolds({ ...choice, held: ["a", "b"] }, ["a", "b"])
     ).toBeFalsy();
     expect(
       choiceHolds({ ...choice, held: ["b"], heldDay: "2026-10-05" }, ["a", "b"])
-    ).toBeFalsy();
-    expect(
-      choiceHolds({ ...choice, held: ["b"], heldDay: "2026-10-06" }, ["a", "b"])
     ).toBeTruthy();
     expect(momentOf("tomorrow", "09:00")).toBeNull();
   });
@@ -68,6 +69,38 @@ describe("a choice", () => {
     expect(
       choiceShown(planOf(later, 14), "2026-10-05", ["a", "b"])
     ).toStrictEqual({ ...later, held: ["b"] });
+  });
+});
+
+describe("the weeks the days are offered in", () => {
+  it("shows the working days together, and on a weekend the week after", () => {
+    expect({
+      wednesday: mondayOf("2026-12-30"),
+      monday: mondayOf("2026-12-28"),
+      saturday: mondayOf("2027-01-02"),
+      sunday: mondayOf("2027-01-03"),
+      // Over the turn of the year.
+      week: workingWeek("2026-12-28"),
+    }).toStrictEqual({
+      wednesday: "2026-12-28",
+      monday: "2026-12-28",
+      saturday: "2027-01-04",
+      sunday: "2027-01-04",
+      week: [
+        "2026-12-28",
+        "2026-12-29",
+        "2026-12-30",
+        "2026-12-31",
+        "2027-01-01",
+      ],
+    });
+  });
+
+  it("offers this week and two years after it", () => {
+    expect(weeksOffered("2026-11-25")).toStrictEqual({
+      first: "2026-11-23",
+      last: "2028-11-20",
+    });
   });
 });
 
@@ -93,6 +126,38 @@ describe("a plan saved again", () => {
       days: 21,
       at: new Date(`2026-10-07T${choice.time}:00`).toISOString(),
       later: { north, south, east: null },
+    });
+  });
+
+  it("moves only the team the first day now comes after, where that is missed or picked later", () => {
+    const teams = ["north", "south", "east", "west"];
+    const missed = replanOf(choiceAgain(saved, "2026-10-12", teams), saved, 14);
+    const picked = replanOf(
+      { ...choiceOfPlan(saved), day: "2026-10-15" },
+      saved,
+      14
+    );
+    expect({
+      missed: [missed.start, missed.later],
+      picked: [picked.start, picked.later],
+    }).toStrictEqual({
+      // North's own day passed with the first; South's is still to come, and East has none.
+      missed: [
+        "2026-10-13",
+        {
+          north: new Date("2026-10-14T09:00:00").toISOString(),
+          south,
+          east: null,
+        },
+      ],
+      picked: [
+        "2026-10-15",
+        {
+          north: new Date("2026-10-16T09:00:00").toISOString(),
+          south: new Date("2026-10-16T13:30:00").toISOString(),
+          east: null,
+        },
+      ],
     });
   });
 

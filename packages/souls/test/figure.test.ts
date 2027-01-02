@@ -62,6 +62,11 @@ describe("a figure", () => {
     closePage();
   });
 
+  it("keeps its initial framing finite before its host is measured", () => {
+    const one = mount({});
+    expect(one.more.every((scale) => Number.isFinite(scale))).toBeTruthy();
+  });
+
   it("tells that it is drawn where it comes into view long after it was put there, though nobody steps it", async () => {
     const onDrawn = vi.fn<() => void>();
     mount({ onDrawn });
@@ -102,6 +107,26 @@ describe("a figure", () => {
     ]);
   });
 
+  it("has a size of its own before its box is measured, also where whoever comes in needs room over it", () => {
+    const one = mount({ ground: "stage" });
+    one.enter(
+      createArrival(mint.soul, {
+        size: () => ({
+          wide: 1186,
+          high: 340,
+          over: 60,
+          home: 830,
+          words: 264,
+        }),
+        start: nothing,
+        air: nothing,
+        show: nothing,
+        end: nothing,
+      })
+    );
+    expect(one.more.every(Number.isFinite)).toBeTruthy();
+  });
+
   it("comes to rest between the moments it shows that it lives, and does so no more once it sleeps", async () => {
     const one = mount({});
     comeIntoView();
@@ -139,6 +164,24 @@ describe("a figure", () => {
       gazeY: Math.abs(one.soul?.stance.face.gazeY ?? 1) < 0.25,
       pitch: Math.abs(one.soul?.stance.head.pitch ?? 1) < 0.12,
     }).toStrictEqual({ gazeY: true, pitch: true });
+  });
+
+  it("plays what it is asked for to the end whatever it feels, and feels the same after it", async () => {
+    const one = mount({});
+    comeIntoView();
+    await pass(200, { step, until: () => one.drawn });
+    one.feel("happy");
+    await pass(90, { step });
+    one.do("cheer");
+    // Longer than a play that gives way to a feeling lasts.
+    await pass(90, { step });
+    const during = [one.act, one.soul?.acting.at(-1)];
+    await pass(400, { step, until: () => one.act !== "cheer" });
+
+    expect({ during, feels: one.feeling }).toStrictEqual({
+      during: ["cheer", "cheer, plainly"],
+      feels: "happy",
+    });
   });
 
   it("keeps its head in the middle where that is all there is of it", async () => {

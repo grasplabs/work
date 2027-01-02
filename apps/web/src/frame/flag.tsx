@@ -53,7 +53,7 @@ const styles = stylex.create({
 });
 
 // The drawing goes in as a data address, so no markup is written into the page.
-const address = (drawing: FlagData) =>
+export const flagAddress = (drawing: FlagData) =>
   `data:image/svg+xml,${encodeURIComponent(drawing)}`;
 
 /** A region's flag beside the words that name it, hidden from a screen reader. */
@@ -62,7 +62,7 @@ export const Flag = ({ flag }: { flag: FlagData }) => (
     <img
       alt=""
       draggable={false}
-      src={address(flag)}
+      src={flagAddress(flag)}
       {...stylex.props(styles.picture)}
     />
   </span>

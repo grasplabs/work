@@ -16,15 +16,40 @@ import { dayOnClock } from "../day-on-clock.ts";
  */
 export const todayInUtc = (): string => new Date().toISOString().slice(0, 10);
 
-/** The `count` working days after `day`, the next one first: the days a plan is usually for. */
-export const workingDaysAfter = (day: string, count: number): string[] =>
-  Array.from({ length: count }, (_, index) => addWorkingDays(day, index + 1));
+/** The ISO day `days` after `day`. */
+const daysAfter = (day: string, days: number): string => {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 
-/** The days the day's tiles offer: today, as a plan can start today, then the next four working days. */
-export const dayTiles = (today: string): string[] => [
-  today,
-  ...workingDaysAfter(today, 4),
-];
+/** The Monday of the week `day` is in, as its working days are shown together; of a weekend, the Monday after. */
+export const mondayOf = (day: string): string => {
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+  if (weekday === 0) {
+    return daysAfter(day, 1);
+  }
+  return daysAfter(day, weekday === 6 ? 2 : 1 - weekday);
+};
+
+/** The working days of the week that starts on `monday`. */
+export const workingWeek = (monday: string): string[] =>
+  [0, 1, 2, 3, 4].map((at) => daysAfter(monday, at));
+
+/** The Monday `weeks` weeks from `monday`. */
+export const weeksFrom = (monday: string, weeks: number): string =>
+  daysAfter(monday, weeks * 7);
+
+/** How many weeks ahead a plan can be picked: two years, as far as anyone plans. */
+const weeksAhead = 104;
+
+/** The weeks the days are offered of: this one, and two years of them after it. */
+export const weeksOffered = (
+  today: string
+): { first: string; last: string } => {
+  const first = mondayOf(today);
+  return { first, last: weeksFrom(first, weeksAhead) };
+};
 
 export interface SendChoice {
   /** The day the first links go out, as an ISO day, and the hour on the sender's own clock, as HH:MM. */
@@ -61,22 +86,10 @@ export const momentOf = (day: string, time: string): string | null => {
   return Number.isNaN(moment.getTime()) ? null : moment.toISOString();
 };
 
-/** Whether a choice can be sent: a real moment, and the teams that go later not before it. */
-export const choiceHolds = (choice: SendChoice, teams: string[]): boolean => {
-  const first = momentOf(choice.day, choice.time);
-  if (first === null) {
-    return false;
-  }
-  // Somebody has to get a link.
-  if (teams.length > 0 && teams.every((team) => choice.held.includes(team))) {
-    return false;
-  }
-  if (choice.held.length === 0 || choice.heldDay === null) {
-    return true;
-  }
-  const later = momentOf(choice.heldDay, choice.heldTime);
-  return later !== null && later >= first;
-};
+/** Whether a choice can be sent: a real moment, and somebody who gets a link. Teams that go later never stand in its way (`inOrder`). */
+export const choiceHolds = (choice: SendChoice, teams: string[]): boolean =>
+  momentOf(choice.day, choice.time) !== null &&
+  (teams.length === 0 || teams.some((team) => !choice.held.includes(team)));
 
 /** The plan a choice makes, for interviews that run `days` days. */
 export const planOf = (choice: SendChoice, days: number): PlanInput => {
@@ -96,7 +109,7 @@ export const planOf = (choice: SendChoice, days: number): PlanInput => {
 };
 
 /** The hour of a moment on this device's own clock, as HH:MM. */
-const clockOf = (moment: string): string => {
+export const clockOf = (moment: string): string => {
   const at = new Date(moment);
   return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 };
@@ -173,11 +186,48 @@ export const choiceShown = (
   heldAmong(plan === null ? firstChoice(today) : choiceOfPlan(plan), teams);
 
 /**
+ * What the screen starts from where the day of `plan` passed and its links
+ * are to be sent again: the next working day, and all else as it was set.
+ */
+export const choiceAgain = (
+  plan: Parameters<typeof choiceOfPlan>[0],
+  today: string,
+  teams: readonly string[]
+): SendChoice => ({
+  ...choiceShown(plan, today, teams),
+  day: addWorkingDays(today, 1),
+});
+
+/**
+ * `plan` with no team held back going before the first: one whose own
+ * moment would come earlier goes the working day after it, at its hour.
+ * Every other team keeps its own moment, or none.
+ */
+const inOrder = (plan: PlanInput): PlanInput => {
+  const { at, later, start } = plan;
+  if (at === undefined || later === undefined) {
+    return plan;
+  }
+  return {
+    ...plan,
+    later: Object.fromEntries(
+      Object.entries(later).map(([team, moment]) => [
+        team,
+        moment !== null && Date.parse(moment) < Date.parse(at)
+          ? momentOf(addWorkingDays(start, 1), clockOf(moment))
+          : moment,
+      ])
+    ),
+  };
+};
+
+/**
  * The plan a choice makes over a plan saved before: what the admin did
  * not change stays as it was. How many days the interviews run is not on
  * the screen, so it stays; the first moment stays while its day and hour
  * do; and while the later day and hour are as the screen showed them, each
- * team held before keeps its own moment, as only the first is shown.
+ * team held before keeps its own moment. Only one the first day now comes
+ * after moves along (`inOrder`).
  */
 export const replanOf = (
   choice: SendChoice,
@@ -190,7 +240,7 @@ export const replanOf = (
   usualDays: number
 ): PlanInput => {
   if (saved === null) {
-    return planOf(choice, usualDays);
+    return inOrder(planOf(choice, usualDays));
   }
   const plan = planOf(choice, saved.days);
   const shown = choiceOfPlan(saved);
@@ -198,7 +248,7 @@ export const replanOf = (
   const sameLater =
     choice.heldDay === shown.heldDay && choice.heldTime === shown.heldTime;
   const savedLater = saved.later ?? {};
-  return {
+  return inOrder({
     ...plan,
     ...(sameFirst && saved.at !== undefined ? { at: saved.at } : {}),
     ...(plan.later !== undefined && sameLater
@@ -213,5 +263,5 @@ export const replanOf = (
           ),
         }
       : {}),
-  };
+  });
 };

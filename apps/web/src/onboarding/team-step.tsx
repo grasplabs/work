@@ -3,6 +3,9 @@ import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Text } from "@grasp-os/ui/components/text";
+import { Textarea } from "@grasp-os/ui/components/textarea";
+import { ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -10,133 +13,97 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { useCoreAction } from "../core/use-core-action.ts";
+import { dayOnClock } from "../day-on-clock.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { CalmStep } from "./calm-frame.tsx";
-import { MessageCompose } from "./message-compose.tsx";
+import { face } from "../interview/face.stylex.ts";
+import { pane } from "./pane.ts";
 import { roundsOf } from "./plan.ts";
-import { SendPlanForm, useSendWords } from "./send-plan-form.tsx";
+import { SendPlanForm, useDayWords } from "./send-plan-form.tsx";
 import {
+  choiceAgain,
   choiceHolds,
   choiceShown,
+  clockOf,
   heldAmong,
   replanOf,
   unchangedFrom,
 } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
+import { CardStep } from "./setup-card.tsx";
 import { planDraft } from "./setup-drafts.ts";
+import { useInnerBack } from "./setup-frame.tsx";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
-import { firstDayFixed } from "./unsaved.ts";
+import { firstDayFixed, firstDayMissed } from "./unsaved.ts";
+import { WhenList } from "./when-list.tsx";
+import type { Next } from "./when-list.tsx";
 
-// Tell the team, and plan the interviews: the message the admin sends
-// themselves, as a new email Stephen writes for them the first time
-// (message-compose.tsx), theirs to change and copy; then the day, and
-// which teams, on one card of its own. The leads get their link that
-// morning; everyone else once their lead talked. There is no doing it
-// later from here: until the team is told the setup isn't finished, and
-// every page leads back to this step. Without a staff list there is no day
-// to plan yet: the letter alone, and Grasp's staff plan the day with the
-// admin. Once a link went out and its first day has passed, that day had
-// its effect and core takes no plan before today: the step says so, and
-// that a team held back with no day of its own gets one with Grasp's
-// staff, and goes on without the plan. A plan left as it was is not saved
-// again; one changed and not saved yet keeps the setup from skipping past
-// it to its end (unsaved.ts).
+// When the interviews start, and the message the admin sends their team
+// before that: written for them with the chosen day in it, theirs to
+// change and copy. The leads get their link that morning; everyone else
+// once their lead talked. There is no doing it later from here: until the
+// team is told the setup isn't finished, and every page leads back to this
+// step. Without a staff list there is no day to plan yet: the message
+// alone, and Grasp's staff plan the day with the admin. Once a link went
+// out and its first day has passed, that day had its effect and core takes
+// no plan before today: the step says so, and that a team held back with
+// no day of its own gets one with Grasp's staff, and goes on without the
+// plan. A plan left as it was is not saved again; one changed and not
+// saved yet keeps the setup from skipping past it to its end (unsaved.ts).
 
-/** Wide enough for the message and the plan side by side. */
-const wide = "@media (width >= 72rem)";
+/** Wide enough for the card to hold two columns. */
+const roomy = "@container interview (width >= 1180px)";
 
 const styles = stylex.create({
-  // The message and when the links go out: one under the other, and on a wide screen side by side,
-  // out past the column on its middle, so the whole step fits a laptop's screen without scrolling.
-  stack: {
+  // One column, or on a wide card two: the day and hour, and beside them what comes of it.
+  plan: {
     display: "grid",
-    gap: { default: space[4], [wide]: space[6] },
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [wide]: "minmax(0, 1.1fr) minmax(0, 1fr)",
+      [roomy]: "minmax(0, 1.1fr) minmax(0, 1fr)",
     },
-    alignItems: "stretch",
-    width: { default: "100%", [wide]: "min(68rem, calc(100vw - 4rem))" },
-    // On its middle, past the column on both sides alike.
-    marginInline: {
-      default: 0,
-      [wide]: "calc((100% - min(68rem, calc(100vw - 4rem))) / 2)",
-    },
+    alignItems: "start",
+    gap: { default: space["3"], [roomy]: space["6"] },
   },
-  // The message alone, with no plan beside it: the column's own width, on its middle.
-  alone: {
-    gridTemplateColumns: "minmax(0, 1fr)",
-    width: "100%",
-    marginInline: 0,
-  },
-  // The plan and Grasp's note over it, one column: beside the message, never pushed under it.
-  side: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space[4],
-    minWidth: 0,
-  },
-  // Copy on the end edge of the message's foot, where the hand goes on.
-  foot: { display: "flex", justifyContent: "flex-end" },
+  message: { display: "grid" },
+  copy: { justifySelf: "end", marginBlockStart: "6px" },
+  side: { display: "grid", gap: space["3"] },
+  rounds: { paddingInline: space["4"], paddingBlock: space["1"] },
+  chevron: { marginInlineStart: "auto", color: face.soft },
 });
 
 /** What Stephen answers as the message is copied. */
 const copied = msg`Copied. Send it from your own email.`;
 
-/**
- * Who gets their link first, and when, as "What happens next" says it:
- * the leads of the `going` teams on the day, everyone else once their lead
- * has talked; with no lead marked in them, everyone taking part on the day,
- * as the plan's story tells it (plan-story.tsx).
- */
-const useFirstWords = ({
-  leads,
-  going,
-  held,
-  when,
-}: {
-  leads: number;
-  going: number;
-  held: number;
-  when: string;
-}): string => {
-  const { t } = useLingui();
-  if (leads === 0) {
-    return held === 0
-      ? t`Everyone taking part gets their link ${when}.`
-      : t`${plural(going, {
-          one: `Everyone taking part in # team gets their link ${when}.`,
-          other: `Everyone taking part in # teams gets their link ${when}.`,
-        })}`;
-  }
-  return held === 0
-    ? t`Leads get their link ${when}. Everyone else right after their lead has talked to me.`
-    : t`${plural(going, {
-        one: `The lead of # team gets their link ${when}. Everyone else right after their lead has talked to me.`,
-        other: `The leads of # teams get their link ${when}. Everyone else right after their lead has talked to me.`,
-      })}`;
-};
+/** What the card holds: days to pick, or why there are none. */
+type Shows =
+  /**
+   * `missed`: the day picked before passed, and nothing was sent on it.
+   * `byHand`: some of its links don't go on another day either, and are
+   * the admin's to send.
+   */
+  | { kind: "day"; missed: boolean; byHand: boolean }
+  | { kind: "nobody" }
+  /**
+   * Fixed: the first day passed with links already issued, on which day and
+   * hour, whether any reached someone (not all still `fresh`), and the teams
+   * held back with no day of their own.
+   */
+  | {
+      kind: "fixed";
+      day: string;
+      time: string;
+      sent: boolean;
+      unplanned: readonly string[];
+    };
 
-/**
- * What the step says, and Stephen as it arrives: the day to pick; no day
- * without a staff list; or, once the first day `fixed`, that it stands,
- * with the teams held back with no day of their own (`unplanned`) named.
- */
-const useTeamWords = ({
-  planned,
-  fixed,
-  unplanned,
-}: {
-  planned: boolean;
-  fixed: boolean;
-  unplanned: readonly string[];
-}): { body: string; spoken: string } => {
+/** What the step says, and Stephen as it arrives: the day to pick, and what happens on it; or why no day can be picked. */
+const useTeamWords = (shows: Shows): { body: string; spoken: string } => {
   const { t } = useLingui();
-  if (fixed) {
-    // As the plan's story says it (plan-story.tsx).
+  if (shows.kind === "fixed") {
+    const { day, time, sent, unplanned } = shows;
     const count = unplanned.length;
     const names = formatList(unplanned);
     const rest =
@@ -146,65 +113,96 @@ const useTeamWords = ({
             one: `${names} follows later, on a day you plan with Grasp’s team.`,
             other: `${names} follow later, on a day you plan with Grasp’s team.`,
           })}`;
+    const first = sent
+      ? t`The first invitations went out on ${day} at ${time}, so that day can’t be changed anymore.`
+      : t`The first invitations were already prepared for ${day} at ${time}, so that day can’t be changed anymore. Send any outstanding links or fix failed email addresses on the Interviews page.`;
+    const body = `${first}${rest}`;
+    return { body, spoken: body };
+  }
+  if (shows.kind === "nobody") {
     return {
-      body: `${t`The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team.`}${rest}`,
-      spoken: `${t`The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it.`}${rest}`,
+      body: t`There’s nobody to invite yet. Add your people first and you can pick the day here. Or plan it with Grasp’s team.`,
+      spoken: t`I can’t send invitations yet, because I don’t know who works here. Add your people first and you can pick the day here. Or plan it with Grasp’s team.`,
     };
   }
-  if (planned) {
-    return {
-      body: t`Pick the day the interview links go out. Send your team this message first.`,
-      spoken: t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start.`,
-    };
+  const gets = t`Everyone gets a personal link and talks to me when it suits them, in about 20 minutes.`;
+  const tell = t`Tell your team before that day. I’ve written a message you can send them.`;
+  if (shows.missed) {
+    const passed = t`Your day has passed and nothing was sent. Pick a new one.`;
+    const body = shows.byHand
+      ? `${passed} ${t`A few links are yours to send, on the Interviews page.`}`
+      : passed;
+    return { body, spoken: `${body} ${tell}` };
   }
   return {
-    body: t`Send your team this message first. Grasp’s staff pick the interview day with you.`,
-    spoken: t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you.`,
+    body: gets,
+    spoken: `${t`On which day shall I send the invitations?`} ${gets} ${tell}`,
   };
 };
 
 /**
- * What happens next under the plan as `choice` makes it, for the `teams`
- * that take part: who gets their link when, and the teams held back.
+ * Who gets their link when, under the plan as `choice` makes it over the
+ * one `saved`: the leads on the day, everyone else once their lead has
+ * talked (with no lead marked, everyone on the day), and the teams held
+ * back, each at its own moment.
  */
-const useNextWords = (
+const useRounds = (
   choice: SendChoice,
-  teams: readonly { id: string; name: string }[],
+  saved: OnboardingView["plan"],
   roster: OnboardingView["roster"],
   today: string
-): string => {
-  const sendWords = useSendWords(today);
-  const when = sendWords(choice.day, choice.time);
-  const heldWhen =
-    choice.heldDay === null ? "" : sendWords(choice.heldDay, choice.heldTime);
-  const going = teams.length - choice.held.length;
-  // A team taken out waits, unplanned: one sentence after what happens next says which, or when, if a plan set before has a day for it.
-  const heldNames = formatList(
-    teams
-      .filter((team) => choice.held.includes(team.id))
-      .map((team) => team.name)
+): Next[] => {
+  const { t } = useLingui();
+  const words = useDayWords(today);
+  const whenOf = (day: string, time: string): string => {
+    const date = words(day);
+    return t`${date} at ${time}`;
+  };
+  const { leadCount, others, held } = roundsOf(
+    roster,
+    replanOf(choice, saved, planDays.usual)
   );
-  const heldCount = choice.held.length;
-  const later =
-    choice.heldDay === null
-      ? plural(heldCount, {
-          one: `${heldNames} gets no link yet.`,
-          other: `${heldNames} get no link yet.`,
-        })
-      : plural(heldCount, {
-          one: `${heldNames} gets theirs ${heldWhen}.`,
-          other: `${heldNames} get theirs ${heldWhen}.`,
-        });
-  const { leadCount } = roundsOf(roster, {
-    later: Object.fromEntries(choice.held.map((id) => [id, null])),
-  });
-  const first = useFirstWords({
-    leads: leadCount,
-    going,
-    held: heldCount,
-    when,
-  });
-  return heldCount === 0 ? first : `${first} ${later}`;
+  const when = whenOf(choice.day, choice.time);
+  const next: Next[] = [];
+  if (leadCount > 0) {
+    next.push({
+      when,
+      what: plural(leadCount, {
+        one: "# team lead gets their link",
+        other: "# team leads get their link",
+      }),
+    });
+    if (others > 0) {
+      next.push({
+        when: t`After that`,
+        what: plural(others, {
+          one: "# colleague, once their team lead has talked to me",
+          other: "# colleagues, each once their team lead has talked to me",
+        }),
+      });
+    }
+  } else if (others > 0) {
+    next.push({
+      when,
+      what: plural(others, {
+        one: "# person gets their link",
+        other: "# people get their link",
+      }),
+    });
+  }
+  // A team taken out waits, unplanned, unless a plan set before has a day for it.
+  for (const { teams, at } of held) {
+    const names = formatList(teams);
+    next.push(
+      at === null
+        ? {
+            when: t({ message: "Later", context: "the setup's last screen" }),
+            what: t`${names}, on a day you plan with Grasp’s team`,
+          }
+        : { when: whenOf(dayOnClock(at), clockOf(at)), what: names }
+    );
+  }
+  return next;
 };
 
 /** The teams of `teams` the saved plan holds back with no day of their own, by name. */
@@ -216,59 +214,265 @@ const unplannedOf = (
     .filter((team) => plan?.later !== undefined && plan.later[team.id] === null)
     .map((team) => team.name);
 
+/**
+ * The message the admin sends the team before the first links go: short,
+ * with the day in it as it is picked (`day`; none while Grasp's staff
+ * still plan it), whether only the first wave goes on that day (`inWaves`:
+ * leads first or some teams held back), and their own name under it.
+ */
+const useWritten = (
+  day: string | null,
+  inWaves: boolean,
+  admin: string
+): string => {
+  const { t } = useLingui();
+  let opens = t`Hi everyone, soon you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`;
+  if (day !== null) {
+    opens = inWaves
+      ? t`Hi everyone, on ${day} the first of you will get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`
+      : t`Hi everyone, on ${day} you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer.`;
+  }
+  const rest = t`He’d like to hear how your work really goes, and what you’d most like to make easier. It takes about 20 minutes, and you can talk or type.`;
+  return [`${opens} ${rest}`, admin].filter((part) => part !== "").join("\n\n");
+};
+
+/**
+ * Where the day stands in a message they changed: kept so, not in words, as
+ * another day picked later comes into it by itself (a message said one day
+ * and the links went on another).
+ */
+const dayMark = "\uE000";
+
+/** The message as it is kept: the day, wherever it stands in it, marked; never a mark of their own, pasted say. */
+const withMark = (message: string, day: string | null): string => {
+  const theirs = message.replaceAll(dayMark, "");
+  return day === null ? theirs : theirs.replaceAll(day, dayMark);
+};
+
+/** The message `kept`, with the day it is now in it; null where none is, or it asks for a day and there is none. */
+const withDay = (kept: string | null, day: string | null): string | null =>
+  kept === null || (day === null && kept.includes(dayMark))
+    ? null
+    : kept.replaceAll(dayMark, day ?? "");
+
+/**
+ * The message to the team over the day: theirs to change, with its copy on
+ * the sheet it is on, and the way back to the day under it.
+ */
+const TeamMessage = ({
+  message,
+  onMessage,
+  onDone,
+}: {
+  message: string;
+  onMessage: (message: string) => void;
+  onDone: () => void;
+}) => {
+  const { t } = useLingui();
+  const answer = useAnswer([copied]);
+  return (
+    <CardStep
+      body={t`People talk more openly when they hear about me from you first. Change it as you like and send it from your own email.`}
+      end={<Button onClick={onDone}>{t`Done`}</Button>}
+      silent
+      title={t`Tell your team first`}
+    >
+      <div {...stylex.props(styles.message)}>
+        <Textarea
+          aria-label={t`Your message to the team`}
+          onValueChange={onMessage}
+          rows={8}
+          value={message}
+        />
+        <CopyButton
+          onCopy={() => {
+            answer(copied);
+          }}
+          size="sm"
+          style={styles.copy}
+          value={message}
+          variant="ghost"
+        >
+          {t`Copy message`}
+        </CopyButton>
+      </div>
+    </CardStep>
+  );
+};
+
+/**
+ * The choice the step opens on: any unsaved draft while the day can still
+ * change, else what core saved; where its day was missed, on the next
+ * working day.
+ */
+const initialChoice = (
+  data: StepProps["data"],
+  today: string,
+  teamIds: readonly string[]
+): SendChoice => {
+  const { plan } = data.view;
+  const drafted = firstDayFixed(data, today)
+    ? undefined
+    : planDraft.of(JSON.stringify(plan));
+  if (drafted !== undefined) {
+    return heldAmong(drafted, teamIds);
+  }
+  return plan !== null && firstDayMissed(data, today)
+    ? choiceAgain(plan, today, teamIds)
+    : choiceShown(plan, today, teamIds);
+};
+
+/** What the card shows for the current plan and issued links. */
+const showsOf = (
+  data: StepProps["data"],
+  choice: SendChoice,
+  teams: readonly { id: string; name: string }[],
+  words: (day: string) => string,
+  today: string
+): Shows => {
+  if (firstDayFixed(data, today)) {
+    return {
+      kind: "fixed",
+      day: words(choice.day),
+      time: choice.time,
+      sent: data.links.some((link) => link.path !== null && !link.fresh),
+      unplanned: unplannedOf(data.view.plan, teams),
+    };
+  }
+  return data.view.roster === null
+    ? { kind: "nobody" }
+    : {
+        kind: "day",
+        missed: firstDayMissed(data, today),
+        byHand: data.links.some(
+          (link) => link.path !== null && link.fresh && !link.resends
+        ),
+      };
+};
+
+/** The step's button, and beside it what else there is to do: teams to start with, or people to add. */
+const TeamWays = ({
+  busy,
+  disabled,
+  onContinue,
+  onSomeTeams,
+  onAddPeople,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  onContinue: () => void;
+  onSomeTeams: (() => void) | undefined;
+  onAddPeople: (() => void) | undefined;
+}) => {
+  const { t } = useLingui();
+  return (
+    <>
+      <Button
+        disabled={disabled}
+        onClick={onContinue}
+        status={busy ? "loading" : "idle"}
+      >
+        {t`Continue`}
+      </Button>
+      {onSomeTeams === undefined ? null : (
+        <Button onClick={onSomeTeams} variant="ghost">
+          {t`Start with some of the teams`}
+        </Button>
+      )}
+      {onAddPeople === undefined ? null : (
+        <Button onClick={onAddPeople} variant="ghost">
+          {t`Add people`}
+        </Button>
+      )}
+    </>
+  );
+};
+
+/** What comes of the day they pick: who gets their link when (`rounds`, while it can still be picked), and the message that goes before. */
+const Follows = ({
+  rounds,
+  agreed,
+  onMessage,
+}: {
+  rounds: ReturnType<typeof useRounds> | null;
+  /** Nothing holds the links back any more. */
+  agreed: boolean;
+  onMessage: () => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <div {...stylex.props(styles.side)}>
+      {rounds === null ? null : (
+        <output aria-live="polite" {...stylex.props(pane.sheet, styles.rounds)}>
+          <WhenList items={rounds} label={t`Who gets their link when`} />
+        </output>
+      )}
+      {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
+      {agreed ? null : (
+        <Text color="muted" size="sm">
+          {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
+        </Text>
+      )}
+      <button
+        onClick={onMessage}
+        type="button"
+        {...stylex.props(pane.tile, pane.lifts, focusRing)}
+      >
+        <span {...stylex.props(pane.words)}>
+          <span>{t`Tell your team first`}</span>
+          <span {...stylex.props(pane.small)}>
+            {t`I’ve written a message you can send them`}
+          </span>
+        </span>
+        <span {...stylex.props(styles.chevron)}>
+          <Icon icon={ChevronRightIcon} />
+        </span>
+      </button>
+    </div>
+  );
+};
+
 export const TeamStep = ({
   data,
   today,
   message: kept,
   onMessage,
+  go,
+  path,
   onward,
 }: StepProps) => {
   const { t } = useLingui();
-  const { admin, company, view } = data;
+  const { admin, view } = data;
   const { run, busy, failure } = useCoreAction();
   const refresh = useRefresh();
-  const written = [
-    t`Hi everyone,`,
-    t`As you may have heard, we’re working with Grasp to map out where we as a company can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters.`,
-    t`To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes.`,
-    t`That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link.`,
-    t`With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together.`,
-    t`Thanks in advance for thinking along!`,
-    admin,
-  ].join("\n\n");
-  const message = kept ?? written;
-  // The teams that take part, with how many of their people do.
+  // The teams that take part.
   const teams = (view.roster?.teams ?? [])
     .filter((team) => !team.off)
-    .map((team) => ({
-      id: team.id,
-      name: team.name,
-      people: (view.roster?.people ?? []).filter(
-        (person) => person.team === team.id && !person.away
-      ).length,
-    }));
+    .map(({ id, name }) => ({ id, name }));
   const teamIds = teams.map((team) => team.id);
   // What they set before stands; else the next working day at nine, every team. Changed and not
   // sent yet, it is as they left it: either for the teams that take part now.
   const from = JSON.stringify(view.plan);
-  const [choice, setChoice] = useState(() => {
-    const drafted = planDraft.of(from);
-    return drafted === undefined
-      ? choiceShown(view.plan, today, teamIds)
-      : heldAmong(drafted, teamIds);
-  });
+  // A link was already issued and its day has passed: it stays as it is.
+  const fixed = firstDayFixed(data, today);
+  const [choice, setChoice] = useState(() =>
+    initialChoice(data, today, teamIds)
+  );
+  // All at once is the usual; taking a team out is a press away.
+  const [byTeam, setByTeam] = useState(choice.held.length > 0);
+  // The message to the team, opened over the day.
+  const [writing, setWriting] = useState(false);
+  // The step was said before the message opened: come back from it, it isn't said again.
+  const [seen, setSeen] = useState(false);
   // A day picked shows as picked: he says nothing of it (Ruben: no fluff).
-  const answer = useAnswer([copied]);
   const choose = (next: SendChoice) => {
     planDraft.keep(from, next);
     setChoice(next);
   };
-  // A day field holding typed text that is no day to plan: the plan waits for one.
-  const [wrong, setWrong] = useState(false);
   // Sent, it stays busy until every step reads what core now has, so it can't be pressed twice.
   const [refreshing, setRefreshing] = useState(false);
-  const next = useNextWords(choice, teams, view.roster, today);
-  const holds = !wrong && choiceHolds(choice, teamIds);
+  const next = useRounds(choice, view.plan, view.roster, today);
+  const holds = choiceHolds(choice, teamIds);
   const send = async () => {
     if (!holds || busy || refreshing) {
       return;
@@ -292,90 +496,87 @@ export const TeamStep = ({
   // No staff list yet: core plans no day without one. The message still goes; Grasp's staff plan
   // the day with the admin once the teams are set up.
   const planned = view.roster !== null;
-  // A link went out and its day has passed: it had its effect, and stays as it is.
-  const fixed = firstDayFixed(data, today);
   const asked = planned && !fixed;
-  const { body, spoken } = useTeamWords({
-    planned,
-    fixed,
-    unplanned: unplannedOf(view.plan, teams),
+  const words = useDayWords(today);
+  const shows = showsOf(data, choice, teams, words, today);
+  const { body, spoken } = useTeamWords(shows);
+  const { leadCount, held } = roundsOf(view.roster, {
+    later: Object.fromEntries(choice.held.map((id) => [id, null])),
   });
-  // The plan, or Grasp's note that the agreements aren't in yet, beside the message.
-  const beside = asked || (!fixed && !view.agreed);
+  const written = useWritten(
+    planned ? words(choice.day) : null,
+    leadCount > 0 || held.length > 0,
+    admin
+  );
+  const day = planned ? words(choice.day) : null;
+  const message = withDay(kept, day) ?? written;
+  const closeMessage = () => {
+    setWriting(false);
+  };
+  useInnerBack(writing ? closeMessage : null);
+  if (writing) {
+    return (
+      <TeamMessage
+        message={message}
+        onDone={closeMessage}
+        onMessage={(changed) => {
+          onMessage(withMark(changed, day));
+        }}
+      />
+    );
+  }
   return (
-    <CalmStep
+    <CardStep
       body={body}
       end={
-        <Button
+        <TeamWays
+          busy={busy || refreshing}
           disabled={asked && !holds}
-          onClick={() => {
-            if (asked) {
-              void send();
-            } else {
-              void onward();
-            }
-          }}
-          size="lg"
-          status={busy || refreshing ? "loading" : "idle"}
-        >
-          {t`Continue`}
-        </Button>
-      }
-      spoken={spoken}
-      title={t`Schedule the interviews`}
-    >
-      <div {...stylex.props(styles.stack, !beside && styles.alone)}>
-        <MessageCompose
-          changed={kept !== null}
-          foot={
-            <div {...stylex.props(styles.foot)}>
-              <CopyButton
-                onCopy={() => {
-                  answer(copied);
-                }}
-                size="lg"
-                value={message}
-                variant="outline"
-              >
-                {t`Copy the message`}
-              </CopyButton>
-            </div>
-          }
-          onValueChange={onMessage}
-          to={
-            company === null
-              ? t`Everyone on your team`
-              : t`Everyone at ${company}`
-          }
-          value={message}
-        />
-        {/* The plan's column: Grasp's note over the plan, so the plan stays beside the message. */}
-        {beside ? (
-          <div {...stylex.props(styles.side)}>
-            {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
-            {view.agreed ? null : (
-              <Text color="muted" size="sm">
-                {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
-              </Text>
-            )}
-            {asked ? (
-              <SendPlanForm
-                choice={choice}
-                onChange={choose}
-                onWrong={setWrong}
-                summary={
-                  <output aria-live="polite">
-                    <Text as="span">{next}</Text>
-                  </output>
+          onAddPeople={
+            planned
+              ? undefined
+              : () => {
+                  go(path.includes("leads") ? "leads" : "company");
                 }
-                teams={teams}
-                today={today}
-              />
-            ) : null}
-          </div>
+          }
+          onContinue={() => {
+            void (asked ? send() : onward());
+          }}
+          onSomeTeams={
+            asked && teams.length > 1 && !byTeam
+              ? () => {
+                  setByTeam(true);
+                }
+              : undefined
+          }
+        />
+      }
+      key="day"
+      silent={seen}
+      spoken={spoken}
+      title={t`When shall I send the invitations?`}
+      wide={asked}
+    >
+      <div {...stylex.props(asked && styles.plan)}>
+        {asked ? (
+          <SendPlanForm
+            byTeam={byTeam}
+            choice={choice}
+            onChange={choose}
+            teams={teams}
+            today={today}
+          />
         ) : null}
-        <TopError>{failure}</TopError>
+        <Follows
+          agreed={fixed || view.agreed}
+          onMessage={() => {
+            setSeen(true);
+            setWriting(true);
+          }}
+          rounds={asked ? next : null}
+        />
       </div>
-    </CalmStep>
+      <TopError>{failure}</TopError>
+    </CardStep>
   );
 };

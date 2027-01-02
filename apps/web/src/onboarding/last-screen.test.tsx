@@ -23,9 +23,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { useCore } from "../core/use-core.ts";
 import { tabOn } from "../testing/test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
-import { CalmFrame } from "./calm-frame.tsx";
 import { NotKept, useFinish } from "./last-screen.tsx";
-import { PlanStory } from "./plan-story.tsx";
+import { ReadyStep } from "./ready-step.tsx";
+import { SetupFrame } from "./setup-frame.tsx";
 import type { SetupData } from "./step-parts.ts";
 
 // Going on past the setup's last screen where the company's Grasp opens
@@ -34,16 +34,10 @@ import type { SetupData } from "./step-parts.ts";
 // that is last now; where core didn't keep it, the admin stays, told so
 // with Try again, which finishes again, until they move to another screen
 // or staff add one after it; a finish that comes back after they moved or
-// left does nothing more; and on the plan's story, which covers the frame,
-// that is said over the story, whose ways come back.
+// left does nothing more; and on the real last screen (ready-step.tsx)
+// its way on comes back.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-// happy-dom loads no fonts; the story waits on the page's being ready.
-Object.defineProperty(document, "fonts", {
-  configurable: true,
-  value: { ready: Promise.resolve() },
-});
-
 const notKept = "I couldn’t save that you’ve finished. Try again in a moment.";
 
 /**
@@ -153,11 +147,10 @@ const Setup = () => {
     await navigate({ to: "/setup", search: { step: next } });
   };
   return (
-    // The setup's frame, which the plan's story covers.
-    <CalmFrame covered={step === "about"} userId="ada">
+    <SetupFrame screen={step} ways={{}}>
       <NotKept last={last} />
       {step === "about" ? (
-        <PlanStory data={data} onward={onward} path={screens} />
+        <ReadyStep data={data} onward={onward} />
       ) : (
         <>
           <p>On the {step} screen</p>
@@ -171,7 +164,7 @@ const Setup = () => {
           </button>
         </>
       )}
-    </CalmFrame>
+    </SetupFrame>
   );
 };
 
@@ -203,7 +196,7 @@ const opened = async (
     },
   });
   const top = createRootRoute({ component: Outlet });
-  // The platform's frame, by its id, whose code the story loads ahead.
+  // The platform's frame, by its id.
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
@@ -296,10 +289,6 @@ const saysNotKept = (inside: ParentNode = document) =>
   [...inside.querySelectorAll('[data-slot="top-error"]')].some(
     (bar) => !bar.hasAttribute("inert") && bar.textContent?.includes(notKept)
   );
-
-/** The plan's story's stage, over the frame. */
-const stage = (): ParentNode =>
-  document.querySelector('section[data-mode="dark"]') ?? document;
 
 const outOfReach = async (): Promise<never> =>
   await Promise.reject(new Error("The onboarding is out of reach."));
@@ -451,55 +440,30 @@ describe("the setup's last screen where Grasp opens on its go", () => {
     });
   });
 
-  it("tells the plan's story and stays with it when a double click lands on its Skip or its Continue", async () => {
-    const page = await opened("/setup?step=about", ["welcome", "about"], []);
-    // The second press of a double click on the Continue before the story.
-    await press("Skip", stage(), 2);
-    const told = button("Skip", stage()) !== undefined;
-    await press("Skip", stage());
-    await press("Continue", stage(), 2);
-    const stayed = page.asked.finishes;
-    await press("Continue", stage());
-
-    expect({ told, stayed, finishes: page.asked.finishes }).toStrictEqual({
-      told: true,
-      stayed: 0,
-      finishes: 1,
-    });
-  });
-
-  it("says a finish core didn't keep over the plan's story, whose ways come back, and goes on once Try again finishes", async () => {
+  it("stays on the real last screen when core didn't keep the finish, whose way on comes back, and goes on once Try again finishes", async () => {
     const page = await opened(
       "/setup?step=about",
       ["welcome", "about"],
       [outOfReach, outOfReach]
     );
-    // The story is told once in a visit: not again if a test before this one had it told.
-    if (button("Skip", stage()) !== undefined) {
-      await press("Skip", stage());
-    }
-    await press("Continue", stage());
-    const failed = {
-      said: saysNotKept(stage()),
-      // Over the story alone: the frame under it says nothing, nor offers its Try again.
-      times: [...document.querySelectorAll('[data-slot="top-error"]')].filter(
-        (bar) => bar.textContent?.includes(notKept)
-      ).length,
-      ways: stage().querySelector("footer")?.hasAttribute("inert"),
-      at: page.at(),
-    };
-    // Its own way on works again: a press finishes again, which fails again.
-    await press("Continue", stage());
+    // The second press of a double click on the Continue before it finishes nothing.
+    await press("Finish", document, 2);
+    const doubled = page.asked.finishes;
+    await press("Finish");
+    const failed = { said: saysNotKept(), at: page.at() };
+    await press("Finish");
     const pressedAgain = page.asked.finishes;
-    await press("Try again", stage());
+    await press("Try again");
 
     expect({
+      doubled,
       failed,
       pressedAgain,
       finishes: page.asked.finishes,
       at: page.at(),
     }).toStrictEqual({
-      failed: { said: true, times: 1, ways: false, at: "/setup?step=about" },
+      doubled: 0,
+      failed: { said: true, at: "/setup?step=about" },
       pressedAgain: 2,
       finishes: 3,
       at: "/waiting",

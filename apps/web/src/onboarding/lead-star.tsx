@@ -1,12 +1,13 @@
-import { colors, duration } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 // The star on a person's Lead toggle (leads-step.tsx). Marking someone a
-// team's lead is a moment: the star ducks, leaps with a turn, fills with
-// the brand's colours, amber to sea, from its heart, and throws a ring and a burst of
-// sparks in lime, mint, sea and amber. Unmarking is quiet: the colour
+// team's lead is a moment: the star draws in, opens up with a little turn and
+// fills with the brand's colours, amber to sea, from its heart, and a ring and
+// sparks in lime, mint, sea and amber float off it, slowly enough to be seen.
+// Wherever a lead is named, the same star stands filled. Unmarking is quiet: the colour
 // drains and the star settles. Nothing round it moves: the burst floats
 // over the row. With reduced motion asked for, the star simply is filled
 // or not. It plays only for a change seen here, never as the list opens.
@@ -76,36 +77,40 @@ const sparks: readonly {
 ];
 
 const REDUCED = "@media (prefers-reduced-motion: reduce)";
-/** A spring's overshoot, for the leap and the fill. */
-const springy = "cubic-bezier(0.34, 1.56, 0.64, 1)";
-/** Fast away, slow to a stop: the sparks. */
-const flung = "cubic-bezier(0.15, 0.75, 0.3, 1)";
+/** How long the star takes to fill, and its sparks to go: slow enough to be seen (Ruben: "veel te snel"). */
+const FILLS = "900ms";
+const FLIES = "1100ms";
+const DRAINS = "420ms";
+/** Softly off, softly home: nothing in it snaps. */
+const soft = "cubic-bezier(0.4, 0, 0.2, 1)";
+/** Away at once, and slower and slower to a stop: the sparks. */
+const flung = "cubic-bezier(0.16, 0.7, 0.3, 1)";
 
+// One breath: it draws in a little, opens up with a little turn, and comes to rest.
 const leap = stylex.keyframes({
   "0%": { transform: "scale(1) rotate(0deg)" },
-  "14%": { transform: "scale(0.66) rotate(-14deg)" },
-  "42%": { transform: "scale(1.6) rotate(20deg)" },
-  "62%": { transform: "scale(0.9) rotate(-8deg)" },
-  "80%": { transform: "scale(1.1) rotate(3deg)" },
+  "18%": { transform: "scale(0.86) rotate(-8deg)" },
+  "52%": { transform: "scale(1.34) rotate(12deg)" },
+  "78%": { transform: "scale(0.97) rotate(-2deg)" },
   "100%": { transform: "scale(1) rotate(0deg)" },
 });
 
 const fillIn = stylex.keyframes({
-  "0%": { transform: "scale(0)", filter: "brightness(1.8) saturate(1.4)" },
-  "24%": { transform: "scale(0)", filter: "brightness(1.8) saturate(1.4)" },
-  "58%": { transform: "scale(1.12)", filter: "brightness(1.4) saturate(1.3)" },
-  "100%": { transform: "scale(1)", filter: "brightness(1) saturate(1)" },
+  "0%": { transform: "scale(0)", opacity: 0 },
+  "16%": { transform: "scale(0)", opacity: 1 },
+  "62%": { transform: "scale(1)", opacity: 1 },
+  "100%": { transform: "scale(1)", opacity: 1 },
 });
 
 const settle = stylex.keyframes({
   "0%": { transform: "scale(1)" },
-  "40%": { transform: "scale(0.82)" },
+  "45%": { transform: "scale(0.88)" },
   "100%": { transform: "scale(1)" },
 });
 
 const fillOut = stylex.keyframes({
   "0%": { transform: "scale(1)", opacity: 1 },
-  "100%": { transform: "scale(0.2)", opacity: 0 },
+  "100%": { transform: "scale(0.4)", opacity: 0 },
 });
 
 const ringOut = stylex.keyframes({
@@ -156,13 +161,13 @@ const styles = stylex.create({
   },
   leaping: {
     animationName: { default: leap, [REDUCED]: "none" },
-    animationDuration: duration.open,
-    animationTimingFunction: "ease-out",
+    animationDuration: FILLS,
+    animationTimingFunction: soft,
   },
   settling: {
     animationName: { default: settle, [REDUCED]: "none" },
-    animationDuration: duration.ui,
-    animationTimingFunction: "ease-out",
+    animationDuration: DRAINS,
+    animationTimingFunction: soft,
   },
   svg: { width: "100%", height: "100%", overflow: "visible" },
   fill: {
@@ -174,21 +179,21 @@ const styles = stylex.create({
   filled: { transform: "scale(1)", opacity: 1 },
   filling: {
     animationName: { default: fillIn, [REDUCED]: "none" },
-    animationDuration: duration.open,
-    animationTimingFunction: springy,
+    animationDuration: FILLS,
+    animationTimingFunction: soft,
     animationFillMode: "both",
   },
   draining: {
     animationName: { default: fillOut, [REDUCED]: "none" },
-    animationDuration: duration.close,
-    animationTimingFunction: "ease-in",
+    animationDuration: DRAINS,
+    animationTimingFunction: soft,
     animationFillMode: "both",
   },
   line: {
     stroke: "currentColor",
     strokeWidth: iconVars.stroke,
     transitionProperty: "stroke",
-    transitionDuration: duration.mark,
+    transitionDuration: DRAINS,
   },
   lineOn: { stroke: colors.pine },
   stopAmber: { stopColor: amber },
@@ -210,10 +215,10 @@ const styles = stylex.create({
     backgroundImage: `radial-gradient(closest-side, ${lime}, color-mix(in oklch, ${mint} 60%, transparent) 55%, transparent)`,
     opacity: 0,
     animationName: glowOut,
-    animationDuration: duration.ui,
+    animationDuration: FILLS,
     animationTimingFunction: "ease-out",
     animationFillMode: "both",
-    animationDelay: "40ms",
+    animationDelay: "160ms",
   },
   ring: {
     position: "absolute",
@@ -223,10 +228,10 @@ const styles = stylex.create({
     borderColor: mint,
     opacity: 0,
     animationName: ringOut,
-    animationDuration: duration.mark,
+    animationDuration: FILLS,
     animationTimingFunction: flung,
     animationFillMode: "both",
-    animationDelay: "80ms",
+    animationDelay: "260ms",
   },
   // One spark's line out from the heart of the star, turned to its angle.
   ray: (angle: number) => ({
@@ -241,10 +246,10 @@ const styles = stylex.create({
     position: "absolute",
     color,
     opacity: 0,
-    animationDuration: duration.mark,
+    animationDuration: FLIES,
     animationTimingFunction: flung,
     animationFillMode: "both",
-    animationDelay: `${40 + delay}ms`,
+    animationDelay: `${280 + delay * 2}ms`,
   }),
   near: { animationName: flyNear },
   far: { animationName: flyFar },

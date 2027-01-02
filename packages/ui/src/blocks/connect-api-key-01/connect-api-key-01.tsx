@@ -194,6 +194,14 @@ export interface ConnectApiKeyProps {
    * out, the reason stands under the key.
    */
   onRefused?: (reason: string) => void;
+  /**
+   * Whether the connected provider's key is being replaced, for a page with a button of its own for
+   * that (beside a setup's Continue): given, the row holds no Replace key, and the block asks for
+   * the key while it is true. Left out, the row's own Replace key opens it.
+   */
+  replacing?: boolean;
+  /** Hears that the new key is in, where the page holds `replacing`. */
+  onReplaced?: () => void;
   /** Disconnects the connected provider, once asked and answered. Return a Promise to wait on it. */
   onDisconnect?: () => unknown;
   /**
@@ -408,7 +416,8 @@ const Connected = ({
 }: {
   provider: ConnectApiKeyProvider;
   last: string;
-  onReplace: () => void;
+  /** None where the page has a button of its own for it. */
+  onReplace: (() => void) | undefined;
   onDisconnect: ConnectApiKeyProps["onDisconnect"];
   disconnectDetail: ReactNode;
   words: ConnectApiKeyLabels;
@@ -435,9 +444,11 @@ const Connected = ({
           </ItemDescription>
         </ItemContent>
         <ItemActions>
-          <Button variant="ghost" size="sm" onClick={onReplace}>
-            {words.replaceKey}
-          </Button>
+          {onReplace !== undefined && (
+            <Button variant="ghost" size="sm" onClick={onReplace}>
+              {words.replaceKey}
+            </Button>
+          )}
           {onDisconnect !== undefined && (
             <DropdownMenuMore
               items={[
@@ -494,6 +505,21 @@ const Connected = ({
   );
 };
 
+/** The provider whose form is open, and whether the connected one's key is being replaced: by its row, or as the page `asked`. */
+const useChosen = (asked: boolean | undefined, connected: string | null) => {
+  const [chosen, setChosen] = useState<string | null>(
+    asked === true ? connected : null
+  );
+  const [opened, setOpened] = useState(false);
+  // The page asks for it, or stops asking: the key's form opens, or the row is back.
+  const [wasAsked, setWasAsked] = useState(asked);
+  if (wasAsked !== asked) {
+    setWasAsked(asked);
+    setChosen(asked === true ? connected : null);
+  }
+  return { chosen, setChosen, replacing: asked ?? opened, setOpened };
+};
+
 /** Connect a service by its key, in one place: the tiles, the form, the connected row. */
 export const ConnectApiKey = ({
   "aria-label": listLabel,
@@ -503,6 +529,8 @@ export const ConnectApiKey = ({
   connected,
   onConnect,
   onRefused,
+  replacing: asked,
+  onReplaced,
   onDisconnect,
   formId,
   disconnectDetail,
@@ -510,8 +538,10 @@ export const ConnectApiKey = ({
   style,
 }: ConnectApiKeyProps) => {
   const words = { ...LABELS, ...labels };
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [replacing, setReplacing] = useState(false);
+  const { chosen, setChosen, replacing, setOpened } = useChosen(
+    asked,
+    connected?.provider ?? null
+  );
   const body = useRef<HTMLDivElement>(null);
   // Where the focus goes once the next view is drawn: a tile by its place, or Replace key.
   const focusNext = useRef<number | "replace" | null>(null);
@@ -554,10 +584,14 @@ export const ConnectApiKey = ({
         <Connected
           provider={live}
           last={connected.last}
-          onReplace={() => {
-            setReplacing(true);
-            setChosen(connected.provider);
-          }}
+          onReplace={
+            asked === undefined
+              ? () => {
+                  setOpened(true);
+                  setChosen(connected.provider);
+                }
+              : undefined
+          }
           onDisconnect={
             onDisconnect === undefined
               ? undefined
@@ -580,15 +614,16 @@ export const ConnectApiKey = ({
         <ConnectForm
           provider={form}
           onConnect={async (choice) => {
-            // Once connected, the focus goes to Replace key, in the row that says so.
-            focusNext.current = "replace";
+            // Once connected, the focus goes to Replace key, in the row that says so; the page's own stands outside it.
+            focusNext.current = asked === undefined ? "replace" : null;
             try {
               await onConnect(choice);
             } catch (error) {
               focusNext.current = null;
               throw error;
             }
-            setReplacing(false);
+            setOpened(false);
+            onReplaced?.();
             setChosen(null);
           }}
           onRefused={onRefused}

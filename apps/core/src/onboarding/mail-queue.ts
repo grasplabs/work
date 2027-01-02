@@ -20,7 +20,15 @@ import {
   releaseHeld,
 } from "../platform/mail-outbox.ts";
 import type { MailState } from "../platform/mail-outbox.ts";
-import { mailFlowOf, mailSends, sendMail } from "../platform/mail.ts";
+import {
+  mailFlowOf,
+  mailFrom,
+  mailSends,
+  neverLeft,
+  noFrom,
+  sendMail,
+} from "../platform/mail.ts";
+import type { SendOutcome } from "../platform/mail.ts";
 import { linkMail, reminderMail } from "./mail-text.ts";
 import { closesOn, firstName, leads, whoIs } from "./rules.ts";
 
@@ -91,6 +99,12 @@ export interface MailContext {
   origin: string | undefined;
 }
 
+/** A link mail that never left: when it failed, and when its link went out. */
+export interface NeverLeft {
+  failedAt: string;
+  sentAt: string;
+}
+
 /** What the mail takes from the store it is part of (store.ts). */
 export interface MailHost {
   env: () => Env;
@@ -98,6 +112,8 @@ export interface MailHost {
   locale: () => InterviewLocale;
   /** Whether a mail is still to go, as it is about to. */
   wanted: (mail: { key: string; about: string | null }) => boolean;
+  /** Whether a mail must not go, which nobody who reads what became of it may learn. */
+  withheld: (mail: { key: string; about: string | null }) => boolean;
   /** The path of `person`'s link, if it can be opened. */
   linkOf: (person: string) => string | null;
   /** Notes, in the caller's transaction, that `person`'s link went to `email`. */
@@ -213,6 +229,36 @@ export class OnboardingMail {
   }
 
   /**
+   * Whose mail of the link they have now never left, for want of a sender
+   * (`neverLeft`), with when it failed and when their link went out: not
+   * one refused over their address, nor a link the admin sent themselves
+   * or that was erased.
+   */
+  linksNeverLeft(): Map<string, NeverLeft> {
+    return new Map(
+      this.#storage.sql
+        .exec<{ about: string; failedAt: string; sentAt: string }>(
+          `SELECT mail_outbox.about AS about, mail_outbox.settled_at AS failedAt, links.sent_at AS sentAt FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at WHERE links.taken_at IS NULL AND links.erased_at IS NULL AND mail_outbox.state = 'failed' AND mail_outbox.settled_at IS NOT NULL AND mail_outbox.reason IN (${neverLeft.map(() => "?").join(", ")})`,
+          ...neverLeft
+        )
+        .toArray()
+        .map(({ about, failedAt, sentAt }) => [about, { failedAt, sentAt }])
+    );
+  }
+
+  /** When the mail of the link each person has now last went on its way, where that was after the link itself: sent again since. */
+  linksMailed(): Map<string, string> {
+    return new Map(
+      this.#storage.sql
+        .exec<{ about: string; at: string }>(
+          "SELECT mail_outbox.about AS about, mail_outbox.queued_at AS at FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at WHERE mail_outbox.state = 'sent' AND mail_outbox.queued_at > links.sent_at"
+        )
+        .toArray()
+        .map(({ about, at }) => [about, at])
+    );
+  }
+
+  /**
    * Sends now the mail a day's limit holds, as the admin asks once staff
    * changed the organization's limit or started its mail again.
    */
@@ -256,6 +302,8 @@ export class OnboardingMail {
         },
         fill: (person) => this.#fill(person),
         wanted: (mail) => this.#host.wanted(mail),
+        withheld: (mail) =>
+          this.#host.withheld(mail) ? this.#senderNow() : null,
         settled: (state) => {
           this.#settled(state, now);
         },
@@ -268,6 +316,19 @@ export class OnboardingMail {
       await this.#host.alarmBy(next);
     }
     return next;
+  }
+
+  /**
+   * What a mail would come to by local sender config alone, when no send in
+   * this delivery spoke for the sender. Never reuses an old `mail_stopped`
+   * result: staff may have resumed mail since, and core cannot probe the
+   * gateway without sending.
+   */
+  #senderNow(): SendOutcome {
+    if (mailFrom(this.#host.env()) === undefined) {
+      return { outcome: "failed", reason: noFrom };
+    }
+    return { outcome: "sent", messageId: "" };
   }
 
   /**
@@ -354,6 +415,28 @@ export class OnboardingMail {
       },
       Date.parse(now)
     );
+  }
+
+  /**
+   * Queues the mail of someone's link that failed again, in the caller's
+   * transaction: that one alone, written anew from the list, the plan and
+   * the language as they are now. The link stays the one it was.
+   */
+  queueLinkAnew(
+    letter: {
+      roster: Roster;
+      plan: Plan;
+      said: MailContext;
+      person: string;
+      sentAt: string;
+    },
+    now: string
+  ): void {
+    this.#storage.sql.exec(
+      "DELETE FROM mail_outbox WHERE key = ? AND state = 'failed'",
+      `link/${letter.person}/${letter.sentAt}`
+    );
+    this.queuePerson(letter, "link", now);
   }
 
   /**

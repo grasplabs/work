@@ -8,6 +8,8 @@ import type {
 import { useEffect } from "react";
 
 import { hasNotLoaded } from "./core/load-from-core.tsx";
+import { onItsWay } from "./core/newer-build.ts";
+import { loadPartsFor } from "./page-parts.ts";
 
 // How the app's router goes from page to page (app-routes.tsx), with
 // TanStack Router's own options.
@@ -97,6 +99,75 @@ export const navigation = () =>
 export const pageTransitionAs = (type: string) =>
   typesTold() ? { viewTransition: transitionAs([type]) } : {};
 
+/** The page `routeId`; none for a router without it (a test's). */
+const pageOf = (
+  router: Pick<AnyRouter, "routesById">,
+  routeId: string
+): AnyRoute | undefined =>
+  new Map<string, AnyRoute>(Object.entries(router.routesById)).get(routeId);
+
+/**
+ * Whether the code of every page `path` opens is in this browser tab, and
+ * the stylesheet and catalog they need, which a lean page such as the setup
+ * starts without (page-parts.ts); asked for first where it isn't.
+ */
+const hasCodeOf = async (
+  router: Pick<AnyRouter, "loadRouteChunk" | "matchRoutes" | "routesById">,
+  path: string
+): Promise<boolean> => {
+  try {
+    const pages = router
+      .matchRoutes(path)
+      .flatMap(({ routeId }) => pageOf(router, routeId) ?? []);
+    await Promise.all([
+      loadPartsFor(path),
+      ...pages.map(async (page) => {
+        await router.loadRouteChunk(page);
+      }),
+    ]);
+    // A component has nothing left to load once its file came; one that
+    // failed says so nowhere else until it is drawn.
+    return pages.every((page) => page.options.component?.preload === undefined);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * From the setup into the platform, its home, as one movement (styles.css
+ * `setup-opens`). Read first, so the setup's card glides into the page
+ * itself, not into its placeholders; and not as a new document, whose
+ * empty frame would stand between them: a build that went live while they
+ * set up is loaded at the next page they go to (core/newer-build.ts). Only
+ * with home's code here already (`usePlatformAhead`), though: a release
+ * takes the files of the build before it away, and then home is loaded
+ * anew as any page is.
+ */
+export const opensPlatform = async (
+  router: Pick<
+    AnyRouter,
+    | "loadRouteChunk"
+    | "matchRoutes"
+    | "navigate"
+    | "preloadRoute"
+    | "routesById"
+  >
+): Promise<void> => {
+  const arrived = (await hasCodeOf(router, "/")) ? onItsWay() : undefined;
+  try {
+    if (arrived !== undefined) {
+      try {
+        await router.preloadRoute({ to: "/" });
+      } catch {
+        // Read again as home opens, which says how it went.
+      }
+    }
+    await router.navigate({ to: "/", ...pageTransitionAs("setup-opens") });
+  } finally {
+    arrived?.();
+  }
+};
+
 /**
  * Links read ahead for `identity`, once the shell knows who is signed in
  * (routes/_shell.tsx), before any of its links: never for Grasp's staff,
@@ -126,9 +197,7 @@ export const readAheadFor = (
 export const useCodeAhead = (routeId: string): void => {
   const router = useRouter();
   useEffect(() => {
-    const page = new Map<string, AnyRoute>(
-      Object.entries(router.routesById)
-    ).get(routeId);
+    const page = pageOf(router, routeId);
     if (page === undefined) {
       return;
     }
@@ -140,6 +209,21 @@ export const useCodeAhead = (routeId: string): void => {
       }
     })();
   }, [router, routeId]);
+};
+
+/** Loads home's code, stylesheet and catalog ahead, while the screen that leads into the platform shows (`opensPlatform`). */
+export const usePlatformAhead = (): void => {
+  useCodeAhead("/_shell");
+  useCodeAhead("/_shell/");
+  useEffect(() => {
+    void (async () => {
+      try {
+        await loadPartsFor("/");
+      } catch {
+        // Asked for again as the platform opens.
+      }
+    })();
+  }, []);
 };
 
 /**

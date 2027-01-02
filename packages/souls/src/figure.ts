@@ -3,7 +3,7 @@
 // into another before one's eyes.
 import { acts, span } from "#engine/film/acts.js";
 import { createSoul } from "#engine/film/soul.js";
-import type { Run, Shot, Soul } from "#engine/film/soul.js";
+import type { Feeling, Run, Shot, Soul } from "#engine/film/soul.js";
 import { USUAL } from "#engine/frame.js";
 import type { Lens } from "#engine/frame.js";
 import { nameOf, partsOf } from "#engine/mix.js";
@@ -15,7 +15,7 @@ import { goes, watchCard } from "./card.ts";
 import { silver } from "./design.ts";
 import type { SoulDesign } from "./design.ts";
 import { createBearing, rounds } from "./doing.ts";
-import type { ActName, Doing } from "./doing.ts";
+import type { Doing, Trick } from "./doing.ts";
 import {
   framingOf,
   grounds,
@@ -58,9 +58,17 @@ export interface Figure {
   /** It has been drawn. */
   readonly drawn: boolean;
   /** The act under way. */
-  readonly act: ActName | null;
+  readonly act: Trick | null;
   /** It is drawn, and at ease: nothing plays, it looks at nobody and its eyes are open, or it sleeps. */
   readonly settled: boolean;
+  /** How many times as wide, and as high, as its box its picture is. */
+  readonly more: readonly [number, number];
+  /** What it feels. */
+  readonly feeling: Feeling;
+  /** Feels that from now on: its colours run over it, and it does what goes with it, unless `quiet`. */
+  feel: (to: Feeling, quiet?: boolean) => void;
+  /** Does that once, whatever it feels; not while it sleeps. `hand`: the one it does it with. */
+  do: (what: Trick, hand?: "L" | "R") => void;
   wave: () => void;
   /** Shows a little life, unless it is busy: it blinks, and often looks beside it as well. */
   stir: () => void;
@@ -96,6 +104,16 @@ const smiling =
     p.cheek = (p.cheek ?? 0) + on;
   };
 
+/** The same act without a feeling of its own, by its name in the engine. */
+const plainly = (what: Trick): string => {
+  const name = `${what}, plainly`;
+  const act = acts[what];
+  if (act !== undefined) {
+    acts[name] ??= { long: act.long, run: act.run };
+  }
+  return name;
+};
+
 /** `doing`: what it is busy with from the first. `pure`: whatever it feels, it keeps its own colours. */
 export const mountFigure = (
   canvas: HTMLCanvasElement,
@@ -105,12 +123,15 @@ export const mountFigure = (
     doing: first = "idle",
     pure = false,
     ground: under = "page",
+    polite = false,
     onDrawn,
   }: {
     seed?: number;
     doing?: Doing;
     pure?: boolean;
     ground?: Ground;
+    /** It stands across from someone who talks to it: of itself it only moves its head. */
+    polite?: boolean;
     /** Told once its first picture is there. */
     onDrawn?: () => void;
   } = {}
@@ -147,8 +168,10 @@ export const mountFigure = (
   let t = 0;
   /** What has gone by since it was last drawn. */
   let owed = 0;
-  let act: ActName | null = null;
+  let act: Trick | null = null;
   let from = 0;
+  /** What it was told to feel. */
+  let feels: Feeling = "calm";
   /** When it last did anything. */
   let eased = -1;
   let until = 0.8 + seed * 1.3;
@@ -173,7 +196,8 @@ export const mountFigure = (
   const frame = (): Frame => ({
     name,
     side: wide,
-    more: [across, up + (2 * (entrance?.over() ?? 0)) / wide],
+    // Before its box is measured (`wide` is 0 still) it has nothing over it.
+    more: [across, wide === 0 ? up : up + (2 * (entrance?.over() ?? 0)) / wide],
     lens: camera,
   });
   /** Goes over to how the other one is seen, as it turns into that. */
@@ -265,10 +289,14 @@ export const mountFigure = (
   };
   const make = () => {
     soul = createSoul(name, { seed });
+    soul.stance.polite = polite;
     if (under === "none") {
       soul.put({ only: 1 });
     }
     soul.lead(lead);
+    if (feels !== "calm") {
+      soul.feel(feels, 1, { quiet: true });
+    }
     bearing.begin(doing);
     // It slept already: nobody sees it close its eyes.
     owed = doing === "sleeping" ? 1 : 0;
@@ -359,17 +387,18 @@ export const mountFigure = (
     }
     soul.become(next);
   };
-  const start = (what: ActName) => {
+  /** `asked`: someone asked for it, so it is seen whatever it feels, and changes nothing of that. */
+  const start = (what: Trick, asked: boolean, hand?: "L" | "R") => {
     let run = acts[what]?.run;
     if (run !== undefined && !staged) {
       run = kept(run);
     }
-    if (run !== undefined && pure && what === "wave") {
+    if (run !== undefined && (asked || pure) && what === "wave") {
       run = smiling(run);
     }
-    soul?.do(what, {
-      hand: chance() < 0.7 ? "R" : "L",
-      quiet: pure,
+    soul?.do(asked ? plainly(what) : what, {
+      hand: hand ?? (chance() < 0.7 ? "R" : "L"),
+      quiet: pure && !asked,
       ...(run === undefined ? {} : { run }),
     });
     act = what;
@@ -395,7 +424,7 @@ export const mountFigure = (
       const { does } = rounds[doing];
       const next = does[count % does.length];
       if (next !== undefined) {
-        start(next);
+        start(next, false);
       }
       count += 1;
     }
@@ -461,9 +490,24 @@ export const mountFigure = (
         turning.skin > 4
       );
     },
+    get more() {
+      return frame().more;
+    },
+    get feeling() {
+      return feels;
+    },
+    feel: (to, quiet = false) => {
+      feels = to;
+      soul?.feel(to, 1, { quiet });
+    },
+    do: (what, hand) => {
+      if (doing !== "sleeping" && entrance === undefined) {
+        start(what, true, hand);
+      }
+    },
     wave: () => {
       if (doing !== "sleeping" && entrance === undefined) {
-        start("wave");
+        start("wave", false);
       }
     },
     stir: () => {
@@ -473,7 +517,7 @@ export const mountFigure = (
         entrance === undefined &&
         !changing
       ) {
-        start(chance() < 0.55 ? "glance" : "blink");
+        start(chance() < 0.55 ? "glance" : "blink", false);
       }
     },
     enter: (next) => {

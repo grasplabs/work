@@ -66,6 +66,7 @@ const anaOut = {
   path: "/interview",
   fresh: false,
   mailFailed: false,
+  resends: false,
 };
 
 /** Grasp's AI as core has it: whether a model answers, and on whose. */
@@ -123,12 +124,31 @@ describe("a change the setup holds unsaved", () => {
 
   it("is a plan changed that can still be saved, never one whose first day passed with links out", () => {
     const from = JSON.stringify(plan);
+    const anaFresh = { ...anaOut, fresh: true, mailFailed: true };
     planDraft.keep(from, { ...choiceOfPlan(plan), day: "2026-11-25" });
     expect({
       open: unsavedIn(setup, today),
       fixed: unsavedIn({ ...setup, links: [anaOut] }, "2026-12-01"),
+      freshFixed: unsavedIn({ ...setup, links: [anaFresh] }, "2026-12-01"),
+      // None reached anyone, and another day sends them again.
+      missed: unsavedIn(
+        { ...setup, links: [{ ...anaFresh, resends: true }] },
+        "2026-12-01"
+      ),
+      // One reached someone: the day had its effect.
+      partly: unsavedIn(
+        { ...setup, links: [{ ...anaFresh, resends: true }, anaOut] },
+        "2026-12-01"
+      ),
       onTheDay: unsavedIn({ ...setup, links: [anaOut] }, "2026-11-24"),
-    }).toStrictEqual({ open: true, fixed: false, onTheDay: true });
+    }).toStrictEqual({
+      open: true,
+      fixed: false,
+      freshFixed: false,
+      missed: true,
+      partly: false,
+      onTheDay: true,
+    });
   });
 
   it("is no plan where it is as saved for the teams that take part now, a team held in it since switched off", () => {

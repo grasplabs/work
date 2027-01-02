@@ -633,5 +633,10 @@
     "path": "src/styles/tokens.css",
     "reason": "prompt-input-width is 48rem, one width for the message box everywhere; confirmation-width stays the 36rem it was, no longer the same as the box's.",
     "since": "2026-12-31"
+  },
+  {
+    "path": "src/blocks/connect-api-key-01/connect-api-key-01.tsx",
+    "reason": "A page with a button of its own for replacing the key (the setup's AI step, beside its Continue) says when it is being replaced (replacing, onReplaced), and the connected row then holds no Replace key.",
+    "since": "2027-01-02"
   }
 ]
