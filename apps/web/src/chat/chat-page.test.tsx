@@ -14,6 +14,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import type { ChatAsked } from "@grasp-os/shared/chat-asks";
 import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import type { ChatFileInput } from "@grasp-os/shared/chat-files";
 import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
 import type {
   ChatBuild,
@@ -53,6 +54,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { CoreTimeoutError } from "../core/core.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
+import { jpegOf, stubDrawing } from "../testing/test-pictures.ts";
 import { wordsOf } from "../testing/test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import {
@@ -284,6 +286,8 @@ const opened = async (
     models?: readonly string[];
     efforts?: Record<string, ModelEfforts>;
     soul?: () => Promise<Soul>;
+    onAttach?: (fileId: string) => void;
+    removeFile?: (chatId: string, fileId: string) => Promise<void>;
     /** Shown as React does while the page is built: every effect twice. */
     strict?: true;
   }
@@ -291,6 +295,10 @@ const opened = async (
   const asked: string[] = [];
   /** The key each attaching of a file went with, in turn. */
   const attachedWith: (string | undefined)[] = [];
+  /** How many bytes each file went with. */
+  const attachedBytes: number[] = [];
+  /** The file IDs removed from the chat, in turn. */
+  const removedFiles: string[] = [];
   /** The files each question sent names. */
   const named: string[][] = [];
   /** Each question sent, as core gets it. */
@@ -320,18 +328,20 @@ const opened = async (
       return await Promise.withResolvers<never>().promise;
     },
     agents: async () => await Promise.resolve([]),
-    attachFile: async (
-      _chatId: string,
-      file: { name: string },
-      key?: string
-    ) => {
+    attachFile: async (_chatId: string, file: ChatFileInput, key?: string) => {
       attachedWith.push(key);
+      attachedBytes.push(file.bytes.byteLength);
       const id = `file-${attachedWith.length}`;
       const failure = attaches.shift();
       if (failure !== undefined) {
         throw failure;
       }
+      more?.onAttach?.(id);
       return await Promise.resolve({ id, name: file.name, type: "csv" });
+    },
+    removeFile: async (chatId: string, fileId: string) => {
+      removedFiles.push(fileId);
+      await more?.removeFile?.(chatId, fileId);
     },
     send: async (chatId: string, question: ChatQuestion) => {
       asked.push(`send ${chatId} ${question.text}`);
@@ -507,6 +517,8 @@ const opened = async (
   return {
     asked,
     attachedWith,
+    attachedBytes,
+    removedFiles,
     named,
     questions,
     rename,
@@ -1095,6 +1107,40 @@ const leaves = async () => {
   closeChat();
   dock.drawn = [];
   dock.opensAtOnce = false;
+};
+
+const photoFile = () =>
+  new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" });
+
+const attachAndSend = async (
+  file: File = photoFile(),
+  words = "What is this?"
+) => {
+  await act(async () => {
+    seen.chat?.composer.onAttach?.([file]);
+    await Promise.resolve();
+  });
+  await typed(words);
+  await sent();
+};
+
+const editWithModel = async (model: string) => {
+  await press(buttonNamed("Edit"));
+  act(() => {
+    seen.chat?.composer.onModel(model);
+  });
+  await sent();
+};
+
+const failFirstSend = (failure: Error): (() => Promise<void>) => {
+  let sends = 0;
+  return async () => {
+    sends += 1;
+    await Promise.resolve();
+    if (sends === 1) {
+      throw failure;
+    }
+  };
 };
 
 describe("a chat's own page", () => {
@@ -1827,6 +1873,456 @@ describe("a chat's own page", () => {
       keys: [expect.stringMatching(/^[\da-f-]{36}$/u), key],
       asked: ["send chat-files What do these rows say?"],
       named: [["file-2"]],
+    });
+  });
+
+  it("sends a photo at the size the question's model reads it at", async () => {
+    stubDrawing(4032, 3024, 400);
+    const { attachedBytes } = await opened(
+      "chat-photo",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { models: ["anthropic/claude-sonnet-5-5"] }
+    );
+    await attachAndSend();
+
+    expect(attachedBytes).toStrictEqual([400]);
+  });
+
+  it("uploads the original photo under a new key and retires the unused scaled copy before attaching when editing a failed send at the chat's file cap", async () => {
+    stubDrawing(4032, 3024, 400);
+    // One slot left in the chat: a replacement only fits once the unused
+    // superseded ready copy is retired before attaching it.
+    const live = new Set<string>();
+    const { attachedBytes, attachedWith, removedFiles, named } = await opened(
+      "chat-photo-switch",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      undefined,
+      undefined,
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        onAttach: (id) => {
+          if (live.size >= 1) {
+            throw agentErrors.create("agent.too_many_files");
+          }
+          live.add(id);
+        },
+        removeFile: async (_chatId, id) => {
+          live.delete(id);
+          await Promise.resolve();
+        },
+      }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+
+    expect({
+      bytes: attachedBytes,
+      sameKey: attachedWith[0] === attachedWith[1],
+      removed: removedFiles,
+      live: [...live],
+      named,
+    }).toStrictEqual({
+      bytes: [400, 1000],
+      sameKey: false,
+      removed: ["file-1"],
+      live: ["file-2"],
+      named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("holds the replacement upload when retirement fails transiently, even with room, and retries on reconnect or Try again", async () => {
+    stubDrawing(4032, 3024, 400);
+    // Room in the chat, so if retirement's error were swallowed the replacement
+    // would upload immediately and strand file-1 once send succeeded.
+    const live = new Set<string>();
+    let removes = 0;
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-transient-retire",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      undefined,
+      undefined,
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        onAttach: (id) => {
+          live.add(id);
+        },
+        removeFile: async (_chatId, id) => {
+          removes += 1;
+          if (removes === 1) {
+            throw agentErrors.create("agent.busy");
+          }
+          live.delete(id);
+          await Promise.resolve();
+        },
+      }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+    const afterFailedRemove = {
+      bytes: [...attachedBytes],
+      removed: [...removedFiles],
+      live: [...live],
+      named: [...named],
+    };
+    await press(buttonNamed("Try again"));
+
+    expect({
+      afterFailedRemove,
+      bytes: attachedBytes,
+      removed: removedFiles,
+      live: [...live],
+      named,
+    }).toStrictEqual({
+      afterFailedRemove: {
+        bytes: [400],
+        removed: ["file-1"],
+        live: ["file-1"],
+        named: [["file-1"]],
+      },
+      bytes: [400, 1000],
+      removed: ["file-1", "file-1"],
+      live: ["file-2"],
+      named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("never reuses a superseded ready file when removal succeeded on core but its answer was lost and the person switches back", async () => {
+    stubDrawing(4032, 3024, 400);
+    const live = new Set<string>();
+    let removes = 0;
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-lost-remove",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      undefined,
+      undefined,
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        onAttach: (id) => {
+          live.add(id);
+        },
+        removeFile: async (_chatId, id) => {
+          removes += 1;
+          if (!live.has(id)) {
+            throw agentErrors.create("agent.file_not_found");
+          }
+          live.delete(id);
+          if (removes === 1) {
+            throw new CoreTimeoutError(5000, { asked: true });
+          }
+          await Promise.resolve();
+        },
+      }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+    const afterLostRemove = [...attachedBytes];
+    await editWithModel("anthropic/claude-sonnet-5-5");
+
+    expect({
+      afterLostRemove,
+      bytes: attachedBytes,
+      removed: removedFiles,
+      live: [...live],
+      named,
+    }).toStrictEqual({
+      afterLostRemove: [400],
+      bytes: [400, 400],
+      removed: ["file-1", "file-1"],
+      live: ["file-2"],
+      named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("retries a dropped retirement on the next connection without racing the replacement upload", async () => {
+    stubDrawing(4032, 3024, 400);
+    const live = new Set<string>();
+    let removes = 0;
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-dropped-retire",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      undefined,
+      undefined,
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        onAttach: (id) => {
+          if (live.size >= 1) {
+            throw agentErrors.create("agent.too_many_files");
+          }
+          live.add(id);
+        },
+        removeFile: async (_chatId, id) => {
+          removes += 1;
+          if (removes === 1) {
+            throw droppedUnder();
+          }
+          live.delete(id);
+          await Promise.resolve();
+        },
+      }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+
+    expect({
+      bytes: attachedBytes,
+      removed: removedFiles,
+      live: [...live],
+      named,
+    }).toStrictEqual({
+      bytes: [400, 1000],
+      removed: ["file-1", "file-1"],
+      live: ["file-2"],
+      named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("does not reuse a retired ready file ID when its replacement fails and the person switches back", async () => {
+    stubDrawing(4032, 3024, 400);
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-failed-replace",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      [undefined, internalErrors.create("internal.unexpected")],
+      undefined,
+      { models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"] }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+    await editWithModel("anthropic/claude-sonnet-5-5");
+
+    expect({
+      bytes: attachedBytes,
+      removed: removedFiles,
+      named,
+    }).toStrictEqual({
+      bytes: [400, 1000, 400],
+      removed: ["file-1"],
+      named: [["file-1"], ["file-3"]],
+    });
+  });
+
+  it("uses a new attach key when editing a mid-upload failure for a model with different photo bytes", async () => {
+    stubDrawing(4032, 3024, 400);
+    const { attachedBytes, attachedWith, removedFiles, named } = await opened(
+      "chat-photo-mid-upload",
+      undefined,
+      undefined,
+      undefined,
+      [internalErrors.create("internal.unexpected")],
+      undefined,
+      { models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"] }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+
+    expect({
+      bytes: attachedBytes,
+      sameKey: attachedWith[0] === attachedWith[1],
+      removed: removedFiles,
+      named,
+    }).toStrictEqual({
+      bytes: [400, 1000],
+      sameKey: false,
+      removed: [],
+      named: [["file-2"]],
+    });
+  });
+
+  it("changes the attach key on a retry whose bytes changed after a transient decode failure, and keeps it when bytes match", async () => {
+    stubDrawing(4032, 3024, 400);
+    let decodes = 0;
+    vi.stubGlobal("createImageBitmap", async () => {
+      decodes += 1;
+      if (decodes === 1) {
+        await Promise.reject(new DOMException("No", "InvalidStateError"));
+      }
+      return await Promise.resolve({
+        width: 4032,
+        height: 3024,
+        close: () => {},
+      });
+    });
+    const first = await opened(
+      "chat-photo-decode-retry",
+      undefined,
+      undefined,
+      undefined,
+      [droppedUnder(), droppedUnder()],
+      undefined,
+      { models: ["anthropic/claude-sonnet-5-5"] }
+    );
+    await attachAndSend();
+    // Auto-retry ran once (bytes changed 1000 -> 400 under a new key);
+    // the second drop leaves Try again, which reuses that key for the same 400 bytes.
+    await press(buttonNamed("Try again"));
+
+    expect({
+      bytes: first.attachedBytes,
+      changedAfterDecode: first.attachedWith[0] !== first.attachedWith[1],
+      reusedWhenSame: first.attachedWith[1] === first.attachedWith[2],
+      named: first.named,
+    }).toStrictEqual({
+      bytes: [1000, 400, 400],
+      changedAfterDecode: true,
+      reusedWhenSame: true,
+      named: [["file-3"]],
+    });
+  });
+
+  it("reuses a ready scaled photo on an unchanged retry without uploading again or retiring it", async () => {
+    stubDrawing(4032, 3024, 400);
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-retry-same",
+      undefined,
+      undefined,
+      failFirstSend(agentErrors.create("agent.busy")),
+      undefined,
+      undefined,
+      { models: ["anthropic/claude-sonnet-5-5"] }
+    );
+    await attachAndSend();
+    // Even if decoding fails on the retry, the ready file is reused as is.
+    vi.stubGlobal("createImageBitmap", async () => {
+      await Promise.reject(new DOMException("No", "InvalidStateError"));
+    });
+    await press(buttonNamed("Try again"));
+
+    expect({
+      bytes: attachedBytes,
+      removed: removedFiles,
+      named,
+    }).toStrictEqual({
+      bytes: [400],
+      removed: [],
+      named: [["file-1"], ["file-1"]],
+    });
+  });
+
+  it("never removes a file a sent question already carried when switching models after a lost send answer", async () => {
+    stubDrawing(4032, 3024, 400);
+    let update: ((next: ChatUpdate) => void) | undefined;
+    const { attachedBytes, removedFiles, named, questions } = await opened(
+      "chat-photo-claimed",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        update = onUpdate;
+        return await Promise.withResolvers<never>().promise;
+      },
+      failFirstSend(new CoreTimeoutError(5000, { asked: true })),
+      undefined,
+      undefined,
+      { models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"] }
+    );
+    await attachAndSend();
+    await press(buttonNamed("Edit"));
+    // Core actually took the first send and now pushes it carrying file-1.
+    act(() => {
+      update?.({
+        ...answering([]),
+        messages: [
+          {
+            id: 1,
+            role: "user",
+            text: "What is this?",
+            files: [
+              {
+                id: "file-1",
+                name: "roof.jpg",
+                type: "jpeg",
+                bytes: 400,
+                createdAt: "2026-11-01T08:00:00.000Z",
+              },
+            ],
+            at: "2026-11-01T08:00:00.000Z",
+            ...(questions[0]?.key === undefined
+              ? {}
+              : { key: questions[0].key }),
+          },
+        ],
+      });
+    });
+    await settled();
+    act(() => {
+      seen.chat?.composer.onModel("openai/gpt-5");
+    });
+    await sent();
+
+    expect({
+      bytes: attachedBytes,
+      removed: removedFiles,
+      named,
+    }).toStrictEqual({
+      bytes: [400, 1000],
+      removed: [],
+      named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("still sends the replacement photo when core refuses retiring the superseded one", async () => {
+    stubDrawing(4032, 3024, 400);
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-retire-refused",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      undefined,
+      undefined,
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        removeFile: async () => {
+          await Promise.reject(agentErrors.create("agent.file_not_found"));
+        },
+      }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+
+    expect({
+      bytes: attachedBytes,
+      removed: removedFiles,
+      named,
+    }).toStrictEqual({
+      bytes: [400, 1000],
+      removed: ["file-1"],
+      named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("reuses a non-photo file across model switches without attaching twice or retiring it", async () => {
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-csv-model-switch",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      undefined,
+      undefined,
+      { models: ["openai/gpt-5", "anthropic/claude-sonnet-5-5"] }
+    );
+    await attachAndSend(csvFile("rows.csv"), "What do these rows say?");
+    await editWithModel("anthropic/claude-sonnet-5-5");
+
+    expect({
+      attaches: attachedBytes.length,
+      removed: removedFiles,
+      named,
+    }).toStrictEqual({
+      attaches: 1,
+      removed: [],
+      named: [["file-1"], ["file-1"]],
     });
   });
 

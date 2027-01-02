@@ -193,13 +193,14 @@ const SentPicture = ({
 };
 
 /**
- * Each file with a key core's copy of it has too, whose ID is another: that
- * takes the place of the one on its way, with nothing drawn anew.
+ * Each file with a key core's copy of it has too, whose ID is another, and
+ * whose size may be (chat/picture-size.ts): that takes the place of the one
+ * on its way, with nothing drawn anew.
  */
 const keyed = (files: readonly CardFile[]) => {
   const seen = new Map<string, number>();
   return files.map((file) => {
-    const same = `${file.bytes} ${keptUploadName(file.name)}`;
+    const same = keptUploadName(file.name);
     const nth = seen.get(same) ?? 0;
     seen.set(same, nth + 1);
     return { file, key: `${nth} ${same}` };

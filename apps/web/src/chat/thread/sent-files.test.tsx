@@ -129,7 +129,8 @@ describe("the files a question was sent with", () => {
     const before = tile("roof.png");
     expect(drawn("roof.png")).toStrictEqual([dataOf("roof.png", "image/png")]);
 
-    await show([kept(odd, "png"), kept(roof, "png")]);
+    // A large photo goes scaled, so core's copy may be of another size.
+    await show([kept(odd, "png"), { ...kept(roof, "png"), bytes: 3 }]);
     expect({
       same: tile("roof.png") === before,
       odd: drawn("notes.txt"),
