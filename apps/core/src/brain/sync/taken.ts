@@ -6,6 +6,10 @@ import type { Kind } from "./rows.ts";
 
 // The declared syncs core takes into the Brain.
 
+/** The connector a declared sync's type names, `<connector>/<sync>`. */
+export const connectorOfType = (type: string): string =>
+  type.slice(0, type.indexOf("/"));
+
 /** The sync a declared sync's type names, `<connector>/<sync>`: its name, as core keeps its feed. */
 export const feedOfType = (type: string): string | undefined => {
   const at = type.indexOf("/");

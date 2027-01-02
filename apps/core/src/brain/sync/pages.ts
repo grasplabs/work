@@ -37,7 +37,7 @@ import { applyPageItems } from "./content.ts";
 import { stampListing } from "./items.ts";
 import { finishOwedLeaves, sweep } from "./leaving.ts";
 import { pagesOf } from "./page.ts";
-import type { BrainPage } from "./page.ts";
+import type { BrainPage, ContinuingPage } from "./page.ts";
 import { verifyOwner } from "./placement.ts";
 import {
   audienced,
@@ -47,7 +47,7 @@ import {
   sourceRowOf,
 } from "./rows.ts";
 import type { Database, Source, Writes } from "./rows.ts";
-import { brainSyncsTaken } from "./taken.ts";
+import { brainSyncsTaken, connectorOfType } from "./taken.ts";
 import type { Taken } from "./taken.ts";
 
 // The Brain's pages of connectors' declared syncs of Brain items
@@ -680,9 +680,11 @@ const applyTaken = async (
 
 /**
  * Applies one batch of outboxed Brain pages (`outboxed`), settles them with
- * `ackBrainPages`, and reports how many events were settled, whether any
- * applied page still has more pages waiting (`more`), and the connections of
- * which a page wasn't applied (`behind`).
+ * `ackBrainPages`, and reports how many events were settled, the pages
+ * applied that have more to come (`more`), the connections of which a
+ * page wasn't applied (`behind`), and the connectors of those
+ * whose applying failed (`erred`), as it does when the vendor rate limits
+ * their content.
  */
 export const applyOutboxedBrainPages = async (
   env: Env,
@@ -694,14 +696,15 @@ export const applyOutboxedBrainPages = async (
   marksHome: boolean
 ): Promise<{
   settled: number;
-  appliedWithMore: boolean;
+  more: ContinuingPage[];
   behind: ReadonlySet<string>;
+  erred: ReadonlySet<string>;
 }> => {
   const { pages, unreadable } = pagesOf(outboxed);
   const applied = new Set<(typeof pages)[number]>();
   const done: string[] = [];
   const failed: string[] = [];
-  let appliedWithMore = false;
+  const erred = new Set<string>();
   let stopped: SyncStoppedError | undefined;
   for (const page of pages) {
     if (page.events.size < page.parts || stopped !== undefined) {
@@ -732,7 +735,6 @@ export const applyOutboxedBrainPages = async (
       );
       if (outcome === "applied") {
         applied.add(page);
-        appliedWithMore ||= page.more;
       }
       ({ applied: done, waits: failed, refused: unreadable })[outcome].push(
         ...ids
@@ -746,6 +748,7 @@ export const applyOutboxedBrainPages = async (
         connectionId: page.connectionId,
         errorName: errorName(error),
       });
+      erred.add(connectorOfType(page.type));
       failed.push(...ids);
     }
   }
@@ -764,10 +767,13 @@ export const applyOutboxedBrainPages = async (
   }
   return {
     settled,
-    appliedWithMore,
+    more: [...applied].flatMap(({ connectionId, type, owner, stream, more }) =>
+      more ? [{ connectionId, type, owner, stream }] : []
+    ),
     behind: new Set(
       pages.flatMap((page) => (applied.has(page) ? [] : [page.connectionId]))
     ),
+    erred,
   };
 };
 
@@ -782,7 +788,9 @@ export const applyOutboxedBrainPages = async (
  * of a person's own connection at a place, of a shared connection as a
  * whole, or of a source connect replaced since, as rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, `budget` is spent or `applyMs` has
- * passed: what was applied is settled first.
+ * passed: what was applied is settled first. Answers the pages applied
+ * that have more to come, none of a connector a page of whose failed to
+ * apply: its vendor may have asked to be called less.
  */
 export const applyBrainPages = async (
   env: Env,
@@ -790,14 +798,16 @@ export const applyBrainPages = async (
   budget: Budget,
   leaseId: string,
   atConnect: AtConnect
-): Promise<void> => {
+): Promise<ContinuingPage[]> => {
+  const following: ContinuingPage[] = [];
+  const anyErred = new Set<string>();
   budget.until = Date.now() + applyMs;
   for (;;) {
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
     const outboxed = await env.CONNECT.takeBrainPages();
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
-    const { settled } = await applyOutboxedBrainPages(
+    const { settled, more, erred } = await applyOutboxedBrainPages(
       env,
       db,
       budget,
@@ -806,8 +816,14 @@ export const applyBrainPages = async (
       outboxed,
       true
     );
+    following.push(...more);
+    for (const connector of erred) {
+      anyErred.add(connector);
+    }
     if (settled === 0 || outboxed.length < connectorEventsTakeMax) {
-      return;
+      return following.filter(
+        ({ type }) => !anyErred.has(connectorOfType(type))
+      );
     }
   }
 };

@@ -4,6 +4,7 @@ import { asFarAsItGoes } from "./budget.ts";
 import type { Budget, FailedErasures } from "./budget.ts";
 import { refreshPersonal, syncAtConnect } from "./connections.ts";
 import { completeSyncErasures } from "./disconnects.ts";
+import { readOnDriveListings } from "./drive-listings.ts";
 import { completeDroppedPlaces, dropErasedPlaces } from "./dropped-places.ts";
 import { applyBrainPages } from "./pages.ts";
 
@@ -77,8 +78,9 @@ const erasureCallsPerTick = 500;
  * One run on core's clock. Finish owed erasures, reconcile sources and
  * picks with connect, then apply and acknowledge pages, each page that
  * changes a person's own mail or calendar marking their Home due as it
- * commits (`marksHomeDue`). It asks connect once, and not again after a page
- * that says more follow: connect reads on in the next run. Gmail gives one
+ * commits (`marksHomeDue`). It asks connect once. After a page that says
+ * more follow, connect reads on in the next run, but for a person's own
+ * drive listed from the start (`readOnDriveListings`). Gmail gives one
  * person 6,000 units a minute, and a new message takes 120: 60 read for its
  * page and 60 for its content. A second page of 40 could have it refuse that
  * person's own tools too. Erasures take a share of what the run may spend
@@ -88,6 +90,7 @@ const erasureCallsPerTick = 500;
  * ran out; waiting for a Brain restore isn't one.
  */
 export const runSync = async (env: Env, granted?: Budget): Promise<number> => {
+  const began = Date.now();
   const owed: FailedErasures = { failed: 0 };
   const budget = granted ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
@@ -125,7 +128,17 @@ export const runSync = async (env: Env, granted?: Budget): Promise<number> => {
           );
         });
       }
-      await applyBrainPages(env, db, budget, leaseId, atConnect);
+      const applied = await applyBrainPages(
+        env,
+        db,
+        budget,
+        leaseId,
+        atConnect
+      );
+      await readOnDriveListings(env, db, budget, leaseId, atConnect, {
+        applied,
+        began,
+      });
     }
   });
   return owed.failed;

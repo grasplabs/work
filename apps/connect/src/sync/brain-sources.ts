@@ -73,6 +73,7 @@ import {
   listBrainPlaces,
 } from "./brain-listings.ts";
 import { brainMayRead, effectivePick } from "./brain-places.ts";
+import { syncPositionOf } from "./declared-syncs.ts";
 
 // The Brain's sources (events/event-sources.ts says where they stand in the
 // whole). The Brain reads a release's syncs of Brain items as workflows'
@@ -462,13 +463,15 @@ export const syncBrainSources = async (
   }
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
-  if (unstopped !== null) {
-    await pollDue(env, "brain", budget, startedAt + syncTimeMs, [], unstopped);
+  if (unstopped === null) {
+    return { picks, listed, held };
   }
-  return { picks, listed, held };
+  const until = startedAt + syncTimeMs;
+  const polled = await pollDue(env, "brain", budget, until, [], unstopped);
+  return { picks, listed, held, polled };
 };
 
-/** Tight bounds for an on-demand personal Home delta sync (`syncBrainDelta`). */
+/** Tight bounds for an on-demand poll of a person's own sources (`syncBrainDelta`). */
 const deltaRequestsMax = 60;
 
 const deltaTimeMs = 8000;
@@ -476,10 +479,82 @@ const deltaTimeMs = 8000;
 const deltaSourcesMax = 12;
 
 /**
+ * Preflight for `syncBrainDelta` with `listing`: checks only active personal
+ * Brain sync sources the Brain may read, belonging to `ownerUserId` and not
+ * being erased. Answers `notListing` when none exist or any is not on its
+ * listing from the start (`syncPositionOf`), `paused` when any matching source
+ * or its connection is already paused or rate limited, and `listing` otherwise.
+ */
+const listingState = async (
+  env: Env,
+  {
+    ownerUserId,
+    connIds,
+    syncTypes,
+    now,
+  }: {
+    ownerUserId: string;
+    connIds: readonly string[];
+    syncTypes: readonly string[];
+    now: number;
+  }
+): Promise<{
+  state: "listing" | "paused" | "notListing";
+  behind: string[];
+}> => {
+  const sources = await drizzle(env.DB)
+    .select({
+      source: eventSources,
+      pausedUntil: connectionTokens.pausedUntil,
+    })
+    .from(eventSources)
+    .innerJoin(connections, eq(connections.id, eventSources.connectionId))
+    .leftJoin(
+      connectionTokens,
+      eq(connectionTokens.connectionId, eventSources.connectionId)
+    )
+    .where(
+      and(
+        eq(eventSources.consumer, "brain"),
+        among(eventSources.connectionId, connIds),
+        among(eventSources.type, syncTypes),
+        isSyncSql(),
+        consumerMayRead("brain", sourceAtSql),
+        eq(connections.status, "active"),
+        eq(connections.scope, "personal"),
+        eq(connections.ownerUserId, ownerUserId),
+        not(connectionOwnerErased())
+      )
+    );
+  const behind = [...new Set(sources.map(({ source }) => source.connectionId))];
+  if (sources.length === 0) {
+    return { state: "notListing", behind };
+  }
+  if (
+    sources.some(
+      ({ source, pausedUntil }) =>
+        (pausedUntil !== null && pausedUntil.getTime() > now) ||
+        source.limitedSince !== null
+    )
+  ) {
+    return { state: "paused", behind };
+  }
+  const positions = await Promise.all(
+    sources.map(async ({ source }) => await syncPositionOf(env, source, now))
+  );
+  return {
+    state: positions.every(({ stream }) => stream === "listing")
+      ? "listing"
+      : "notListing",
+    behind,
+  };
+};
+
+/**
  * `ConnectApi.syncBrainDelta`: bounded on-demand delta sync for one person's
- * personal mail and calendar Brain sources (e.g. when they click "Look again"
- * on Home). Wakes quiet sources (`failures = 0`, `limited_since IS NULL`,
- * connection unpaused, no pending outbox page) by moving `poll_at` to now —
+ * own Brain sources: their mail and calendars when they click "Look again" on
+ * Home, or the next page of their own drive's listing. Wakes quiet sources
+ * (`failures = 0`, `limited_since IS NULL`, connection unpaused, no pending outbox page) by moving `poll_at` to now —
  * never bypassing rate-limit or error backoff — then polls at most one page
  * per eligible source within tight request/time bounds and returns the waiting
  * Brain pages for those connections and syncs alone, and which connections
@@ -487,6 +562,10 @@ const deltaSourcesMax = 12;
  * whose read failed or has more to come; and each of the person's that
  * needs them to sign in again, as nothing of it can be read. One read to its
  * end within the last `pollIntervalMs` is not behind, whoever read it.
+ * Asked for listings alone (`listing`), it reads, wakes and returns nothing
+ * unless an eligible source named is on one and none is already paused or
+ * rate limited (`notListing` or `paused`). Says whether a read was rate
+ * limited (`limited`).
  */
 export const syncBrainDelta = async (
   env: Env,
@@ -504,6 +583,31 @@ export const syncBrainDelta = async (
   }
   const db = drizzle(env.DB);
   const now = Date.now();
+  if (named.listing === true) {
+    const preflight = await listingState(env, {
+      ownerUserId: named.ownerUserId,
+      connIds,
+      syncTypes,
+      now,
+    });
+    if (preflight.state === "notListing") {
+      return {
+        polled: 0,
+        pages: [],
+        behind: preflight.behind,
+        notListing: true,
+      };
+    }
+    if (preflight.state === "paused") {
+      return {
+        polled: 0,
+        pages: [],
+        behind: preflight.behind,
+        limited: true,
+        paused: true,
+      };
+    }
+  }
   const activePersonalOwner = sql`EXISTS (SELECT 1 FROM ${connections}
     WHERE ${connections.id} = ${eventSources.connectionId}
       AND ${connections.status} = 'active'
@@ -545,6 +649,7 @@ export const syncBrainDelta = async (
     );
 
   let polled = 0;
+  let limited = false;
   let room = outboxMax - (await outboxHeld(env.DB, "brain"));
   if (room >= eventsPerRead) {
     const due = await db
@@ -601,6 +706,7 @@ export const syncBrainDelta = async (
           break;
         }
         polled += 1;
+        limited ||= read.limited === true;
         room -= read.kept;
       } catch (error) {
         log.warn("events.delta_source_failed", {
@@ -674,6 +780,7 @@ export const syncBrainDelta = async (
       triggered: false,
     })),
     behind: [...behind, ...signedOut].map(({ id }) => id),
+    ...(limited ? { limited } : {}),
   };
 };
 

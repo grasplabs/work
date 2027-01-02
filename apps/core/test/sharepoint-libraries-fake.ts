@@ -235,6 +235,10 @@ export const sharePointLibrariesFake = () => {
       }
       if (url.pathname.startsWith("/v1.0/me/drive/")) {
         const path = url.pathname.slice("/v1.0/me/drive".length);
+        const failed = failedCall(world, path, url);
+        if (failed !== undefined) {
+          return failed;
+        }
         const permission = /^\/items\/(?<file>[^/]+)\/permissions$/u.exec(path)
           ?.groups?.file;
         if (permission !== undefined) {

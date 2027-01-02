@@ -143,8 +143,9 @@ export type BrainSources = z.infer<typeof brainSourcesSchema>;
 export const brainDeltaConnectionsMax = 20;
 
 /**
- * An on-demand delta poll of one person's personal mail and calendar Brain
- * sources (`syncBrainDelta`), e.g. when they ask Home to look again: wakes
+ * An on-demand poll of one person's own Brain sources (`syncBrainDelta`):
+ * their mail and calendars when they ask Home to look again, or the next
+ * page of their own drive's listing: wakes
  * quiet sources for those connections (never rate-limited or failing ones),
  * polls up to one page per eligible source within a tight time and request
  * budget, and returns the waiting Brain pages for those connections so core
@@ -155,6 +156,12 @@ export const brainDeltaRequestSchema = z.strictObject({
   ownerUserId: z.string().min(1).max(128),
   connections: z.array(connectionIdSchema).max(brainDeltaConnectionsMax),
   syncs: z.array(eventTypeSchema).max(16),
+  /**
+   * Whether to read only while every source named is being listed from the
+   * start: never its changes, nor its daily relist, which takes turns with
+   * them and which a page tells as a listing too.
+   */
+  listing: z.boolean().optional(),
 });
 
 /** What core names for an on-demand personal Brain delta sync (`brainDeltaRequestSchema`). */
@@ -166,6 +173,18 @@ export interface BrainDeltaResult {
   pages: OutboxedConnectorEvent[];
   /** The connections of which not everything new was read just now. */
   behind: string[];
+  /**
+   * That nothing was asked of a vendor: listings alone were wanted (`listing`),
+   * and no eligible source named is on one, or one named isn't.
+   */
+  notListing?: true;
+  /**
+   * That nothing was asked of a vendor: listings alone were wanted (`listing`),
+   * and a named source or its connection is already paused or rate limited.
+   */
+  paused?: true;
+  /** Whether a vendor, or a connection's pause, had a read wait: it asks to be called less. */
+  limited?: boolean;
 }
 
 /**
@@ -180,6 +199,19 @@ export interface BrainSyncPlaces {
   places: string[];
 }
 
+/** What a poll of every source of the Brain's that was due did. */
+export interface BrainPolled {
+  /** Whether it read them all, none left for the next as its requests, its time or the outbox's room ran out. */
+  all: boolean;
+  /** The connectors whose vendor, or a connection's pause, had a read wait, as their syncs' types start. */
+  limited: string[];
+  /**
+   * How many pages of listings it asked vendors for, by the sync's type:
+   * the daily relist's too, and those with nothing to tell core.
+   */
+  listings: Record<string, number>;
+}
+
 /**
  * What connect answers core's `syncBrainSources`, as it holds it once the
  * call's sources are started and stopped: the picks of each sync of picked
@@ -190,7 +222,8 @@ export interface BrainSyncPlaces {
  * last whole listing of them found them (`listed`, with that listing's
  * version; none before the first); and of the places core named as
  * dropped, those connect still reads (`held`: a stop that failed, tried
- * again at the next call).
+ * again at the next call); and, of the call that polls alone, what it polled
+ * (`polled`).
  */
 export interface BrainSourcesHeld {
   /** Present until the whole ID space has been reconciled. */
@@ -198,6 +231,7 @@ export interface BrainSourcesHeld {
   picks: BrainSyncPlaces[];
   listed: BrainSyncPlaces[];
   held: { connectionId: string; feed: string; place: string }[];
+  polled?: BrainPolled;
 }
 
 /**

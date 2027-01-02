@@ -46,6 +46,12 @@ export interface BrainPage {
   kept: string[];
 }
 
+/** What a run keeps of a page it applied that has more to come. */
+export type ContinuingPage = Pick<
+  BrainPage,
+  "connectionId" | "type" | "owner" | "stream"
+>;
+
 /** The events `taken` carries, as pages, and the IDs of those core can't read. */
 export const pagesOf = (
   taken: readonly OutboxedConnectorEvent[]

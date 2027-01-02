@@ -74,7 +74,7 @@ export const syncPersonalHomeDelta = async (
       for (const id of taken.behind) {
         notApplied.add(id);
       }
-      if (taken.settled === 0 || !taken.appliedWithMore) {
+      if (taken.settled === 0 || taken.more.length === 0) {
         break;
       }
     }

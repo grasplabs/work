@@ -1,19 +1,27 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  drivesToReadOn,
+  readOnDriveListings,
+} from "../src/brain/sync/drive-listings.ts";
 import { syncForStaff } from "../src/brain/sync/staff-view.ts";
 import {
   connectStartsOver,
+  connectWith,
   fileIn,
   heldOf,
   relisted,
+  rootOf,
   runOnce,
   settle,
   worldOf,
 } from "./brain-sync-libraries-world.ts";
 import {
   connectMicrosoft,
+  dueNow,
   finds,
   idp,
   markerOf,
@@ -22,14 +30,75 @@ import {
   setUpTime,
   sharePointHolds,
 } from "./brain-sync-world.ts";
+import { pause } from "./connection-pause.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 mockIdpWith(idp);
 
+/** What a run knows of a page it applied. */
+const pageOf = (
+  type: string,
+  owner: string | null,
+  stream: "listing" | "changes" = "listing"
+) => ({ connectionId: type, type, owner, stream });
+
+/**
+ * Someone whose new OneDrive holds `folders` folders, then `count` files,
+ * and what has Microsoft ask for its every call to wait (`limits`).
+ */
+const limitableDriveOf = async (count: number, folders = 0) => {
+  const owner = await signedInApi(idp, "user");
+  const { connectionId, subject } = await connectMicrosoft(
+    owner,
+    "Files.Read.All"
+  );
+  const driveId = `b!personal-${unique()}`;
+  const ids = Array.from({ length: count }, (_, at) => `f${at}`);
+  const world = {
+    ...worldOf(
+      {
+        [driveId]: [
+          ...Array.from({ length: folders }, (_, at) => ({
+            ...rootOf(driveId),
+            id: `folder${at}`,
+            root: undefined,
+          })),
+          ...ids.map((id) => fileIn(driveId, id, id)),
+        ],
+      },
+      Object.fromEntries(ids.map((id) => [id, id]))
+    ),
+    personal: { driveId, readers: {} },
+  };
+  await sharePointHolds(subject, world);
+  return {
+    connectionId,
+    limits: async () => {
+      await sharePointHolds(subject, {
+        ...world,
+        failing: { status: 429, message: "Too many requests", retryAfter: 60 },
+      });
+    },
+  };
+};
+
+/** The connection of a new OneDrive as `limitableDriveOf` makes it. */
+const newDriveOf = async (count: number, folders = 0) => {
+  const { connectionId } = await limitableDriveOf(count, folders);
+  return connectionId;
+};
+
 describe("personal OneDrive through Microsoft Graph", () => {
-  beforeEach(ownSourcesOnly);
+  beforeEach(async () => {
+    ownSourcesOnly();
+    // Drives other tests left part-way would take their share of a run's pages.
+    await connectDb()
+      .prepare("UPDATE event_sources SET poll_at = ?")
+      .bind(Date.now() + 7 * 86_400_000)
+      .run();
+  });
 
   it(
     "indexes plain text directly and keeps shared HTML separate from a private parser",
@@ -112,6 +181,341 @@ describe("personal OneDrive through Microsoft Graph", () => {
       ).resolves.toStrictEqual([true, true, true]);
       await expect(finds(colleague.userId, shared)).resolves.toBeTruthy();
       await expect(finds(colleague.userId, page)).resolves.toBeFalsy();
+    }
+  );
+
+  it(
+    "reads on in a new drive within a run, five pages of twelve at most, each drive in its turn",
+    setUpTime,
+    async () => {
+      const one = await newDriveOf(50);
+      const other = await newDriveOf(50);
+      await runOnce(one);
+      const first = [await heldOf(one), await heldOf(other)];
+      await dueNow();
+      await runOnce(one);
+      const second = [await heldOf(one), await heldOf(other)];
+      expect({
+        // Whichever connect read first has the fifth page.
+        first: first.map(({ length }) => length).toSorted((a, b) => a - b),
+        second: second.map(({ length }) => length),
+      }).toStrictEqual({ first: [24, 36], second: [50, 50] });
+    }
+  );
+
+  it(
+    "counts a small drive's only page, and one that holds folders alone, among the run's five",
+    setUpTime,
+    async () => {
+      const large = await newDriveOf(70);
+      const small = await newDriveOf(2);
+      const foldersFirst = await newDriveOf(14, 200);
+      await runOnce(large);
+      const held = [
+        await heldOf(large),
+        await heldOf(small),
+        await heldOf(foldersFirst),
+      ];
+      expect(held.map(({ length }) => length)).toStrictEqual([36, 2, 0]);
+    }
+  );
+
+  it(
+    "reads no drive on in a run that left sources due unread",
+    setUpTime,
+    async () => {
+      const drive = await newDriveOf(30);
+      await runOnce(
+        drive,
+        connectWith({
+          syncBrainSources: async (request) => ({
+            ...(await env.CONNECT.syncBrainSources(request)),
+            polled: { all: false, limited: [], listings: {} },
+          }),
+        })
+      );
+      await expect(heldOf(drive)).resolves.toHaveLength(12);
+    }
+  );
+
+  it.each([{ what: "a drive's page" }, { what: "a page's files" }])(
+    "asks nothing of another person's drive once Microsoft asks to wait for $what as it reads on",
+    setUpTime,
+    async ({ what }) => {
+      const drives = [await limitableDriveOf(30), await limitableDriveOf(30)];
+      const limitAll = async () => {
+        await Promise.all(
+          drives.map(async ({ limits }) => {
+            await limits();
+          })
+        );
+      };
+      const asked: string[] = [];
+      await runOnce(
+        drives[0]?.connectionId ?? "",
+        connectWith({
+          syncBrainDelta: async (request) => {
+            asked.push(...request.connections);
+            if (what === "a drive's page") {
+              await limitAll();
+            }
+            const answer = await env.CONNECT.syncBrainDelta(request);
+            await limitAll();
+            return answer;
+          },
+        })
+      );
+      const held = await Promise.all(
+        drives.map(async ({ connectionId }) => await heldOf(connectionId))
+      );
+      expect({
+        asked: asked.length,
+        held: held.map(({ length }) => length),
+      }).toStrictEqual({ asked: 1, held: [12, 12] });
+    }
+  );
+
+  it("reads on in Google Drive once Microsoft asks to wait as it reads on", async () => {
+    const asked: string[] = [];
+    await readOnDriveListings(
+      connectWith({
+        syncBrainDelta: async ({ connections }) => {
+          asked.push(...connections);
+          return await Promise.resolve({
+            polled: 1,
+            pages: [],
+            behind: [],
+            limited: asked.at(-1) === "first",
+          });
+        },
+      }),
+      drizzle(env.DB),
+      { left: 100 },
+      "lease",
+      {
+        named: new Set(),
+        personal: new Map(),
+        erasable: new Set(),
+        polled: { all: true, limited: [], listings: {} },
+      },
+      {
+        applied: [
+          { ...pageOf("microsoft-365/drive", "ann"), connectionId: "first" },
+          { ...pageOf("microsoft-365/drive", "bob"), connectionId: "second" },
+          {
+            ...pageOf("google-workspace/drive", "ann"),
+            connectionId: "google",
+          },
+        ],
+        began: Date.now(),
+      }
+    );
+    expect(asked).toStrictEqual(["first", "google"]);
+  });
+
+  it(
+    "holds back another OneDrive when the first is paused between passes",
+    setUpTime,
+    async () => {
+      const first = await newDriveOf(30);
+      const second = await newDriveOf(30);
+      const asked: string[] = [];
+      await runOnce(
+        first,
+        connectWith({
+          syncBrainDelta: async (request) => {
+            asked.push(...request.connections);
+            if (asked.length === 1 && request.connections[0] !== undefined) {
+              await pause(request.connections[0], Date.now() + 60_000);
+            }
+            return await env.CONNECT.syncBrainDelta(request);
+          },
+        })
+      );
+      const held = [await heldOf(first), await heldOf(second)];
+      expect({
+        asked: asked.length,
+        held: held.map(({ length }) => length),
+      }).toStrictEqual({ asked: 1, held: [12, 12] });
+    }
+  );
+
+  it("lets an unrelated provider use an unspent slot after a confirmed skip or pause, never after an unconfirmed zero-poll failure", async () => {
+    const run = async (
+      applied: ReturnType<typeof pageOf>[],
+      answer: (connectionId: string) => {
+        polled: number;
+        pages: [];
+        behind: string[];
+        notListing?: true;
+        paused?: true;
+        limited?: boolean;
+      }
+    ) => {
+      const asked: string[] = [];
+      await readOnDriveListings(
+        connectWith({
+          syncBrainDelta: async ({ connections }) => {
+            const id = connections[0] ?? "";
+            asked.push(id);
+            return await Promise.resolve(answer(id));
+          },
+        }),
+        drizzle(env.DB),
+        { left: 100 },
+        "lease",
+        {
+          named: new Set(),
+          personal: new Map(),
+          erasable: new Set(),
+          // One page left of the run's five.
+          polled: {
+            all: true,
+            limited: [],
+            listings: { "microsoft-365/drive": 4 },
+          },
+        },
+        { applied, began: Date.now() }
+      );
+      return asked;
+    };
+
+    const google = {
+      ...pageOf("google-workspace/drive", "ann"),
+      connectionId: "google",
+    };
+    const afterPause = await run(
+      [
+        { ...pageOf("microsoft-365/drive", "ann"), connectionId: "paused" },
+        { ...pageOf("microsoft-365/drive", "bob"), connectionId: "other-ms" },
+        google,
+      ],
+      (id) =>
+        id === "paused"
+          ? {
+              polled: 0,
+              pages: [],
+              behind: [id],
+              limited: true,
+              paused: true,
+            }
+          : { polled: 1, pages: [], behind: [] }
+    );
+    const afterGone = await run(
+      [
+        { ...pageOf("microsoft-365/drive", "ann"), connectionId: "gone" },
+        google,
+      ],
+      (id) =>
+        id === "gone"
+          ? { polled: 0, pages: [], behind: [], notListing: true }
+          : { polled: 1, pages: [], behind: [] }
+    );
+    const afterUnconfirmed = await run(
+      [
+        { ...pageOf("microsoft-365/drive", "ann"), connectionId: "failed" },
+        google,
+      ],
+      (id) =>
+        id === "failed"
+          ? { polled: 0, pages: [], behind: [id] }
+          : { polled: 1, pages: [], behind: [] }
+    );
+
+    expect({ afterPause, afterGone, afterUnconfirmed }).toStrictEqual({
+      afterPause: ["paused", "google"],
+      afterGone: ["gone", "google"],
+      afterUnconfirmed: ["failed"],
+    });
+  });
+
+  it(
+    "reads no drive on in a run in which Microsoft asked to wait, for a drive's page or for its files",
+    setUpTime,
+    async () => {
+      const drive = await newDriveOf(50);
+      const limited = await limitableDriveOf(30);
+      const files = await limitableDriveOf(30);
+      await limited.limits();
+      await runOnce(drive);
+      const page = [await heldOf(drive), await heldOf(files.connectionId)];
+      // Its second page is read, then none of that page's files.
+      await dueNow();
+      await connectDb()
+        .prepare("UPDATE event_sources SET poll_at = ? WHERE connection_id = ?")
+        .bind(Date.now() + 86_400_000, limited.connectionId)
+        .run();
+      await runOnce(
+        drive,
+        connectWith({
+          takeBrainPages: async () => {
+            await files.limits();
+            return await env.CONNECT.takeBrainPages();
+          },
+        })
+      );
+      const content = [await heldOf(drive), await heldOf(files.connectionId)];
+      expect({
+        page: page.map(({ length }) => length),
+        content: content.map(({ length }) => length),
+      }).toStrictEqual({ page: [12, 12], content: [24, 12] });
+    }
+  );
+
+  it("reads on in people's own drives alone, and not in OneDrive beside a library's listing", () => {
+    const own = [
+      pageOf("google-workspace/drive", "ann"),
+      pageOf("microsoft-365/drive", "ann"),
+    ];
+    const others = [
+      pageOf("google-workspace/gmail", "ann"),
+      pageOf("google-workspace/shared-drives", null),
+      pageOf("microsoft-365/drive", "bob", "changes"),
+    ];
+    const typesOf = (
+      listings: Record<string, number>,
+      { all = true, limited = [] }: { all?: boolean; limited?: string[] } = {}
+    ) => {
+      const { drives, left } = drivesToReadOn([...own, ...others], {
+        all,
+        limited,
+        listings,
+      });
+      return { types: drives.map(({ type }) => type), left };
+    };
+    const listed = { "google-workspace/drive": 1, "microsoft-365/drive": 2 };
+    expect({
+      alone: typesOf(listed),
+      besideLibraries: typesOf({ ...listed, "microsoft-365/libraries": 1 }),
+      someStillDue: typesOf(listed, { all: false }),
+      googleLimited: typesOf(listed, { limited: ["google-workspace"] }),
+    }).toStrictEqual({
+      alone: {
+        types: ["google-workspace/drive", "microsoft-365/drive"],
+        left: 2,
+      },
+      besideLibraries: { types: ["google-workspace/drive"], left: 2 },
+      someStillDue: { types: [], left: 0 },
+      googleLimited: { types: ["microsoft-365/drive"], left: 2 },
+    });
+  });
+
+  it(
+    "starts no further page of a new drive once half a minute of the run has passed",
+    setUpTime,
+    async () => {
+      const drive = await newDriveOf(30);
+      await runOnce(
+        drive,
+        connectWith({
+          takeBrainPages: async () => {
+            const taken = await env.CONNECT.takeBrainPages();
+            vi.setSystemTime(Date.now() + 30_000);
+            return taken;
+          },
+        })
+      );
+      await expect(heldOf(drive)).resolves.toHaveLength(12);
     }
   );
 
