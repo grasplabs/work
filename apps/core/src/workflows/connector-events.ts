@@ -16,6 +16,7 @@ import type {
   ConnectorEvent,
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
+import { clockPeriods } from "@grasp-os/workerflow/clock";
 
 import {
   connectionsTo,
@@ -289,6 +290,13 @@ export const startsPerMinute = 12;
 
 /** How soon a backlog the share for starts left is taken up again, as `runDue`'s. */
 const backlogAgainMs = 5000;
+
+/**
+ * How late in its minute a run may still be asked for sooner: one under way
+ * as the next minute begins delays that minute's own run, and with it
+ * telling connect who listens (`syncSources`), by which new mail is read.
+ */
+const soonerUntilMs = 45_000;
 
 /**
  * `taker`'s turn at `heard` (`startConnectorTrigger`); one that throws
@@ -620,7 +628,8 @@ const syncSources = async (env: Env): Promise<void> => {
  * Resolves to when it next needs to run: in a few seconds where events are
  * left and no trigger's turn is to go another time, as the clock's other
  * queues do with a backlog (clock-batch.ts `runDue`), each run with a share
- * of its own (`triggersStarted`). Otherwise at its next
+ * of its own (`triggersStarted`), but for the minute's last seconds
+ * (`soonerUntilMs`). Otherwise at its next
  * minute, as also once it put an event off: so a minute still puts off at
  * most the events of one take, as connect's outbox counts on. Such a
  * `sooner` run delivers only: connect is told who listens, and reads the
@@ -720,9 +729,13 @@ export const pumpConnectorEvents = async (
       at.getTime() - Math.min(...outboxed.map((each) => each.createdAt)),
     elapsedMs: Date.now() - started,
   });
+  const again = at.getTime() + backlogAgainMs;
+  // Asked for even where a sooner run started nothing: what it left waits
+  // for room (`roomBeyondMinute`), which any run that ends may make.
   return triggers.left.size > 0 &&
     !triggers.retried &&
-    settled.triggered.length === 0
-    ? new Date(at.getTime() + backlogAgainMs)
+    settled.triggered.length === 0 &&
+    again % clockPeriods.minute < soonerUntilMs
+    ? new Date(again)
     : undefined;
 };

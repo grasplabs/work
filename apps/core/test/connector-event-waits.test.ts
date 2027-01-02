@@ -3897,13 +3897,17 @@ describe("a minute's delivery", () => {
     await outboxed(
       Array.from({ length: 30 }, (_, at) => mail(busy, `conv-${at}`))
     );
-    const at = new Date();
+    const minuteMs = 60_000;
+    const slot = Math.floor(Date.now() / minuteMs) * minuteMs;
+    const at = new Date(slot + 1000);
     const soon = new Date(at.getTime() + 5000);
     const mostLive = maxLiveRunsPerPrincipal - startsPerMinute;
     await pumpConnectorEvents(env, at);
     const first = await liveOf(trigger);
     const full = await pumpConnectorEvents(env, at, true);
     const whileFull = await liveOf(trigger);
+    // One that would begin in the minute's last seconds isn't asked for.
+    const late = await pumpConnectorEvents(env, new Date(slot + 40_000), true);
     // One fewer than a sooner run may fill up to goes on.
     await stop(admin, workflow, first.slice(mostLive - 1));
     const again = await pumpConnectorEvents(env, at, true);
@@ -3916,6 +3920,7 @@ describe("a minute's delivery", () => {
       first: first.length > mostLive && first.length <= startsPerMinute,
       full,
       whileFull: whileFull.length - first.length,
+      late,
       again,
       sooner: sooner.length,
       next: next.length - sooner.length,
@@ -3925,6 +3930,7 @@ describe("a minute's delivery", () => {
       first: true,
       full: soon,
       whileFull: 0,
+      late: undefined,
       again: soon,
       sooner: mostLive,
       next: first.length,
