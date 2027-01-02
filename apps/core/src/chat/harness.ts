@@ -3315,6 +3315,22 @@ export class ChatHarness {
     return prior === undefined ? undefined : requestOf(prior);
   }
 
+  /**
+   * The chat's last turn, and the entry its question is: 0 for one that goes
+   * on from the last one's (a continue), which asks nothing anew. None while
+   * pi hasn't placed it.
+   */
+  async lastAsked(): Promise<{ turnId: string; entry: number } | undefined> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
+    const asked =
+      turnId === undefined ? undefined : await this.submissionFor(turnId);
+    const entry = asked?.type === "continue" ? 0 : asked?.entry;
+    return turnId === undefined || entry === undefined
+      ? undefined
+      : { turnId, entry };
+  }
+
   /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
   async #lastTurnInput(): Promise<LastInput | undefined> {
     const turn = await this.#harness.snapshot(TurnDoc, context);

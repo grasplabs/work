@@ -44,10 +44,11 @@ const idp = mockIdp();
 guardNetwork();
 const slow = { timeout: 60_000 };
 
-/** The card of a suite. */
+/** The card of a suite: one that signs them in, or opens its page. */
 const card = (
   id: "google" | "microsoft",
-  change: { canConnect?: boolean; connected?: boolean } = {}
+  opens: "page" | "sign-in" = "sign-in",
+  change: { connected?: boolean } = {}
 ) => ({
   kind: "connect_app",
   source: "native",
@@ -57,6 +58,7 @@ const card = (
   connected: false,
   canConnect: true,
   ...change,
+  ...(opens === "sign-in" ? { signsIn: true } : {}),
 });
 
 /** The cards of one proposal: one for each app it names. */
@@ -316,7 +318,7 @@ describe("a service that is connected, but not whole", slow, () => {
       ),
     }).toStrictEqual({
       // Who can't mend the company's own can connect their own.
-      cards: [[card("microsoft")], [card("microsoft")]],
+      cards: [[card("microsoft")], [card("microsoft", "page")]],
       ended: [false, true],
     });
   });
@@ -346,7 +348,7 @@ describe("a service that is connected, but not whole", slow, () => {
           `you may use no tool there that lists their ${service}`
         ),
       }).toStrictEqual({
-        cards: [card("google", { connected: true })],
+        cards: [card("google", "page", { connected: true })],
         closed: true,
       });
     }
@@ -426,7 +428,7 @@ describe("a service that is connected, but not whole", slow, () => {
           "you may use no tool there that lists their mail"
         ),
       }).toStrictEqual({
-        cards: closed ? [card("microsoft", { connected: true })] : [],
+        cards: closed ? [card("microsoft", "page", { connected: true })] : [],
         by,
         closed,
       });

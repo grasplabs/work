@@ -34,6 +34,8 @@ const connectAppSchema = z.strictObject({
   offered: z.boolean(),
   connected: z.boolean(),
   canConnect: z.boolean(),
+  /** Its card starts the person's own sign-in itself (`signsInAtOnce`), and the chat goes on once it came back. */
+  signsIn: z.literal(true).optional(),
 });
 
 /**
@@ -46,9 +48,10 @@ const connectAppSchema = z.strictObject({
  *   `session.connections.addConnector`).
  * - `existing_mcp`: the MCP server URL is already in the catalog — links
  *   straight to its connector page to connect it.
- * - `connect_app`: a catalog app to connect — links straight to its
- *   connector page. Offered, except that an admin's may be one hidden from
- *   everyone else (`offered: false`), as admins see those in the catalog.
+ * - `connect_app`: a catalog app to connect — signs them in from the card
+ *   (`signsIn`), else links straight to its connector page. Offered, except
+ *   that an admin's may be one hidden from everyone else (`offered: false`),
+ *   as admins see those in the catalog.
  * - `connect_one_of`: the apps any one of which does what they asked for, such
  *   as read their mail.
  */
@@ -305,6 +308,34 @@ export const canConnect = (
     entry.source === "connector" || entry.suite === true || entry.auth === "key"
   );
 };
+
+/**
+ * Whether connecting `entry` as one's own, by who can (`canConnect`), takes
+ * its sign-in alone: nothing to type first, and nothing its connect dialog
+ * has to say before, as of a server Grasp hasn't reviewed, or one that takes
+ * the accounts of one region. Anything else is connected on its page.
+ */
+export const signsInAtOnce = (
+  entry: Pick<
+    CatalogEntry,
+    | "auth"
+    | "companyClient"
+    | "companyNetwork"
+    | "hosts"
+    | "id"
+    | "login"
+    | "region"
+    | "sharedOnly"
+  >
+): boolean =>
+  entry.auth === "managed" &&
+  entry.companyClient !== "needed" &&
+  entry.companyNetwork === undefined &&
+  entry.hosts === undefined &&
+  entry.login === undefined &&
+  entry.region === undefined &&
+  entry.sharedOnly !== true &&
+  !urlConnectorIdSchema.safeParse(entry.id).success;
 
 /** One tool of a catalog entry. */
 export interface CatalogTool {

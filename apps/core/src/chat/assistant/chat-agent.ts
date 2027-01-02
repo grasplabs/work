@@ -1683,7 +1683,11 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
             ? []
             : [
                 ...documentTools(agent.readLog),
-                proposeConnectAppTool(env, scope),
+                proposeConnectAppTool(
+                  env,
+                  scope,
+                  agent.context.routine === true
+                ),
               ]),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),

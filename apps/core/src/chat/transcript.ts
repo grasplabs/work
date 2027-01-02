@@ -3,6 +3,7 @@ import { chatHistoryPage } from "@grasp-os/shared/chat";
 import type { ChatMessage, ChatRating } from "@grasp-os/shared/chat";
 import type { ShownMention } from "@grasp-os/shared/chat-mentions";
 import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import { chatAboutSchema } from "@grasp-os/shared/subject";
 import { eq } from "drizzle-orm";
@@ -18,6 +19,7 @@ import { proposeRoutineName } from "./assistant/messages.ts";
 import { isCardAnswer, isRoutineKey } from "./entries.ts";
 import {
   chatMessageOf,
+  connectorProposalOf,
   planNameOf,
   proposedOf,
   replyOf,
@@ -412,6 +414,18 @@ const foldAnswer = (
   }
 };
 
+/** Whether card `proposal` signs its person in to app `provider` itself. */
+const signsInTo = (
+  proposal: ChatConnectionProposal | undefined,
+  provider: string
+): boolean => {
+  const apps = proposal?.kind === "connect_one_of" ? proposal.apps : [proposal];
+  return apps.some(
+    (app) =>
+      app?.kind === "connect_app" && app.signsIn === true && app.id === provider
+  );
+};
+
 /** Whether an answer of the agent's asks its person something back, which ended its turn. */
 export const asksPerson = (
   message: Extract<Shown["shown"]["message"], { role: "assistant" }>
@@ -735,6 +749,27 @@ export class ChatTranscript {
       1
     );
     return rests;
+  }
+
+  /**
+   * Whether the agent offered its person, since they last said something, to
+   * sign in to app `provider` on a card of the chat's, in the turn whose
+   * question is entry `from`, as far as the chat shows it.
+   */
+  async offersSignIn(provider: string, from: number): Promise<boolean> {
+    let offered = false;
+    let asked = false;
+    await this.#each("descending", {}, ({ shown: { entryId, message } }) => {
+      if (message.role === "user") {
+        asked = entryId >= from;
+        return false;
+      }
+      offered ||=
+        message.role === "toolResult" &&
+        signsInTo(connectorProposalOf(message), provider);
+      return true;
+    });
+    return offered && asked;
   }
 
   /** The ID of the last message the chat shows, 0 for none. */

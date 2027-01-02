@@ -150,19 +150,19 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await answer.click();
   await expect(main.getByText(workTaken.said)).toBeVisible({ timeout: 30_000 });
   // In that same answer, each app that connects its mail, by core's catalog.
-  const mailApps = ["Microsoft 365", "Google Workspace"].map((name) =>
-    main.getByRole("link", { name: `Connect ${name}`, exact: true })
-  );
-  for (const app of mailApps) {
-    // oxlint-disable-next-line no-await-in-loop -- one card after the other
-    await expect(app).toBeVisible();
-  }
-  await mailApps[1]?.click();
-  await expect(page).toHaveURL(/connectors\/native(?::|%3A)google/u);
+  const connect = (name: string) =>
+    main.getByRole("button", { name: `Connect ${name}`, exact: true });
+  const google = connect("Google Workspace");
+  await expect(connect("Microsoft 365")).toBeVisible();
+  await expect(google).toBeVisible();
+  // A press signs them in from here. Google can't be here, as this company has
+  // none: its card says so, in a chat they never left.
+  await google.click();
   await expect(
-    main.getByRole("heading", { name: "Google Workspace" }).first()
+    main.getByText("Grasp can't connect or change this service right now.")
   ).toBeVisible();
-  await page.goBack();
+  await expect(google).toBeEnabled();
+  await expect(page).toHaveURL(/chats\//u);
   // Behind its name: what it does, how it works, and the way to its own page.
   await press("About Ada");
   await page.getByRole("link", { name: "Open Ada’s page" }).click();

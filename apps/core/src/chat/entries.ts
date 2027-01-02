@@ -23,10 +23,19 @@ export const secretAnswerPrefix = "secret-answer:";
 export const isSecretAnswer = (key: string | undefined) =>
   key?.startsWith(secretAnswerPrefix) === true;
 
-/** What the key of the question core asks once a connection was allowed starts with (`Workspace.goOnAllowed`), before the ID of its request. */
+/** What the key of the question core asks once a connection was allowed or connected starts with (`Workspace.goOn`), before the ID of its request or sign-in. */
 export const allowedKeyPrefix = "allowed:";
 export const isAllowedKey = (key: string | undefined) =>
   key?.startsWith(allowedKeyPrefix) === true;
+
+/** A sign-in by which its person connected an app from a card of the chat's: core's own ID of it, and the app. */
+export interface ChatSignIn {
+  id: string;
+  provider: string;
+}
+
+/** What the note is sent as that they did, by the sign-in core names `id`. */
+export const connectedNoteOf = (id: string): string => `connected:${id}`;
 
 /** Whether core asked it as its person answered a card, not in words of theirs: the agent reads it, and the chat doesn't show it. */
 export const isCardAnswer = (key: string | undefined) =>
