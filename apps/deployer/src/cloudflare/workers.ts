@@ -19,8 +19,9 @@ import { D1MigrationError } from "./d1-migration-error.ts";
  * included, is stopped past 128 MB of memory, which its isolate may share
  * with other requests. So a static file is read only when the account
  * lacks it, one file per request, and the modules stream into the
- * script's upload one after another: it holds a chunk at a time, whatever
- * the release's size. FormData can't do that (its files are Blobs, held
+ * script's upload one after another: it holds a few small ones ahead of
+ * their turn (`readAhead`) and a chunk of a large one, whatever the
+ * release's size. FormData can't do that (its files are Blobs, held
  * whole, and workerd builds the whole body again to send it), so the
  * uploads' forms are written as the HTML standard encodes
  * multipart/form-data, their length known up front (`FixedLengthStream`),
@@ -125,36 +126,197 @@ const quoted = (name: string): string =>
 /**
  * Writes `part`'s contents to `writer` as they're read. A part that can't
  * be read aborts `failed` with why, so the call stops with it rather than
- * being retried as if its answer were lost; a write that fails, because
- * the request ended, doesn't.
+ * being retried as if its answer were lost; a write that fails, or an
+ * attempt that stopped already (`signal`), doesn't.
  */
 const writePart = async (
   writer: WritableStreamDefaultWriter<Uint8Array>,
   part: FormPart,
-  failed: AbortController
+  failed: AbortController,
+  signal: AbortSignal
 ): Promise<void> => {
   let contents: ReadableStream<Uint8Array> | Uint8Array;
   try {
     contents = await part.read();
   } catch (error) {
-    failed.abort(error);
+    if (!signal.aborted) {
+      failed.abort(error);
+    }
     throw error;
   }
   if (contents instanceof Uint8Array) {
     await writer.write(contents);
     return;
   }
-  await contents.pipeTo(
-    new WritableStream({
-      write: async (chunk) => {
-        await writer.write(chunk);
-      },
-      // Called when the part's stream errors, not when a write fails.
-      abort: (reason) => {
-        failed.abort(reason);
-      },
-    })
-  );
+  const reader = contents.getReader();
+  // Cancel the reader directly on abort: workerd's `pipeTo` waits for an
+  // in-flight `pull` to settle before cancelling its source.
+  const onAbort = (): void => {
+    void Promise.allSettled([reader.cancel(signal.reason)]);
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) {
+    onAbort();
+  }
+  try {
+    for (;;) {
+      let read: ReadableStreamReadResult<Uint8Array>;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- stream chunks in order
+        read = await reader.read();
+      } catch (error) {
+        if (!signal.aborted) {
+          failed.abort(error);
+        }
+        throw error;
+      }
+      if (read.done) {
+        break;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- stream chunks in order
+      await writer.write(read.value);
+    }
+    signal.throwIfAborted();
+  } catch (error) {
+    await Promise.allSettled([reader.cancel(error)]);
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    reader.releaseLock();
+  }
+};
+
+/**
+ * Parts read at once for one script's upload: with the upload itself, the
+ * six connections a Worker may have waiting for an answer.
+ */
+const scriptReadsAtOnce = 5;
+
+/** The largest part read before its turn, whole in memory. */
+const aheadPartBytes = 1024 * 1024;
+
+/**
+ * Reads `stream` into one buffer, cancelling its reader at once if `signal`
+ * aborts (workerd's `pipeTo` waits for an in-flight `pull`).
+ */
+const collectBytes = async (
+  stream: ReadableStream<Uint8Array>,
+  signal: AbortSignal
+): Promise<Uint8Array> => {
+  const reader = stream.getReader();
+  const onAbort = (): void => {
+    void Promise.allSettled([reader.cancel(signal.reason)]);
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) {
+    onAbort();
+  }
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- read chunks in order
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      chunks.push(value);
+      length += value.byteLength;
+    }
+    signal.throwIfAborted();
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    reader.releaseLock();
+  }
+  if (chunks.length === 1 && chunks[0] !== undefined) {
+    return chunks[0];
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+};
+
+/**
+ * `parts` for one attempt at sending them in order, `atOnce` of them read
+ * at once: core's script is over a thousand small modules, each a wait for
+ * the storage of its own. One that can't be read fails in its turn, and
+ * nothing behind it is opened once it has; when `signal` aborts, every
+ * stream read ahead is cancelled so a retry doesn't overlap them.
+ */
+const readAhead = (
+  parts: readonly FormPart[],
+  atOnce: number,
+  signal: AbortSignal
+): FormPart[] => {
+  const begun = new Map<FormPart, Promise<Uint8Array>>();
+  let failedAt = parts.length;
+  const begin = (part: FormPart, at: number): void => {
+    if (
+      signal.aborted ||
+      at >= failedAt ||
+      begun.has(part) ||
+      part.size > aheadPartBytes
+    ) {
+      return;
+    }
+    const reading = (async () => {
+      const contents = await part.read();
+      if (signal.aborted) {
+        if (contents instanceof ReadableStream) {
+          await Promise.allSettled([contents.cancel(signal.reason)]);
+        }
+        signal.throwIfAborted();
+      }
+      return contents instanceof Uint8Array
+        ? contents
+        : await collectBytes(contents, signal);
+    })();
+    // Never unhandled: whoever takes its turn meets the failure.
+    void (async () => {
+      try {
+        await reading;
+      } catch {
+        if (!signal.aborted) {
+          failedAt = Math.min(failedAt, at);
+        }
+      }
+    })();
+    begun.set(part, reading);
+  };
+  const openAhead = (from: number): void => {
+    const end = Math.min(from + atOnce, failedAt);
+    for (let next = from + 1; next < end; next += 1) {
+      const part = parts[next];
+      if (part !== undefined) {
+        begin(part, next);
+      }
+    }
+  };
+  return parts.map((part, at) => ({
+    ...part,
+    read: async () => {
+      const own = begun.get(part);
+      begun.delete(part);
+      if (own !== undefined) {
+        openAhead(at);
+        return await own;
+      }
+      signal.throwIfAborted();
+      openAhead(at);
+      const contents = await part.read();
+      if (signal.aborted) {
+        if (contents instanceof ReadableStream) {
+          await Promise.allSettled([contents.cancel(signal.reason)]);
+        }
+        signal.throwIfAborted();
+      }
+      return contents;
+    },
+  }));
 };
 
 /**
@@ -168,9 +330,20 @@ const formBody = (
   boundary: string,
   parts: readonly FormPart[],
   failed: AbortController,
-  sent?: () => void
+  {
+    attempt,
+    signal,
+    readsAtOnce,
+    sent,
+  }: {
+    attempt: AbortController;
+    signal: AbortSignal;
+    readsAtOnce: number;
+    sent?: () => void;
+  }
 ): ReadableStream<Uint8Array> => {
-  const headed = parts.map((part) => ({
+  const attemptSignal = AbortSignal.any([attempt.signal, signal]);
+  const headed = readAhead(parts, readsAtOnce, attemptSignal).map((part) => ({
     part,
     head: encoder.encode(
       `--${boundary}\r\nContent-Disposition: form-data; name=${quoted(part.name)}; filename=${quoted(part.name)}\r\nContent-Type: ${part.type}\r\n\r\n`
@@ -185,13 +358,22 @@ const formBody = (
     )
   );
   const writer = writable.getWriter();
+  // Stop reading ahead as soon as the request stops reading the body.
+  void (async () => {
+    try {
+      await writer.closed;
+    } catch {
+      attempt.abort();
+    }
+  })();
   const write = async (): Promise<void> => {
     try {
       for (const { part, head } of headed) {
+        attemptSignal.throwIfAborted();
         // oxlint-disable-next-line no-await-in-loop -- one part at a time, in order
         await writer.write(head);
         // oxlint-disable-next-line no-await-in-loop -- one part at a time, in order
-        await writePart(writer, part, failed);
+        await writePart(writer, part, failed, attemptSignal);
         // oxlint-disable-next-line no-await-in-loop -- one part at a time, in order
         await writer.write(lineBreak);
       }
@@ -199,7 +381,9 @@ const formBody = (
       await writer.close();
       sent?.();
     } catch (error) {
-      await writer.abort(error);
+      await Promise.allSettled([writer.abort(error)]);
+    } finally {
+      attempt.abort();
     }
   };
   // Written as the request reads it.
@@ -209,30 +393,48 @@ const formBody = (
 
 /**
  * The result of `call` sending `parts` as its multipart form, made again
- * for each attempt. A part that can't be read stops it with why. `sent`
- * is called once an attempt's whole form has gone out.
+ * for each attempt, `readsAtOnce` of its parts read at once. A part that
+ * can't be read stops it with why. `sent` is called once an attempt's whole
+ * form has gone out.
  */
 const callWithForm = async <T>(
   api: CloudflareApi,
   call: ApiCall,
   parts: readonly FormPart[],
   schema: z.ZodType<T>,
-  sent?: () => void
+  { sent, readsAtOnce = 1 }: { sent?: () => void; readsAtOnce?: number } = {}
 ): Promise<T> => {
   const boundary = crypto.randomUUID();
   const failed = new AbortController();
-  return await api.call(
-    {
-      ...call,
-      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
-      body: () => formBody(boundary, parts, failed, sent),
-      signal:
-        call.signal === undefined
-          ? failed.signal
-          : AbortSignal.any([call.signal, failed.signal]),
-    },
-    schema
-  );
+  const signal =
+    call.signal === undefined
+      ? failed.signal
+      : AbortSignal.any([call.signal, failed.signal]);
+  let attempt: AbortController | undefined;
+  try {
+    return await api.call(
+      {
+        ...call,
+        headers: {
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+        },
+        body: () => {
+          attempt?.abort();
+          attempt = new AbortController();
+          return formBody(boundary, parts, failed, {
+            attempt,
+            signal,
+            readsAtOnce,
+            ...(sent === undefined ? {} : { sent }),
+          });
+        },
+        signal,
+      },
+      schema
+    );
+  } finally {
+    attempt?.abort();
+  }
 };
 
 /** The length of the base64 of `size` bytes. */
@@ -810,9 +1012,12 @@ export const uploadTargetScript = async (
       },
       uploadForm(upload),
       z.unknown(),
-      () => {
-        wentOut = true;
-        sent?.();
+      {
+        readsAtOnce: scriptReadsAtOnce,
+        sent: () => {
+          wentOut = true;
+          sent?.();
+        },
       }
     );
     const read = uploadedScriptSchema.safeParse(answer);
