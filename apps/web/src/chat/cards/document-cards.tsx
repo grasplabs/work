@@ -208,6 +208,12 @@ const ComingRow = ({ document }: { document: ChatWriting }) => {
   );
 };
 
+/** Whether both change the same document. */
+const sameChanged = (one: ChatWriting, two: ChatWriting): boolean =>
+  one.kind === "change" &&
+  two.kind === "change" &&
+  titleKey(one.title ?? "") === titleKey(two.title ?? "");
+
 /** None: an answer that is done writes nothing more. */
 const noneComing: readonly ChatWriting[] = [];
 
@@ -227,18 +233,16 @@ export const DocumentCards = ({
 }) => {
   // A document may be changed more than once at a time: it has one line.
   const lines = coming.filter(
-    ({ kind, title = "" }, at) =>
-      kind !== "change" ||
-      !coming
-        .slice(at + 1)
-        .some(
-          (later) =>
-            later.kind === kind &&
-            titleKey(later.title ?? "") === titleKey(title)
-        )
+    (each, at) =>
+      !coming.slice(at + 1).some((later) => sameChanged(each, later))
   );
-  // A change is on its line without words before they come, and once stored.
-  const last = coming.findLast(({ markdown }) => markdown !== "");
+  // The newest line's words: of a change that has none yet, those of the one before it.
+  const newest = lines.at(-1);
+  const last = coming.findLast(
+    (each) =>
+      each.markdown !== "" &&
+      (each === newest || (newest !== undefined && sameChanged(each, newest)))
+  );
   // One written again is its new words until that is done, in the same place.
   const again = new Set(
     coming.flatMap(({ kind, title }) =>

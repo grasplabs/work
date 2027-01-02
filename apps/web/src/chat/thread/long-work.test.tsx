@@ -418,6 +418,21 @@ describe("work that takes a while, in its chat", () => {
     expect(
       document.querySelectorAll('section[aria-label="Document: The move"]')
     ).toHaveLength(1);
+    // Another's words never stand under the line of one that has none.
+    show(
+      [asked],
+      true,
+      writes(
+        { ...change, markdown: "in April" },
+        { ...change, callId: "call-2", title: "Budget", markdown: "" }
+      )
+    );
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('section[aria-label="Document: Budget"]')
+      ).not.toBeNull();
+    });
+    expect(coming()).toBeNull();
   });
 
   it("keeps a change on its line, by its kind of file, until its result is there, and never the version before as done", async () => {

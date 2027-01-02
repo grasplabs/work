@@ -650,7 +650,6 @@ const writtenBy = (
   }
   if (name === changeDocumentName) {
     return typeof title !== "string" ||
-      title === "" ||
       (args.edits === undefined && args.cells === undefined)
       ? undefined
       : { kind: "change", title, markdown: changeComing(args.edits) };
@@ -692,6 +691,10 @@ const writingOf = (message: AssistantMessage): ChatWriting[] =>
       return [];
     }
     const { title, ...rest } = written;
+    // Nothing to see of it yet.
+    if (rest.markdown === "" && (typeof title !== "string" || title === "")) {
+      return [];
+    }
     return [
       {
         callId: part.id,

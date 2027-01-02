@@ -259,6 +259,7 @@ describe("a response's tool calls", () => {
         document({ title: "Slides", format: "powerpoint", markdown: "" }),
         document({ title: "A", format: "pow", markdown: "# A" }),
         document({ title: "Only a title" }),
+        document({ markdown: "" }),
         document({ markdown: "Words first" }),
         { name: "writeSheet", arguments: { title: "Budget", tabs: [] } },
         { name: "changeDocument", arguments: { title: "A", changed: "B" } }
@@ -272,7 +273,7 @@ describe("a response's tool calls", () => {
       },
       { callId: "call_1", title: "Slides", format: "powerpoint", markdown: "" },
       { callId: "call_2", title: "A", markdown: "# A" },
-      { callId: "call_4", markdown: "Words first" },
+      { callId: "call_5", markdown: "Words first" },
     ]);
     expect(partialOf(response(code("return 1;")))).not.toHaveProperty(
       "documents"
