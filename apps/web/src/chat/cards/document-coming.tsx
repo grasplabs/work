@@ -82,6 +82,10 @@ export const DocumentComing = ({
       </div>
     );
   }
+  // A change is on its line before its first new words.
+  if (words === "") {
+    return null;
+  }
   const parts = partsOf(words);
   // The one before the last fills the room while that has only begun.
   const from = Math.max(0, parts.length - 2);

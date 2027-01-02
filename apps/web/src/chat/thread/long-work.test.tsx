@@ -205,6 +205,10 @@ const writes = (...documents: ChatWriting[]): ChatPartial => ({
 const coming = () =>
   document.querySelector<HTMLElement>('[data-slot="document-coming"]');
 
+/** The line of the document called "The move". */
+const line = () =>
+  document.querySelector('section[aria-label="Document: The move"]');
+
 /** Waits until what is written says `words`: they come in a beat after the thread. */
 const comes = async (words: string) => {
   await vi.waitFor(async () => {
@@ -380,6 +384,21 @@ describe("work that takes a while, in its chat", () => {
       document.querySelector('section[aria-label="Document: The move"]')
         ?.textContent
     ).toBe("The move");
+  });
+
+  it("shows which document is being changed before its first new words, with no empty room under it", async () => {
+    const change = { callId: "call-1", title: "The move" };
+    await thread([asked], true, writes({ ...change, markdown: "" }));
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(line()).not.toBeNull();
+    });
+    expect(coming()).toBeNull();
+    await thread([asked], true, writes({ ...change, markdown: "in April" }));
+    await comes("in April");
+    expect(line()).not.toBeNull();
   });
 
   it("shows a document's words before its title came, and that it writes, not what an earlier search found", async () => {

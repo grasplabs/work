@@ -48,6 +48,12 @@ const document = (args: ToolCall["arguments"]) => ({
   arguments: args,
 });
 
+/** A call that changes the document "Plan". */
+const change = (rest: object) => ({
+  name: "changeDocument",
+  arguments: { title: "Plan", changed: "The month", ...rest },
+});
+
 describe("a response's tool calls", () => {
   it("separate paragraphs across calls while streaming and once kept", () => {
     const reply = response(code("return 1;"), code("return 2;"));
@@ -178,6 +184,28 @@ describe("a response's tool calls", () => {
     ]);
   });
 
+  it("show a change being written by the document's title and its new words, never the old ones, and no spreadsheet's cells", () => {
+    const shown = partialOf(
+      response(
+        change({ edits: [{ find: "in the spr" }] }),
+        change({
+          edits: [
+            { find: "in the spring", replace: "in April" },
+            { find: "an old line", replace: "" },
+            { find: "Who asks", replace: "Nina kno" },
+            {},
+          ],
+        }),
+        change({ cells: [{ cell: "B2", value: 4 }] })
+      )
+    );
+    expect(shown.documents).toStrictEqual([
+      { callId: "call_0", title: "Plan", markdown: "" },
+      { callId: "call_1", title: "Plan", markdown: "in April\n\nNina kno" },
+      { callId: "call_2", title: "Plan", markdown: "" },
+    ]);
+  });
+
   it("show a Soul being proposed by how it works, and never a name it would be refused for", () => {
     const soul = { role: "Writes our quotes", starter: "quotes" };
     const shown = partialOf(
@@ -213,7 +241,7 @@ describe("a response's tool calls", () => {
         document({ title: "Only a title" }),
         document({ markdown: "Words first" }),
         { name: "writeSheet", arguments: { title: "Budget", tabs: [] } },
-        { name: "changeDocument", arguments: { title: "A", edits: [] } }
+        { name: "changeDocument", arguments: { title: "A", changed: "B" } }
       )
     );
     expect(shown.documents).toStrictEqual([

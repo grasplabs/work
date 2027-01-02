@@ -601,10 +601,19 @@ const appNamed = (parts: unknown): string | undefined =>
     .map((part) => appPart.safeParse(part).data?.name)
     .find((name) => name !== undefined);
 
+const changeParts = z.array(z.object({ replace: z.string() }).partial());
+
+/** The words a change's `edits` put in, as far as they came: never the ones they replace. */
+const changeComing = (edits: unknown): string =>
+  (changeParts.safeParse(edits).data ?? [])
+    .flatMap(({ replace = "" }) => (replace === "" ? [] : [replace]))
+    .join("\n\n");
+
 /**
  * What a call writes for its person to read, as far as its arguments came:
- * a document, a spreadsheet, a plan (`writeAppPlan`, `proposePlan`, whose
- * App names it), or a Soul, never by a name it would be refused for.
+ * a document, a change of one (of a spreadsheet only which it is), a
+ * spreadsheet, a plan (`writeAppPlan`, `proposePlan`, whose App names it), or
+ * a Soul, never by a name it would be refused for.
  * Nothing for any other, and before its first words.
  */
 const writtenBy = (
@@ -625,6 +634,11 @@ const writtenBy = (
           ...(format === undefined ? {} : { format }),
           markdown: rows,
         };
+  }
+  if (name === changeDocumentName) {
+    return args.edits === undefined && args.cells === undefined
+      ? undefined
+      : { title, markdown: changeComing(args.edits) };
   }
   if (name === proposeSoulName) {
     return typeof args.playbook === "string"
