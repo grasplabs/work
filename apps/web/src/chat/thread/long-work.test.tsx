@@ -183,6 +183,16 @@ const comes = async (words: string) => {
   });
 };
 
+/** Waits until `count` documents can be opened: under an answer that goes on, they come in a beat after it. */
+const opens = async (count: number) => {
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(openers()).toHaveLength(count);
+  });
+};
+
 /** What the card says that `opener` opens. */
 const saidOn = (opener: HTMLElement | undefined) =>
   opener?.closest("section")?.textContent ?? "";
@@ -514,8 +524,8 @@ describe("work that takes a while, in its chat", () => {
       ],
       true
     );
+    await opens(1);
     expect(coming()).toBeNull();
-    expect(openers()).toHaveLength(1);
   });
 
   it("keeps the document in place until its call is done, and lets it go once the turn stopped", async () => {
@@ -527,8 +537,8 @@ describe("work that takes a while, in its chat", () => {
       root?.unmount();
     });
     await thread([...stored, result(3, "call-1")], true);
+    await opens(1);
     expect(coming()).toBeNull();
-    expect(openers()).toHaveLength(1);
     act(() => {
       root?.unmount();
     });
