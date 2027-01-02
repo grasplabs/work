@@ -265,6 +265,23 @@ describe("what a step's card says of it", () => {
     });
   });
 
+  it("names the stopping rule from the completed turn", () => {
+    expect(
+      of(
+        [
+          {
+            id: "poll",
+            type: "repeat",
+            do: [{ id: "job", type: "value", value: { done: true } }],
+            until: expr("job.done"),
+          },
+          { id: "once", type: "repeat", do: [], until: expr("true") },
+        ],
+        [task("poll", "/steps/0"), task("once", "/steps/1")]
+      )
+    ).toStrictEqual({ poll: "Until Done", once: "Runs once" });
+  });
+
   it("says what a branch and a loop read, by the names of the steps they read, and nothing for more than one rule", () => {
     const conditions = [
       "triage.urgent",

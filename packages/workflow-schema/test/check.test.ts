@@ -389,6 +389,7 @@ describe("checking a workflow", () => {
       "state",
       "inbox",
       "error",
+      "current",
       "item",
       "output",
       "ctx",
@@ -441,6 +442,53 @@ describe("checking a workflow", () => {
       flow: { [at]: "workflow.unreadable" },
       unknown: { [at]: "expression.global" },
       fine: "ok",
+    });
+  });
+
+  it("binds current only for a repeat and exposes completed steps only after its body", () => {
+    const loop = {
+      type: "repeat",
+      id: "pages",
+      do: [{ id: "page", type: "value", value: { $expr: "current" } }],
+      until: { $expr: "page.done" },
+      next: { $expr: "page.next" },
+      collect: { $expr: "page.items" },
+    };
+    const changing = (change: Record<string, unknown>) =>
+      codesAt(followedBy({ ...loop, ...change }));
+    const read = mailing("summary", { $expr: "pages.length" });
+    expect({
+      valid: codesAt(followedBy(loop, read)),
+      initial: changing({ initial: { $expr: "current" } }),
+      inner: changing({ initial: { $expr: "page" } }),
+      guard: changing({ if: { $expr: "current" } }),
+      self: changing({ until: { $expr: "pages.length" } }),
+      missing: codesAt(followedBy({ ...loop, collect: undefined }, read)),
+      outside: codesAt(
+        followedBy(loop, mailing("summary", { $expr: "current" }))
+      ),
+      sensitive: changing({ next: { $expr: "params.token" } }),
+      fits: changing({ initial: nested(31), next: nested(31) }),
+      depth: changing({
+        initial: nested(32),
+        next: nested(32),
+        collect: nested(31),
+      }),
+    }).toStrictEqual({
+      valid: "ok",
+      initial: { "/steps/5/initial/$expr": "expression.global" },
+      inner: { "/steps/5/initial/$expr": "workflow.unreadable" },
+      guard: { "/steps/5/if/$expr": "expression.global" },
+      self: { "/steps/5/until/$expr": "workflow.unreadable" },
+      missing: { "/steps/6/args/subject/$expr": "workflow.unreadable" },
+      outside: { "/steps/6/args/subject/$expr": "expression.global" },
+      sensitive: { "/steps/5/next/$expr": "workflow.sensitive" },
+      fits: "ok",
+      depth: {
+        "/steps/5/initial": "workflow.arguments_too_deep",
+        "/steps/5/next": "workflow.arguments_too_deep",
+        "/steps/5/collect": "workflow.arguments_too_deep",
+      },
     });
   });
 
@@ -500,6 +548,30 @@ describe("checking a workflow", () => {
       fits: "ok",
       tooDeep: { "/steps/5/collect": "workflow.arguments_too_deep" },
     });
+  });
+
+  it("offers the cursor in unknown-name diagnostics only after a repeat starts", () => {
+    const missing = { $expr: "missing" };
+    const checked = checkWorkflow(
+      followedBy({
+        id: "poll",
+        type: "repeat",
+        initial: missing,
+        do: [],
+        until: missing,
+      })
+    );
+    expect(
+      checked.ok
+        ? []
+        : checked.problems.map(({ pointer, message }) => [
+            pointer,
+            message.includes("current"),
+          ])
+    ).toStrictEqual([
+      ["/steps/5/initial/$expr", false],
+      ["/steps/5/until/$expr", true],
+    ]);
   });
 
   it("lets `error` be read only in a catch, and `item` only in a loop", () => {

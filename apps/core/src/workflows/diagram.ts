@@ -5,7 +5,7 @@ import type {
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
-import { stepListsOf } from "@grasp-os/workflow-schema/format";
+import { loopRoot, stepListsOf } from "@grasp-os/workflow-schema/format";
 import type {
   Bindings,
   Step,
@@ -60,23 +60,30 @@ const builtinOf = (step: Step): Pick<DiagramTask, "builtin"> => {
 /** The document's App permissions, by alias, as a step's detail reads them. */
 type AppsOf = Bindings["apps"];
 
+const callDetail = (
+  step: Extract<Step, { type: "call" }>,
+  apps: AppsOf
+): string => {
+  if ("connection" in step) {
+    return `${step.connection} · ${step.action}`;
+  }
+  if ("files" in step) {
+    return `${step.files} · ${step.action}`;
+  }
+  // An App's function by the path its permission names it by: the
+  // readable hint, never the ID people can't read.
+  if ("app" in step) {
+    const path = apps?.[step.app]?.functions[step.function];
+    return `${step.app} · ${path ?? step.function}`;
+  }
+  return `${"brain" in step ? step.brain : step.teammate} · ${step.action}`;
+};
+
 /** What a step does, as its literal fields say it. */
 const detailOf = (step: Step, apps: AppsOf): string | null => {
   switch (step.type) {
     case "call": {
-      if ("connection" in step) {
-        return `${step.connection} · ${step.action}`;
-      }
-      if ("files" in step) {
-        return `${step.files} · ${step.action}`;
-      }
-      // An App's function by the path its permission names it by: the
-      // readable hint, never the ID people can't read.
-      if ("app" in step) {
-        const path = apps?.[step.app]?.functions[step.function];
-        return `${step.app} · ${path ?? step.function}`;
-      }
-      return `${"brain" in step ? step.brain : step.teammate} · ${step.action}`;
+      return callDetail(step, apps);
     }
     case "generate": {
       return "ai";
@@ -95,6 +102,7 @@ const detailOf = (step: Step, apps: AppsOf): string | null => {
     }
     case "end":
     case "forEach":
+    case "repeat":
     case "if":
     case "try":
     case "value": {
@@ -120,7 +128,7 @@ const scopeName = (step: Step, kind: DiagramScope["kind"]): string | null => {
   if (kind === "then" && step.type === "if") {
     return step.case ?? null;
   }
-  return kind === "each" ? "item" : null;
+  return loopRoot(step.type) ?? null;
 };
 
 const tasksOf = (

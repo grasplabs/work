@@ -65,6 +65,7 @@ const kinds = {
   teammate: { icon: SoulIcon, group: "work" },
   if: { icon: SplitIcon, group: "next" },
   forEach: { icon: RepeatIcon, group: "next" },
+  repeat: { icon: RepeatIcon, group: "next" },
   try: { icon: ShieldAlertIcon, group: "next" },
   wait: { icon: ClockIcon, group: "next" },
   waitForEvent: { icon: BellIcon, group: "next" },

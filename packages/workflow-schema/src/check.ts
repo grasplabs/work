@@ -501,6 +501,7 @@ interface Place {
   readonly steps: ReadonlySet<string>;
   readonly error: boolean;
   readonly item: boolean;
+  readonly current: boolean;
   readonly output: boolean;
   readonly retrying: boolean;
 }
@@ -530,7 +531,7 @@ const refusalOf = (
   if (walk.stepIds.has(read.root)) {
     if (!walk.resultSteps.has(read.root)) {
       return {
-        message: `\`${read.root}\` has no result to read. Use a call, generate, decide, waitForEvent or value step, or a forEach with collect.`,
+        message: `\`${read.root}\` has no result to read. Use a call, generate, decide, waitForEvent or value step, or a forEach or repeat with collect.`,
         remedy: "Read the result of a step that has one.",
       };
     }
@@ -591,6 +592,7 @@ const checkExpressionAt = (
     state: true,
     error: place.error,
     item: place.item,
+    current: place.current,
     output: place.output,
   };
   const checked = checkExpression(expression.$expr, {
@@ -741,7 +743,7 @@ const checkCallDepth = (
       pointer,
       "workflow.arguments_too_deep",
       measure === "levels"
-        ? `A collected item can have at most ${most} levels, including its last value.`
+        ? `A workflow value here can have at most ${most} levels, including its last value.`
         : `Nests deeper than the ${most} objects and lists a call takes here.`,
       "Flatten it: its lists and objects, and those its expressions write."
     );
@@ -1417,6 +1419,48 @@ const checkTry = (
   }
 };
 
+const checkLoop = (
+  walk: Walk,
+  step: Extract<Step, { type: "forEach" | "repeat" }>,
+  pointer: string,
+  place: Place,
+  list: ListCheck
+): void => {
+  const inside: Place =
+    step.type === "repeat"
+      ? { ...place, current: true }
+      : { ...place, item: true };
+  if (step.type === "forEach") {
+    checkExpressionAt(walk, step.items, join(pointer, "items"), place);
+    if (step.while !== undefined) {
+      checkExpressionAt(walk, step.while, join(pointer, "while"), inside);
+    }
+  } else if (step.initial !== undefined) {
+    const at = join(pointer, "initial");
+    checkValue(walk, step.initial, at, place, false);
+    checkCallDepth(walk, step.initial, at, 2, "levels");
+  }
+  const afterDo = {
+    ...inside,
+    steps: list(step.do, join(pointer, "do"), inside),
+  };
+  if (step.type === "repeat") {
+    checkExpressionAt(walk, step.until, join(pointer, "until"), afterDo);
+    if (step.next !== undefined) {
+      const at = join(pointer, "next");
+      checkValue(walk, step.next, at, afterDo, false);
+      checkCallDepth(walk, step.next, at, 2, "levels");
+    }
+  }
+  if (step.collect !== undefined) {
+    const at = join(pointer, "collect");
+    checkValue(walk, step.collect, at, afterDo, false);
+    // The list adds one level to a value. Unlike the host's call
+    // template, expressionValue counts the leaf as a level too.
+    checkCallDepth(walk, step.collect, at, 3, "levels");
+  }
+};
+
 const checkStep = (
   walk: Walk,
   step: Step,
@@ -1511,26 +1555,9 @@ const checkStep = (
       checkTry(walk, step, pointer, place, list);
       break;
     }
-    case "forEach": {
-      checkExpressionAt(walk, step.items, join(pointer, "items"), place);
-      const inItem: Place = { ...place, item: true };
-      if (step.while !== undefined) {
-        checkExpressionAt(walk, step.while, join(pointer, "while"), inItem);
-      }
-      const afterDo = list(step.do, join(pointer, "do"), inItem);
-      if (step.collect !== undefined) {
-        const at = join(pointer, "collect");
-        checkValue(
-          walk,
-          step.collect,
-          at,
-          { ...inItem, steps: afterDo },
-          false
-        );
-        // The list adds one level to a value. Unlike the host's call
-        // template, expressionValue counts the leaf as a level too.
-        checkCallDepth(walk, step.collect, at, 3, "levels");
-      }
+    case "forEach":
+    case "repeat": {
+      checkLoop(walk, step, pointer, place, list);
       break;
     }
     case "raise": {
@@ -1795,6 +1822,7 @@ export const checkWorkflow = (
     steps: new Set(),
     error: false,
     item: false,
+    current: false,
     output: false,
     retrying: false,
   };

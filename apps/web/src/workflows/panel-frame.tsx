@@ -315,6 +315,7 @@ export const useStepKind = (): ((
       message: "Branch",
       context: "a workflow step that goes one way or another",
     }),
+    repeat: t`Repeat until done`,
     forEach: t({ message: "Loop", context: "a workflow step that repeats" }),
     wait: t({ message: "Wait", context: "a workflow step" }),
     waitForEvent: t({ message: "Wait for event", context: "a workflow step" }),

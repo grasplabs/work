@@ -186,6 +186,7 @@ export type ActionChoice =
         | "recall"
         | "if"
         | "forEach"
+        | "repeat"
         | "try"
         | "decide"
         | "wait"

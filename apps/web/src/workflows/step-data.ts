@@ -1,5 +1,5 @@
-import { isRecord } from "@grasp-os/shared/json";
-import { stepHasResult } from "@grasp-os/workflow-schema/format";
+import { canonicalText, isRecord } from "@grasp-os/shared/json";
+import { loopRoot, stepHasResult } from "@grasp-os/workflow-schema/format";
 
 import { calculationIn } from "./calculations.ts";
 import { namesApart, recordName } from "./canvas/step-words.ts";
@@ -448,31 +448,81 @@ const preparedType = (
   return { type: isWords ? text : undefined, maybe: false };
 };
 
-/** A loop's item: one by one its fields where its list says them, with what is inside each, and the whole. */
-const itemData = (
+/** Offer the whole loop value, each top-level field and any nested details. */
+const loopFields = (whole: StepData): StepData[] => [
+  ...Object.entries(fieldsIn(whole.type)).flatMap(([name, field]) => {
+    const part = partOf(whole, name, field);
+    return [part, ...detailsOf(part)];
+  }),
+  whole,
+];
+
+/** Keep the starting field names as hints even when a later turn can change their shape. */
+const cursorData = (
+  initial: StepData,
+  next: unknown,
+  before: readonly StepData[]
+): StepData[] => {
+  if (next === undefined || (isRecord(next) && next.$expr === "current")) {
+    return loopFields(initial);
+  }
+  // The outer cursor is shadowed. Body results and other unknown formulas
+  // cannot guarantee the starting shape on subsequent turns.
+  const following = preparedType(
+    next,
+    before.filter((item) => item.source.kind !== "current")
+  );
+  const same = (first: StepData, later: StepData | undefined) =>
+    first.type !== undefined &&
+    canonicalText(first.type) === canonicalText(later?.type);
+  const later = {
+    ...initial,
+    type: following.type,
+    kind: kindIn(following.type),
+    maybe: following.maybe,
+  };
+  if (!later.maybe && same(initial, later)) {
+    return loopFields(following.loose ? { ...initial, loose: true } : initial);
+  }
+  const fields = new Map(loopFields(later).map((item) => [item.name, item]));
+  return loopFields({ ...initial, maybe: true }).map((item) => {
+    const field = fields.get(item.name);
+    return same(item, field)
+      ? item
+      : {
+          ...item,
+          type: undefined,
+          kind: item.kind === field?.kind ? item.kind : undefined,
+        };
+  });
+};
+
+/** A loop's local value, including the fields known from its list or starting value. */
+const loopData = (
   loop: JsonRecord | undefined,
   before: readonly StepData[]
 ): StepData[] => {
   const list = isRecord(loop?.items) ? loop.items.$expr : undefined;
   const read = typeof list === "string" ? dataOf(before, list) : undefined;
-  const type = isRecord(read?.type?.item) ? read.type.item : undefined;
+  const item = isRecord(read?.type?.item) ? read.type.item : undefined;
+  const root = loopRoot(loop?.type) ?? "item";
+  const { type, maybe, loose } =
+    root === "current"
+      ? preparedType(loop?.initial, before)
+      : { type: item, maybe: mayMiss(item), loose: read?.loose };
   const whole: StepData = {
-    source: { kind: "item" },
-    expression: "item",
+    source: { kind: root },
+    expression: root,
     name: undefined,
-    ...(read?.loose === true ? { loose: true } : {}),
+    ...(loose === true ? { loose: true } : {}),
     kind: kindIn(type),
     also: [],
     type,
-    maybe: mayMiss(type),
+    maybe,
   };
-  return [
-    ...Object.entries(fieldsIn(type)).flatMap(([name, field]) => {
-      const part = partOf(whole, name, field);
-      return [part, ...detailsOf(part)];
-    }),
-    whole,
-  ];
+  return root === "current"
+    ? cursorData(whole, loop?.next, before)
+    : loopFields(whole);
 };
 
 /** What the loop's rule or collected value reads, with its own item in scope. */
@@ -486,9 +536,10 @@ const inLoop = (
     step: JsonRecord
   ) => StepData[]
 ): StepData[] => {
-  // Read the list before rebinding an outer loop's item.
-  const data = before.filter((each) => each.source.kind !== "item");
-  data.push(...itemData(loop, before));
+  // Resolve the starting value before rebinding an outer loop's name.
+  const root = loopRoot(loop.type);
+  const data = before.filter((each) => each.source.kind !== root);
+  data.push(...loopData(loop, before));
   if (collect && Array.isArray(loop.do)) {
     for (const step of loop.do) {
       if (isRecord(step) && stepHasResult(step)) {
@@ -552,7 +603,7 @@ const stepItems = (
         maybe: mayMiss(type),
       },
     ];
-  } else if (step.type === "forEach") {
+  } else if (loopRoot(step.type) !== undefined) {
     items = [
       collectedData(
         { ...base, type: undefined },
@@ -606,9 +657,15 @@ export const stepDataAt = (
   if (document === undefined) {
     return [];
   }
-  const loops = (stepId === null ? [] : stepAncestors(document, stepId))
-    .filter((step) => step.type === "forEach")
-    .toReversed();
+  const enclosing = (
+    stepId === null ? [] : stepAncestors(document, stepId)
+  ).findLast(
+    (step) => typeof step.id === "string" && loopRoot(step.type) !== undefined
+  );
+  const beforeLoop =
+    enclosing === undefined
+      ? []
+      : stepDataAt(document, String(enclosing.id), false, called);
   const readables: Readable[] = readablesAt(document, stepId);
   // Two steps of one name give data of the same names: only this tells it apart.
   const names = namesApart(
@@ -637,15 +694,10 @@ export const stepDataAt = (
             () => inLoop(step, before, true, itemsOf)
           );
     }
-    if (each.source.kind === "item") {
-      // The innermost loop's, whose list is read where that loop stands.
-      const [loop] = loops;
-      return itemData(
-        loop,
-        loop === undefined
-          ? []
-          : stepDataAt(document, String(loop.id), false, called)
-      );
+    if (each.source.kind === "item" || each.source.kind === "current") {
+      return loopRoot(enclosing?.type) === each.source.kind
+        ? loopData(enclosing, beforeLoop)
+        : beforeLoop.filter((item) => item.source.kind === each.source.kind);
     }
     if (each.source.kind === "error") {
       return [{ ...each, also: [], type: text, maybe: false }];
@@ -661,17 +713,29 @@ export const stepDataAt = (
       },
     ];
   };
-  // In the order they ran, as what a step prepares is what it read before.
-  const items: StepData[] = [];
+  const items = readables
+    .filter((each) => each.source.kind !== "step")
+    .flatMap((each) => itemsOf(each, []));
+  // A step outside this loop prepared its result before the loop rebound
+  // item or current. Keep that result and type only the local steps here.
+  const inherited = new Set<string>();
+  for (const item of beforeLoop) {
+    if (item.source.kind === "step") {
+      inherited.add(item.source.id);
+      items.push(item);
+    }
+  }
   for (const each of readables) {
-    items.push(...itemsOf(each, items));
+    if (each.source.kind === "step" && !inherited.has(each.source.id)) {
+      items.push(...itemsOf(each, items));
+    }
   }
   const loop =
     inside !== false && stepId !== null
       ? stepWithId(document, stepId)
       : undefined;
   const available =
-    loop?.type === "forEach"
+    loop !== undefined && loopRoot(loop.type) !== undefined
       ? inLoop(loop, items, inside === "collect", itemsOf)
       : items;
   return [

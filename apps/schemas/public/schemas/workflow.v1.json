@@ -1003,6 +1003,68 @@
               },
               "type": {
                 "type": "string",
+                "const": "repeat"
+              },
+              "initial": {
+                "$ref": "#/$defs/__schema2"
+              },
+              "do": {
+                "$ref": "#/$defs/__schema3"
+              },
+              "until": {
+                "type": "object",
+                "properties": {
+                  "$expr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "$expr"
+                ],
+                "additionalProperties": false
+              },
+              "next": {
+                "$ref": "#/$defs/__schema2"
+              },
+              "collect": {
+                "$ref": "#/$defs/__schema2"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "do",
+              "until"
+            ],
+            "additionalProperties": false,
+            "description": "Runs `do` at least once with `current` set to `initial` (default null). After each turn, optional `collect` keeps one value, then `until` stops the loop when truthy. Otherwise `next` replaces `current`, or it stays unchanged if `next` is omitted. All three can read `current` and results from `do`. Later steps read the ordered collection by the loop's ID. Each invocation may run 1,000 turns. All loops share 10,000 iterations per run. Exceeding either limit fails with workflow.loop_limit. The run's 1,000-step limit includes steps in every turn."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "if": {
+                "type": "object",
+                "properties": {
+                  "$expr": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "$expr"
+                ],
+                "additionalProperties": false
+              },
+              "state": {
+                "not": {}
+              },
+              "type": {
+                "type": "string",
                 "const": "wait"
               },
               "for": {

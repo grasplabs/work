@@ -272,7 +272,7 @@ A `workflow/1` document declares `$schema` as `https://joingrasp.app/schemas/wor
 
 - **Inputs and outputs.** Use [compact JSON value descriptors](/guides/project#the-definition) for `args`, `returns`, each parameter's `type` in `params` and each key in `state`. Parameters hold tunable values. State persists across runs.
 - **Bindings.** Declare resources by kind under `bindings` (`model`, `apps`, `teammates`, `connectors`, `decisions`, `events`, `files`, `brain`). Approval depends on the resource. An admin grants `call` for each App function. For [personal connection events](#waiting-for-a-connections-event), the owner must be an admin and approve the binding themselves. The default `brain` alias needs no binding or approval. A `teammates` binding needs no approval either.
-- **Steps.** Supported step types are `call` (connection action, App function, run file operation, Brain read or a Soul's draft), `generate` (model call), `decide` (human decision), `waitForEvent`, `wait`, `forEach`, `if`, `try`, `raise`, `end` and `value`.
+- **Steps.** Supported step types are `call` (connection action, App function, run file operation, Brain read or a Soul's draft), `generate` (model call), `decide` (human decision), `waitForEvent`, `wait`, `forEach`, `repeat`, `if`, `try`, `raise`, `end` and `value`.
 - **Finishing early.** An `end` step completes the run where it stands, inside any branch, loop, `try` or `catch`, and no later step runs. Use it for an expected outcome such as a declined or duplicate request, and `raise` for an error. Give it a `result` of the shape `returns` declares, for example `{ "id": "declined", "type": "end", "result": { "status": "declined" } }`, or leave `result` out when the workflow declares no `returns`. The run's trace shows which `end` it reached.
 - **Choosing a path.** An `if` step with a `case` names the path its `then` takes. To choose between more than two paths, put one `if` with its own `case` alone in the `else`, without an `if` field: the builder shows them as one choice, with a named path for each `case` and the last `else` as "Otherwise". The first condition that holds decides. Give the first step a `title` that names the choice. A `case` is a label and doesn't change the run.
 - **Preparing a value.** A `value` step works out a value that later steps read by its ID, such as a total, joined text or a fallback. `{ "id": "total", "type": "value", "value": { "$expr": "args.net + args.tax" } }` is read as `total`. It calls nothing, doesn't count toward the step limit and never appears in a run's trace. A `value` skipped by its `if` is `null`.
@@ -471,11 +471,61 @@ For example, with a model binding and a list of invoices in `args.invoices`, the
 
 An empty list or a `while` that stops immediately gives `[]`. If the loop's `if` skips it, its result is `null`. Without `collect`, the loop has no result.
 
+### Paginate or poll with repeat
+
+Use `forEach` when you already have a list. Use `repeat` when the next page or the decision to continue depends on the last response. Each turn runs `do`, saves `collect` if present, then checks `until`. A truthy result ends the loop, including that last turn in the collection. Otherwise `next` becomes `current` for the next turn. Without `next`, the value stays the same.
+
+For example, suppose your `shop` connection accepts a null cursor for the first page and returns `items` and `nextCursor`. The starting value `initial` defaults to `null`. Use the action and cursor fields your connector declares.
+
+```json
+{
+  "id": "pages",
+  "type": "repeat",
+  "initial": null,
+  "do": [
+    {
+      "id": "page",
+      "type": "call",
+      "connection": "shop",
+      "action": "orders.list",
+      "args": { "cursor": { "$expr": "current" } }
+    }
+  ],
+  "collect": { "$expr": "page.items" },
+  "until": { "$expr": "!page.nextCursor" },
+  "next": { "$expr": "page.nextCursor" }
+}
+```
+
+A later step can read `pages.flat()` for all orders. To process each page as it arrives, put a `forEach` over `page.items` inside `do`. Its `item` and the page's `current` are both available. A nested `repeat` can read the outer `current` in `initial`, then has its own.
+
+For polling, wait between checks. This example checks an export once a minute until it succeeds or fails.
+
+```json
+{
+  "id": "poll",
+  "type": "repeat",
+  "do": [
+    { "id": "pause", "type": "wait", "for": "1 minute" },
+    {
+      "id": "job",
+      "type": "call",
+      "connection": "shop",
+      "action": "exports.get",
+      "args": { "id": { "$expr": "args.exportId" } }
+    }
+  ],
+  "until": { "$expr": "job.status === 'done' || job.status === 'failed'" }
+}
+```
+
+Only `collect`, `until` and `next` can read the completed turn's top-level step results. As with `forEach`, the loop gives a result only with `collect`. If its `if` skips it, the result is `null` and no turn runs.
+
 ### Expressions and execution limits
 
 Any value passed by a step can be a JavaScript expression wrapped as `{ "$expr": "invoice.total > params.limit" }`.
 
-- **Readable roots.** Expressions read `args`, `params`, `state`, `run` (`run.id` and `run.startedAt` in epoch milliseconds so scheduled runs compute dates deterministically without a clock), `inbox.<events>` (reply-to address for an inbound email event binding), earlier step results by step ID, `item` inside `forEach`, `error` inside `catch`, and `output` inside a step's `state` write.
+- **Readable roots.** Expressions read `args`, `params`, `state`, `run` (`run.id` and `run.startedAt` in epoch milliseconds so scheduled runs compute dates deterministically without a clock), `inbox.<events>` (reply-to address for an inbound email event binding), earlier step results by step ID, `item` inside `forEach`, `current` inside `repeat`, `error` inside `catch`, and `output` inside a step's `state` write.
 - **Allowed operations.** Expressions are read-only. They cannot access prototypes (`constructor`, `prototype`, `__proto__`), use computed bracket keys like `lines[index]`, or keep a function as a value. Call built-ins directly by name. You cannot spread arguments into a call.
 - **Lists.** Use `map`, `filter`, `some`, `every`, `find`, `findIndex` or `flatMap` with an expression like `(line, index) => line.total`. The callback receives the item, its index and the whole list. Omit any trailing parameters you don’t need. `flat()` removes one level of nesting and `flatMap` flattens the mapped results by one level. `toSorted()` sorts a copy as text. For numbers use `toSorted((a, b) => a - b)`. `toReversed()` reverses a copy. Use `reduce` with an initial value, as in `args.lines.reduce((sum, line) => sum + line.amount, 0)`. An empty list gives the initial value. After the accumulator and item, the callback can also take the index and the whole list.
 - **Text.** Use `replace` for the first match and `replaceAll` for every match, with a search string and replacement text. Use `String(args.invoiceNumber).padStart(6, "0")` for leading zeros or `padEnd` for trailing padding. Both text and lists support `slice`, `indexOf` and `lastIndexOf`.
@@ -546,7 +596,7 @@ The step takes the action `draft`.
 - **The run's person asks.** The Soul gets the work from the person the run acts for, and the draft says that a workflow asked on their behalf. It is under the rule for giving it work on its page. Any colleague may, so there is nothing to grant. A run for someone who isn't a colleague fails with `workflow.teammate_no_person`.
 - **Who checks it must be allowed to read it.** The Soul's owner and their backup read what the step hands over. Each must be able to read the workflow's sources, such as a personal mailbox that starts it, or the step fails with `workflow.teammate_may_not_read`. Whoever takes the Soul over later sees the draft only if they can read them too. What someone types to start the workflow goes to the desk as it is.
 - **The Soul must be at work.** A workflow that names a paused or deleted Soul can't be tested or published. If the Soul is paused later the step fails with `teammate.paused`, and if it is deleted with `workflow.teammate_unavailable`. An address outside the company needs a Soul whose owner lets it write outside.
-- **One draft per step.** A retry, a resume or a replay answers the draft made the first time. Each draft counts as one of the run's AI requests. In a `forEach`, each item gets its own.
+- **One draft per step.** A retry, a resume or a replay answers the draft made the first time. Each draft counts as one of the run's AI requests. In a loop, each iteration gets its own.
 - **Test runs ask nobody.** They answer the step with your sample and leave the desk alone.
 
 A workflow that answers incoming mail asks for a draft for every mail that starts it. Each trigger starts at most 60 runs an hour, and the Soul's owner can pause it at any time.
@@ -672,19 +722,19 @@ Grasp generates `ctx.apps.notes.notes.create({ title: args.title }, { step: "mad
 
 ## Limits
 
-| Limit                                               | Maximum    |
-| --------------------------------------------------- | ---------- |
-| Input or result of one step, as JSON                | 1 MiB      |
-| Time for one attempt at a step                      | 60 seconds |
-| CPU time of one attempt                             | 30 seconds |
-| Failed attempts at one step                         | 5          |
-| Steps in one run                                    | 1,000      |
-| Items in one `forEach` list                         | 1,000      |
-| Items visited across all loops                      | 10,000     |
-| Model calls in one run                              | 100        |
-| Runs below the first run, at any depth              | 100        |
-| Levels of runs below each other, the first included | 8          |
-| Working time of one run                             | 30 minutes |
-| Age of the first run and all runs below it          | 365 days   |
+| Limit                                                | Maximum    |
+| ---------------------------------------------------- | ---------- |
+| Input or result of one step, as JSON                 | 1 MiB      |
+| Time for one attempt at a step                       | 60 seconds |
+| CPU time of one attempt                              | 30 seconds |
+| Failed attempts at one step                          | 5          |
+| Steps in one run                                     | 1,000      |
+| Items in one `forEach` list or turns in one `repeat` | 1,000      |
+| Iterations across all loops                          | 10,000     |
+| Model calls in one run                               | 100        |
+| Runs below the first run, at any depth               | 100        |
+| Levels of runs below each other, the first included  | 8          |
+| Working time of one run                              | 30 minutes |
+| Age of the first run and all runs below it           | 365 days   |
 
 When a run sends an email through a Microsoft 365 or Google connection and that email triggers another run, the new run counts as below it if Grasp can match the email to the run that sent it. Any other triggered run starts with limits of its own, such as one started by a new file, by mail from a connector made from a URL, or by an email Grasp can't match. Don't rely on these limits to stop a loop. The first run and all runs below it share the limits on runs, levels and age, and age counts from the first run's start. Runs of one workflow triggered below the same first run also share one allowance of working time and one of model calls. Sleeps, event waits and decisions count toward age, not working time. A step that calls an App's function is also held to [that function's limits](/guides/server-functions#limits). Keep large content in run files and pass their references between steps.

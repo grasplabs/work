@@ -329,6 +329,24 @@ describe("the way a test's run took", () => {
     });
   });
 
+  it("draws a repeat through its next turn and on to the following step", () => {
+    const tasks = [
+      step("poll", "repeat", [scope("each", [step("check")])]),
+      step("file"),
+    ];
+    expect(pathOf(tasks, ["check", "check", "file"])).toMatchObject({
+      lines: [
+        "__start__ - poll",
+        "poll poll/0 check",
+        "check - poll/next",
+        "poll poll/1 file",
+        "file - __end__",
+      ],
+      branches: ["poll/0", "poll/1"],
+      finished: true,
+    });
+  });
+
   it("shows a loop entered, its next item and its way on, but no way inside it, whose items may differ", () => {
     const tasks = [
       each("loop", [

@@ -1284,6 +1284,82 @@ describe("a step's data, as rules and among words", () => {
     });
   });
 
+  it("warns about writes unless every way past a repeat needs a yes", () => {
+    const approve = { ...draftWith([]).steps[2] };
+    const poll = {
+      id: "poll",
+      type: "repeat",
+      do: [],
+      until: { $expr: "approve.approved" },
+    };
+    const other = { ...poll, id: "other" };
+    const condition = { $expr: "args.urgent" };
+    const branch = { id: "choose", type: "if", condition };
+    // The same repeat on both paths requires a yes even after they rejoin.
+    const both = when("args.urgent", [poll], [other]);
+    const cases = {
+      yes: poll,
+      timedYes: {
+        ...poll,
+        until: { $expr: "approve.timedOut === false && approve.approved" },
+      },
+      timeout: {
+        ...poll,
+        until: { $expr: "approve.approved || approve.timedOut" },
+      },
+      declined: { ...poll, until: { $expr: "!approve.approved" } },
+      guarded: { ...poll, if: condition },
+      // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+      noElse: { ...branch, then: [poll] },
+      emptyElse: when("args.urgent", [poll]),
+      otherWay: when("args.urgent", [poll], [ask("other")]),
+      both,
+      guardedBranch: { ...both, if: condition },
+      caught: tryOf([poll], "try"),
+      bothTried: { ...tryOf([poll], "try"), catch: { do: [other] } },
+      emptyList: loopOf([poll]),
+      firstTurn: { ...poll, until: { $expr: "true" }, do: [other] },
+    };
+    const warnings = Object.entries(cases).flatMap(([name, step]) => {
+      const source = JSON.stringify({
+        ...draftWith([]),
+        steps: [approve, step, writes("send")],
+      });
+      return followingSteps(source, "approve").unheld.map(
+        (id) => `${name}: ${id}`
+      );
+    });
+    expect(warnings).toStrictEqual([
+      "timeout: send",
+      "declined: send",
+      "guarded: send",
+      "noElse: send",
+      "emptyElse: send",
+      "otherWay: send",
+      "guardedBranch: send",
+      "caught: send",
+      "emptyList: send",
+    ]);
+  });
+
+  it("checks writes on the first turn against the starting cursor alone", () => {
+    const steps = [
+      draftWith([]).steps[2],
+      {
+        id: "poll",
+        type: "repeat",
+        initial: { send: true, done: false },
+        do: [writes("send", { if: { $expr: "current.send" } })],
+        until: { $expr: "current.done" },
+        next: { send: { $expr: "approve.approved" }, done: true },
+      },
+    ];
+    expect(
+      followingSteps(JSON.stringify({ ...draftWith([]), steps }), "approve")
+        .unheld
+    ).toStrictEqual(["send"]);
+  });
+
   it("tells the actions no answer holds back from those one does, also by a rule it can't read", () => {
     const approve = { ...draftWith([]).steps[2] };
     const stop = {
@@ -1316,6 +1392,80 @@ describe("a step's data, as rules and among words", () => {
           ]),
           collect: { $expr: yes },
         },
+      ],
+      repeatAfter: [
+        approve,
+        {
+          id: "poll",
+          type: "repeat",
+          do: [pay],
+          until: { $expr: yes },
+          next: { $expr: yes },
+          collect: { $expr: yes },
+        },
+      ],
+      otherWay: [
+        approve,
+        when(
+          urgent,
+          [{ id: "poll", type: "repeat", do: [], until: { $expr: yes } }],
+          [pay]
+        ),
+      ],
+      askedInside: [
+        {
+          id: "poll",
+          type: "repeat",
+          do: [approve, writes("record")],
+          until: { $expr: "approve.approved" },
+        },
+        pay,
+      ],
+      askedBefore: [
+        approve,
+        {
+          id: "poll",
+          type: "repeat",
+          do: [writes("record")],
+          until: { $expr: "approve.approved" },
+        },
+        pay,
+      ],
+      byState: [
+        approve,
+        {
+          id: "poll",
+          type: "repeat",
+          do: [
+            writes("record", {
+              state: { seen: { $expr: "(state.seen ?? 0) + 1" } },
+            }),
+            when("state.seen > 1", [pay]),
+          ],
+          until: { $expr: yes },
+        },
+      ],
+      byCursor: [
+        approve,
+        {
+          id: "poll",
+          type: "repeat",
+          initial: { $expr: yes },
+          do: [when("current", [pay])],
+          until: { $expr: "true" },
+        },
+      ],
+      byNext: [
+        approve,
+        {
+          id: "poll",
+          type: "repeat",
+          next: { $expr: yes },
+          do: [],
+          until: { $expr: "current" },
+          collect: { $expr: "current" },
+        },
+        when("poll.some(row => row)", [pay]),
       ],
       tried: [approve, tryOf([pay], "try")],
       caught: [tryOf([approve, when(yes, [], [stop])], "try"), pay],
@@ -1423,6 +1573,11 @@ describe("a step's data, as rules and among words", () => {
       "onlyLate: pay",
       "looped: pay",
       "collectedAfter: pay",
+      "repeatAfter: pay",
+      "otherWay: pay",
+      "askedInside: record",
+      "askedBefore: record",
+      "byState: record",
       "tried: pay",
       "caught: pay",
       "caughtAfter: pay",

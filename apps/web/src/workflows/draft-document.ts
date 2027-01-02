@@ -309,11 +309,18 @@ export const stepWithId = (
   id: string
 ): JsonRecord | undefined => allSteps(document).find((step) => step.id === id);
 
-/** The steps that hold step `id`, from the outside in. */
-export const stepAncestors = (document: JsonRecord, id: string): JsonRecord[] =>
-  allSteps(document).filter(
-    (step) => step.id !== id && stepsIn([step]).some((each) => each.id === id)
-  );
+/** Follow the first matching step, as stepWithId does even in a draft with duplicate IDs. */
+export const stepAncestors = (
+  document: JsonRecord,
+  id: string
+): JsonRecord[] => {
+  const target = stepWithId(document, id);
+  return target === undefined
+    ? []
+    : allSteps(document).filter(
+        (step) => step !== target && stepsIn([step]).includes(target)
+      );
+};
 
 /** `value` with each of its expressions as `change` writes it. */
 export const withExpressions = (

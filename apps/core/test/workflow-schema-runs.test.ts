@@ -2,7 +2,14 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { valueDepth } from "@grasp-os/shared/value-depth";
 import { workflowErrors } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+} from "vite-plus/test";
 
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
@@ -206,7 +213,7 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
     sealed = await sealedWorkflow();
   });
 
-  afterAll(endLiveResourceRuns);
+  afterEach(endLiveResourceRuns);
 
   it("runs a wait, a connector call, an agent, an if and a try as sealed, refusing nothing", async () => {
     await answeringProvider(() => hello, { models: [allowedModel] });
@@ -430,6 +437,294 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
       tampered: [],
     });
   });
+
+  it("resumes pagination at the next call and collects the last page before stopping", async () => {
+    const { source, sealed: withTable } = await generated(
+      [
+        {
+          id: "pages",
+          type: "repeat",
+          initial: "first",
+          do: [
+            {
+              id: "page",
+              type: "value",
+              value: {
+                items: { $expr: 'current === "first" ? ["a"] : ["b", "c"]' },
+                nextCursor: { $expr: 'current === "first" ? "last" : null' },
+              },
+            },
+            {
+              id: "rows",
+              type: "forEach",
+              items: { $expr: "page.items" },
+              do: [
+                {
+                  id: "notify",
+                  type: "call",
+                  connection: "mail",
+                  action: "mail.send",
+                  args: {
+                    to: { $expr: "item" },
+                    subject: { $expr: '"cursor " + current' },
+                  },
+                },
+              ],
+              collect: { $expr: "item + ':' + typeof notify.messageId" },
+            },
+            {
+              id: "copy",
+              type: "repeat",
+              initial: { $expr: "current" },
+              do: [],
+              until: { $expr: "true" },
+              collect: { $expr: "current" },
+              next: { $expr: "current.missing.value" },
+            },
+          ],
+          until: { $expr: "!page.nextCursor" },
+          next: { $expr: "page.nextCursor" },
+          collect: { cursor: { $expr: "copy" }, sent: { $expr: "rows" } },
+        },
+      ],
+      { schema: { kind: "json" }, value: { $expr: "pages" } }
+    );
+    const runId = await waitingRun(sealed);
+    const journal = new Map<string, Journaled>();
+    const second = "notify:task@1";
+    const first = await ranAs(runId, source, {
+      engine: evictedBefore(journalingEngine(journal, []), second),
+      sealed: withTable,
+    });
+    const resumed: string[] = [];
+    const replay = await ranAs(runId, source, {
+      engine: journalingEngine(journal, resumed),
+      sealed: withTable,
+    });
+    const { sent } = await sealed.mail.did();
+    expect({
+      first: first.tampered,
+      replay,
+      resumed,
+      sent: sent.filter(({ subject }) => subject.startsWith("cursor ")),
+    }).toStrictEqual({
+      first: [],
+      replay: {
+        ended: [
+          { cursor: ["first"], sent: ["a:string"] },
+          { cursor: ["last"], sent: ["b:string", "c:string"] },
+        ],
+        tampered: [],
+      },
+      resumed: [second, "notify:task@2", "workflow:output"],
+      sent: [
+        { to: "a", subject: "cursor first" },
+        { to: "b", subject: "cursor last" },
+        { to: "c", subject: "cursor last" },
+      ],
+    });
+  });
+
+  it("waits between polls without a cursor and skips a guarded loop entirely", async () => {
+    const answers = ["pending", "ready"];
+    await answeringProvider(
+      () => ({
+        ...hello,
+        text: JSON.stringify({ line: answers.shift() }),
+      }),
+      { models: [allowedModel] }
+    );
+    const { source, sealed: withTable } = await generated(
+      [
+        ...almostAllItems(),
+        {
+          id: "unused",
+          type: "repeat",
+          if: { $expr: "false" },
+          do: [],
+          until: { $expr: "false" },
+          collect: 1,
+        },
+        {
+          id: "poll",
+          type: "repeat",
+          if: { $expr: "true" },
+          do: [
+            { id: "pause", type: "wait", for: "1 minute" },
+            {
+              id: "status",
+              type: "generate",
+              instructions: "Check progress.",
+              input: {},
+              returns: greeting,
+            },
+          ],
+          until: { $expr: 'status.line === "ready"' },
+          collect: {
+            value: { $expr: "current" },
+            status: { $expr: "status.line" },
+          },
+        },
+      ],
+      {
+        schema: { kind: "json" },
+        value: { skipped: { $expr: "unused" }, poll: { $expr: "poll" } },
+      }
+    );
+    const journal = new Map<string, Journaled>();
+    const ran = await ranAs(await waitingRun(sealed), source, {
+      engine: journalingEngine(journal, []),
+      sealed: withTable,
+    });
+    expect(ran).toStrictEqual({
+      ended: {
+        skipped: null,
+        poll: [
+          { value: null, status: "pending" },
+          { value: null, status: "ready" },
+        ],
+      },
+      tampered: [],
+    });
+    expect(
+      [...journal.keys()].filter((key) => key.startsWith("pause:"))
+    ).toStrictEqual(["pause:task", "pause:task@1"]);
+  });
+
+  it("collects the full allowance on every invocation of a repeat", async () => {
+    const { source, sealed: withTable } = await generated(
+      [
+        {
+          id: "batches",
+          type: "forEach",
+          items: items(2),
+          do: [
+            {
+              id: "pages",
+              type: "repeat",
+              initial: 1,
+              do: [],
+              next: { $expr: "current + 1" },
+              until: {
+                $expr: `current === ${platformLimits.workflowCollectionItems}`,
+              },
+              collect: { $expr: "current" },
+            },
+          ],
+          collect: { $expr: "pages.length" },
+        },
+      ],
+      { schema: { kind: "json" }, value: { $expr: "batches" } }
+    );
+    const ran = await ranAs(await waitingRun(sealed), source, {
+      engine: retryingEngine(),
+      sealed: withTable,
+    });
+    expect(ran).toStrictEqual({
+      ended: [
+        platformLimits.workflowCollectionItems,
+        platformLimits.workflowCollectionItems,
+      ],
+      tampered: [],
+    });
+  });
+
+  it.each([
+    {
+      limit: "one repeat",
+      before: [],
+      until: `current === ${platformLimits.workflowCollectionItems}`,
+    },
+    { limit: "all loops", before: almostAllItems(), until: "current === 2" },
+  ])(
+    "ends the run beyond the iteration limit for $limit even inside a try",
+    async ({ before, until }) => {
+      const { source, sealed: withTable } = await generated([
+        ...before,
+        {
+          id: "attempt",
+          type: "try",
+          try: [
+            {
+              id: "pages",
+              type: "repeat",
+              do: [],
+              initial: 0,
+              until: { $expr: until },
+              next: { $expr: "current + 1" },
+            },
+          ],
+          catch: {},
+        },
+      ]);
+      const ran = await ranAs(await waitingRun(sealed), source, {
+        engine: retryingEngine(),
+        sealed: withTable,
+      });
+      expect(ran).toMatchObject({ ended: "workflow.loop_limit", tampered: [] });
+    }
+  );
+
+  // Each branch is 524,287 entries and fits on its own. No expression
+  // reads the assembled pair again, so only the assignment can reject it.
+  const branch = {
+    $expr: `${items(18).$expr}.reduce((tree, n) => [tree, tree], JSON.parse("0"))`,
+  };
+
+  it.each([
+    {
+      limit: "depth",
+      cursor: { next: { prev: { $expr: "current" } } },
+      until: "false",
+    },
+    {
+      limit: "entries",
+      cursor: { next: [{ $expr: "current" }, { $expr: "current" }] },
+      until: "false",
+    },
+    {
+      limit: "initial entries",
+      cursor: { initial: [branch, branch] },
+      until: "true",
+    },
+    {
+      limit: "next entries",
+      cursor: { next: [branch, branch] },
+      until: "current !== null",
+    },
+  ])(
+    "catches a cursor exceeding the limit on $limit",
+    async ({ cursor, until }) => {
+      const { source, sealed: withTable } = await generated(
+        [
+          {
+            id: "attempt",
+            type: "try",
+            try: [
+              {
+                id: "pages",
+                type: "repeat",
+                do: [],
+                until: { $expr: until },
+                ...cursor,
+              },
+            ],
+            catch: {
+              do: [
+                { id: "caught", type: "end", result: { $expr: "error.code" } },
+              ],
+            },
+          },
+        ],
+        { schema: { kind: "string" }, value: "finished" }
+      );
+      const ran = await ranAs(await waitingRun(sealed), source, {
+        engine: retryingEngine(),
+        sealed: withTable,
+      });
+      expect(ran).toStrictEqual({ ended: "expression.failed", tampered: [] });
+    }
+  );
 
   it("catches a value that exceeds the depth limit only when the outer loop collects it", async () => {
     const { source, sealed: withTable } = await generated(

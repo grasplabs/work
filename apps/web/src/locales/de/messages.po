@@ -8921,6 +8921,10 @@ msgctxt "a step's state"
 msgid "current step"
 msgstr "aktueller Schritt"
 
+#: src/workflows/insert-data.tsx
+msgid "Current value"
+msgstr "Aktueller Wert"
+
 #: src/workflows/schedule-fields.tsx
 msgctxt "how often a schedule runs"
 msgid "Custom"
@@ -10499,6 +10503,10 @@ msgstr "Jede Ausführung startet mit Absender, Betreff, Nachricht und erstem Anh
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around."
 msgstr "Jeder Schritt ist eine Schaltfläche: Mit den Pfeiltasten gelangen Sie zum nächstgelegenen Schritt in dieser Richtung, mit Enter öffnen Sie ihn. Plus und Minus zoomen, 0 kehrt zur vollen Größe zurück. Ziehen Sie den Hintergrund oder scrollen Sie, um sich zu bewegen."
+
+#: src/workflows/canvas/kind-words.ts
+msgid "Each turn"
+msgstr "Jeder Durchlauf"
 
 #: src/errors/error-words.ts
 msgid "Each use of this action costs your company money, and it isn't set to ask first, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors, so that it asks each time."
@@ -15402,6 +15410,10 @@ msgstr "Deals, Meetings und Aufgaben aktuell halten"
 msgid "Keep from each item"
 msgstr "Von jedem Element behalten"
 
+#: src/workflows/kind-parts.tsx
+msgid "Keep from each turn"
+msgstr "Aus jedem Durchlauf behalten"
+
 #: src/brain/forget.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/workflows/step-inspector.tsx
@@ -15453,6 +15465,10 @@ msgstr "Das Behalten dessen, was ein Agent über eine Verbindung gelesen hat, is
 #: src/workflows/step-inspector.tsx
 msgid "Keeps a list"
 msgstr "Behält eine Liste"
+
+#: src/workflows/kind-parts.tsx
+msgid "Keeps the current value."
+msgstr "Behält den aktuellen Wert bei."
 
 #: src/workflows/kind-parts.tsx
 msgid "Keeps the file in"
@@ -17765,7 +17781,6 @@ msgstr "Weiter"
 msgid "next {day}"
 msgstr "nächstes Mal {day}"
 
-#: src/workflows/canvas/canvas-drawing.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Next item"
 msgstr "Nächstes Element"
@@ -17830,6 +17845,14 @@ msgstr "nächstes Mal heute"
 #: src/teammates/routine-when.ts
 msgid "next tomorrow"
 msgstr "nächstes Mal morgen"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgid "Next turn"
+msgstr "Nächster Durchlauf"
+
+#: src/workflows/kind-parts.tsx
+msgid "Next value"
+msgstr "Nächster Wert"
 
 #: src/home/mail/mail-actions.tsx
 msgid "Next week"
@@ -22544,6 +22567,10 @@ msgstr "Schlüssel entfernen"
 msgid "Remove link"
 msgstr "Link entfernen"
 
+#: src/workflows/kind-parts.tsx
+msgid "Remove next value"
+msgstr "Nächsten Wert entfernen"
+
 #: src/frame/ui-words.tsx
 msgid "Remove picture"
 msgstr "Bild entfernen"
@@ -22559,6 +22586,10 @@ msgstr "Bereich {position}, {name}, entfernen"
 #: src/apps/field-editor.tsx
 msgid "Remove spaces at the start and end"
 msgstr "Leerzeichen am Anfang und Ende entfernen"
+
+#: src/workflows/kind-parts.tsx
+msgid "Remove starting value"
+msgstr "Startwert entfernen"
 
 #: src/apps/app-data-model.tsx
 msgid "Remove table"
@@ -22783,6 +22814,17 @@ msgctxt "what the Brain remembers about something"
 msgid "Renewal date"
 msgstr "Verlängerungsdatum"
 
+#: src/workflows/canvas/action-picker.tsx
+#: src/workflows/canvas/kind-words.ts
+#: src/workflows/panel-frame.tsx
+msgid "Repeat until done"
+msgstr "Bis zum Abschluss wiederholen"
+
+#: src/workflows/canvas/action-picker.tsx
+msgctxt "words a workflow step is searched by, apart by spaces"
+msgid "repeat while until paginate cursor poll loop"
+msgstr "wiederholen solange bis Seiten blättern Cursor abfragen Schleife"
+
 #: src/workflows/schedule-fields.tsx
 msgid "Repeats"
 msgstr "Wiederholung"
@@ -22790,6 +22832,11 @@ msgstr "Wiederholung"
 #: src/workflows/canvas/action-picker.tsx
 msgid "Repeats its steps for every item."
 msgstr "Wiederholt seine Schritte für jedes Element."
+
+#: src/workflows/canvas/action-picker.tsx
+#: src/workflows/canvas/kind-words.ts
+msgid "Repeats its steps until a rule is met."
+msgstr "Wiederholt die Schritte, bis eine Regel erfüllt ist."
 
 #: src/frame/ui-words.tsx
 msgctxt "a saved key"
@@ -23710,6 +23757,10 @@ msgstr "Läuft von selbst"
 #: src/workflows/files-and-apps.tsx
 msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
 msgstr "Ausführungen der Version {otherVersion} schlagen fehl, sobald sie {alias} wieder verwenden. Andere Versionen behalten ihren Zugriff."
+
+#: src/workflows/canvas/step-summaries.ts
+msgid "Runs once"
+msgstr "Wird einmal ausgeführt"
 
 #: src/workflows/step-inspector.tsx
 msgid "Runs only sometimes"
@@ -26361,6 +26412,10 @@ msgstr "Automatisch starten"
 msgid "Start the run"
 msgstr "Ausführung starten"
 
+#: src/workflows/kind-parts.tsx
+msgid "Start with"
+msgstr "Beginnen mit"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat, named for it"
 msgid "Start: “{title}”"
@@ -26449,6 +26504,10 @@ msgstr "Startet, wenn in einem verbundenen Konto etwas passiert, etwa wenn eine 
 #: src/workflows/calculation-field.tsx
 msgid "Starts with"
 msgstr "Beginnt mit"
+
+#: src/workflows/kind-parts.tsx
+msgid "Starts with no value."
+msgstr "Beginnt ohne Wert."
 
 #: src/workflows/formula-editor.tsx
 msgid "Starts with these words"
@@ -26641,6 +26700,10 @@ msgstr "Stoppen und fragen"
 #: src/workflows/kind-parts.tsx
 msgid "Stop keeping values"
 msgstr "Keine Werte mehr behalten"
+
+#: src/workflows/kind-parts.tsx
+msgid "Stop repeating when"
+msgstr "Wiederholung beenden, wenn"
 
 #: src/drafts/sharing.tsx
 #: src/teammates/share.tsx
@@ -30314,6 +30377,10 @@ msgid "This run no longer exists."
 msgstr "Diese Ausführung gibt es nicht mehr."
 
 #: src/errors/error-words.ts
+msgid "This run reached a loop limit. Ask Grasp in the chat to split the work into smaller runs."
+msgstr "Diese Ausführung hat ein Schleifenlimit erreicht. Bitten Sie Grasp im Chat, die Arbeit auf kleinere Ausführungen aufzuteilen."
+
+#: src/errors/error-words.ts
 msgid "This run stopped because it no longer has access to something it uses."
 msgstr "Diese Ausführung wurde gestoppt, weil sie keinen Zugriff mehr auf etwas hat, das sie nutzt."
 
@@ -30332,10 +30399,6 @@ msgstr "Diese Ausführung wurde gestoppt, weil sie die höchste Zahl an Schritte
 #: src/errors/error-words.ts
 msgid "This run stopped because what it was waiting for didn't arrive in time."
 msgstr "Diese Ausführung wurde gestoppt, weil das, worauf sie gewartet hat, nicht rechtzeitig kam."
-
-#: src/errors/error-words.ts
-msgid "This run visited too many items across its loops. Ask Grasp in the chat to split the work into smaller runs."
-msgstr "Diese Ausführung hat in allen Schleifen zusammen zu viele Elemente durchlaufen. Bitten Sie Grasp im Chat, die Arbeit auf kleinere Ausführungen aufzuteilen."
 
 #: src/errors/error-words.ts
 msgid "This run was stopped by a Grasp update. Start the workflow again."
@@ -30575,6 +30638,10 @@ msgstr "Dieses Tool liest nur, deshalb kann es bei Ihrer eigenen Verbindung auf 
 #: src/errors/error-words.ts
 msgid "This trigger no longer exists or is turned off."
 msgstr "Diesen Auslöser gibt es nicht mehr, oder er ist ausgeschaltet."
+
+#: src/workflows/insert-data.tsx
+msgid "This turn"
+msgstr "Dieser Durchlauf"
 
 #: src/errors/error-words.ts
 msgid "This upload can't go on. Choose the file again to upload it."
@@ -31736,6 +31803,10 @@ msgstr "Lesezeichen entfernen"
 #: src/onboarding/leads-step.tsx
 msgid "Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first."
 msgstr "Entfernen Sie das Häkchen bei allen, die nicht interviewt werden sollen. Markieren Sie die Leitung jedes Teams: Leitungen werden zuerst interviewt."
+
+#: src/workflows/canvas/step-summaries.ts
+msgid "Until {condition}"
+msgstr "Bis {condition}"
 
 #: src/workflows/canvas/step-summaries.ts
 msgid "Until {date}"
@@ -34080,6 +34151,10 @@ msgstr "Innerhalb einer Stunde nach dem Schritt davor"
 #: src/brain/memory-words.tsx
 msgid "Without a name"
 msgstr "Ohne Namen"
+
+#: src/workflows/kind-parts.tsx
+msgid "Without a rule, the steps run once."
+msgstr "Ohne Regel werden die Schritte einmal ausgeführt."
 
 #: src/teammates/company.tsx
 msgid "Without a team"

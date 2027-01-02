@@ -35,6 +35,42 @@ const mailing = (id: string, subject: unknown = "x") => ({
 });
 
 describe("an expression's guards", () => {
+  it("keeps outer cursor guards only for the initial value of a nested repeat", () => {
+    const document = followedBy({
+      id: "pages",
+      type: "repeat",
+      if: { $expr: "args.deadline > 0" },
+      until: { $expr: "true" },
+      do: [
+        {
+          id: "parts",
+          type: "repeat",
+          if: { $expr: "current.ready" },
+          initial: { $expr: "current.start" },
+          do: [{ id: "part", type: "value", value: { $expr: "current" } }],
+          next: { $expr: "part.next" },
+          until: { $expr: "part.done" },
+          collect: { $expr: "part" },
+        },
+      ],
+    });
+    const base = "/steps/5/do/0";
+    const fields = ["initial", "do/0/value", "next", "until", "collect"];
+    const outer = "args.deadline > 0";
+    expect(
+      guardsAt(
+        document,
+        fields.map((key) => `${base}/${key}`)
+      )
+    ).toStrictEqual({
+      [`${base}/initial`]: [outer, "current.ready"],
+      [`${base}/do/0/value`]: [outer],
+      [`${base}/next`]: [outer, "!(part.done\n)"],
+      [`${base}/until`]: [outer],
+      [`${base}/collect`]: [outer],
+    });
+  });
+
   it("types collected values under the current item's guards", () => {
     const document = followedBy({
       id: "pages",

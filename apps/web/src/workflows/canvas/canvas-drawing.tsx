@@ -1,6 +1,5 @@
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { CheckIcon, Icon, RepeatIcon } from "@grasp-os/ui/lib/icons";
-import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
@@ -89,10 +88,15 @@ export const Stages = ({
   });
 };
 
-/** Where a loop's steps end, each time: on to the next item. */
-export const Loops = ({ loops }: { loops: CanvasLayout["loops"] }) => {
-  const { t } = useLingui();
-  return loops.map((loop) => (
+/** Where a loop's steps end before the next item or turn. */
+export const Loops = ({
+  loops,
+  again,
+}: {
+  loops: CanvasLayout["loops"];
+  again: (id: string) => string;
+}) =>
+  loops.map((loop) => (
     <span
       aria-hidden="true"
       key={loop.id}
@@ -104,10 +108,9 @@ export const Loops = ({ loops }: { loops: CanvasLayout["loops"] }) => {
       )}
     >
       <Icon icon={RepeatIcon} />
-      <span {...stylex.props(styles.cutName)}>{t`Next item`}</span>
+      <span {...stylex.props(styles.cutName)}>{again(loop.step)}</span>
     </span>
   ));
-};
 
 /** That a test's run took a way, before its name. */
 const TakenTick = () => (

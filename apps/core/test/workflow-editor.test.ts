@@ -427,6 +427,13 @@ describe("a workflow's draft", () => {
                 items: { $expr: "[3]" },
                 do: [waitStep("deep")],
               },
+              {
+                id: "poll",
+                type: "repeat",
+                initial: { $expr: "item" },
+                do: [waitStep("checkAgain")],
+                until: { $expr: "current === item" },
+              },
             ],
           },
         ],
@@ -453,6 +460,17 @@ describe("a workflow's draft", () => {
                   name: "item",
                   guarded: false,
                   tasks: [{ id: "deep", scopes: [] }],
+                },
+              ],
+            },
+            {
+              id: "poll",
+              scopes: [
+                {
+                  kind: "each",
+                  name: "current",
+                  guarded: false,
+                  tasks: [{ id: "checkAgain", scopes: [] }],
                 },
               ],
             },

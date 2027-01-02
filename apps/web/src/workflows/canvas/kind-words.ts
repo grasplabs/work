@@ -46,6 +46,10 @@ export const useStepKindWords = (): ((kind: string) => KindWords) => {
       line: t`Once for every item`,
       hint: t`Does the steps inside once for every item.`,
     },
+    repeat: {
+      line: t`Repeat until done`,
+      hint: t`Repeats its steps until a rule is met.`,
+    },
     wait: {
       line: t({ message: "Wait", context: "a workflow step" }),
       hint: t`Waits for a time, or until something happens, at most so long.`,
@@ -184,6 +188,9 @@ export const useWayWords = (): ((
   return (task, scope) => {
     if (scope === null) {
       return t`When done`;
+    }
+    if (scope.kind === "each" && task.kind === "repeat") {
+      return t`Each turn`;
     }
     return scope.kind === "else" &&
       task.scopes.some(({ kind, name }) => kind === "then" && name !== null)

@@ -63,7 +63,7 @@ export const thenOf = (
   tasks: readonly DiagramTask[],
   after: string | undefined,
   then: (task: string) => string,
-  again: string,
+  again: (id: string) => string,
   ways = new Map<string, string>()
 ): ThenOf => {
   const end = tasks.findIndex(endsRun);
@@ -75,7 +75,13 @@ export const thenOf = (
       ways.set(current.id, on);
     }
     for (const { kind, tasks: inner } of current.scopes) {
-      thenOf(inner, kind === "each" ? again : on, then, again, ways);
+      thenOf(
+        inner,
+        kind === "each" ? again(current.id) : on,
+        then,
+        again,
+        ways
+      );
     }
   }
   return ways;

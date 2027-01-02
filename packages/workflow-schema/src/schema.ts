@@ -32,6 +32,7 @@ import {
   maxMatchKeyLength,
   paramNamePattern,
   recipientPattern,
+  repeatDescription,
   reservedStepIds,
   stateDeclarationDescription,
   stateDescription,
@@ -348,7 +349,7 @@ const stepBase = z.strictObject({
       refusing({
         code: "workflow.reserved_id",
         message:
-          "A step can't take this ID: it is a JavaScript reserved word, or a name the workflow's code reads already (`args`, `params`, `run`, `state`, `inbox`, `error`, `item`, `output`, `ctx`).",
+          "A step can't take this ID: it is a JavaScript reserved word, or a name the workflow's code reads already (`args`, `params`, `run`, `state`, `inbox`, `error`, `item`, `current`, `output`, `ctx`).",
         remedy: "Choose another ID, e.g. `sendInvoice`.",
       })
     ),
@@ -687,6 +688,23 @@ z.globalRegistry.add(forEachStep, {
   },
 });
 
+const repeatStep = stepBase.extend({
+  type: z.literal("repeat"),
+  initial: value.optional(),
+  get do(): z.ZodArray<z.ZodPipe<typeof knownType, typeof step>> {
+    // oxlint-disable-next-line no-use-before-define -- a list of steps holds steps
+    return steps;
+  },
+  until: expression,
+  next: value.optional(),
+  collect: value.optional(),
+});
+z.globalRegistry.add(repeatStep, {
+  get description() {
+    return repeatDescription();
+  },
+});
+
 const ifStep = stepBase.extend({
   type: z.literal("if"),
   /**
@@ -771,6 +789,7 @@ const step = z.discriminatedUnion("type", [
   generateStep,
   decideStep,
   forEachStep,
+  repeatStep,
   waitStep,
   waitForEventStep,
   ifStep,
@@ -1008,6 +1027,8 @@ export type DecideStep = z.infer<typeof decideStep>;
  * of its steps run. Steps have their own ceiling (forEachDescription).
  */
 export type ForEachStep = z.infer<typeof forEachStep>;
+
+export type RepeatStep = z.infer<typeof repeatStep>;
 
 /** Which of an event source's events a wait takes (`eventFieldMatch`). */
 export type EventFieldMatch = z.infer<typeof eventFieldMatch>;

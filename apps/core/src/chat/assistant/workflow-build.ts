@@ -733,7 +733,14 @@ expression that skips it (its result is then \`null\`).
   Use \`collect\` to keep one value per completed item, e.g. \`{ id: { $expr: "item.id" }, total: { $expr: "extract.total" } }\`.
   It reads \`item\` and results from \`do\`. Later steps read the array by the loop's ID (empty if no item
   finished, null if its \`if\` skipped the loop). Without \`collect\` there is no loop result.
-  Every step of every item counts toward the run's ${platformLimits.workflowSteps.toLocaleString("en")} steps;
+- \`repeat\`: \`{ initial?, do: [steps], until, next?, collect? }\` for pagination or polling. Use \`forEach\` for a known list.
+  Start \`current\` at \`initial\` (default null). Run \`do\` once, then evaluate \`collect\` before checking \`until\`.
+  Stop when truthy. Otherwise set \`current\` to \`next\` if given and repeat. All three read \`current\` and top-level results of \`do\`.
+  For pages pass \`current\` as the cursor, use \`until: { $expr: "!page.nextCursor" }\`, \`next: { $expr: "page.nextCursor" }\`
+  and optionally \`collect: { $expr: "page.items" }\` (read \`pages.flat()\` later). Use the connector's actual fields.
+  A nested \`forEach\` reads both \`item\` and \`current\`. For polling include a \`wait\` and stop on all terminal states.
+  Both loops allow ${platformLimits.workflowCollectionItems.toLocaleString("en")} iterations each and share
+  ${platformLimits.workflowLoopIterations.toLocaleString("en")} iterations and ${platformLimits.workflowSteps.toLocaleString("en")} steps per run;
 - \`wait\`: \`{ for: "3 days" }\` or \`{ until: <expression, ms since the epoch> }\`;
 - \`waitForEvent\`: \`{ events, eventType, match?, timeout }\` waits for an event sent to the run through
   event binding \`events\` (one of its contract's \`events\` types, or a list of them), at most
@@ -764,7 +771,7 @@ expression that skips it (its result is then \`null\`).
   "value": { "$expr": "args.net * 1.21" } }\`, then \`total\`): any JSON, with expressions in any part, never a
   sensitive parameter. Used once, write the expression where it is needed instead.
 Neither takes \`state\` or a test fixture.
-Only \`call\`, \`generate\`, \`decide\`, \`waitForEvent\`, \`value\` and a \`forEach\` with \`collect\` have a result.
+Only \`call\`, \`generate\`, \`decide\`, \`waitForEvent\`, \`value\` and a \`forEach\` or \`repeat\` with \`collect\` have a result.
 Values are JSON. Any part may be an expression \`{ "$expr": "extract.total" }\`, a JavaScript expression over \`args\`, \`params\`, an
 earlier step's result by its ID (\`extract.total\`), \`run.id\`, \`run.startedAt\` (when the run started,
 in ms since the epoch: a scheduled run finds its day or week from it, as an expression has no

@@ -530,13 +530,15 @@ export const WorkflowCanvas = ({
   const [hover] = useState(createHover);
   // Worked out here, not in a hook of its own, so the compiler keeps it
   // while the drawing and the language are the same.
+  const tasks = tasksById(diagram.tasks);
+  const again = (id: string) =>
+    tasks.get(id)?.kind === "repeat" ? t`Next turn` : t`Next item`;
   const ways = thenOf(
     diagram.tasks,
     t`Ends the workflow`,
     (task) => t`Then ${task}`,
-    t`Next item`
+    again
   );
-  const tasks = tasksById(diagram.tasks);
   // What is asked of an AI or a person takes a sentence, and a rule may.
   // Before the next hook: across one, the compiler keeps neither, and every
   // render would lay the drawing out anew.
@@ -765,7 +767,7 @@ export const WorkflowCanvas = ({
                 }}
                 tasks={tasks}
               />
-              <Loops loops={layout.loops} />
+              <Loops again={again} loops={layout.loops} />
               <Lines
                 hover={editing === undefined ? undefined : hover}
                 layout={layout}

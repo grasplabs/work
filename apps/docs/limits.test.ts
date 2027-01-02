@@ -84,10 +84,10 @@ describe("the limits in the guides", () => {
         platformLimits.workflowAttemptsPerStep
       ),
       "Steps in one run": count(platformLimits.workflowSteps),
-      "Items in one `forEach` list": count(
+      "Items in one `forEach` list or turns in one `repeat`": count(
         platformLimits.workflowCollectionItems
       ),
-      "Items visited across all loops": count(
+      "Iterations across all loops": count(
         platformLimits.workflowLoopIterations
       ),
       "Model calls in one run": count(platformLimits.lineageModelRequests),

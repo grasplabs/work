@@ -4010,6 +4010,34 @@ describe("a panel of the canvas", () => {
     }
   );
 
+  it("clears optional cursor values and confirms removal of a repeated list", async () => {
+    const saved: Record<string, unknown>[] = [];
+    await shown(
+      <Harness
+        initial={withFirst({
+          id: "pages",
+          type: "repeat",
+          initial: 0,
+          do: [{ id: "page", type: "value", value: { done: true } }],
+          until: { $expr: "page.done" },
+          next: { $expr: "current + 1" },
+          collect: { $expr: "current" },
+        })}
+        readers={["Large"]}
+        saved={saved}
+        task={taskOf("pages", "repeat", 0)}
+      />
+    );
+    expect(document.body.textContent).toContain("Stop repeating when");
+    await openMore();
+    await press("Remove starting value");
+    await press("Remove next value");
+    await press("Stop keeping values");
+    expect(saved).toStrictEqual([{ initial: undefined }, { next: undefined }]);
+    await press("Save anyway");
+    expect(saved.at(-1)).toStrictEqual({ collect: undefined });
+  });
+
   it("warns before removing a list read by another step", async () => {
     const saved: Record<string, unknown>[] = [];
     await shown(

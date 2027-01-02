@@ -1,5 +1,6 @@
 import { isRecord } from "@grasp-os/shared/json";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
+import { loopRoot } from "@grasp-os/workflow-schema/format";
 
 import { documentOf, stepRecordAt } from "./draft-document.ts";
 import {
@@ -239,7 +240,7 @@ export const repeats = (
   tasks.some((outer) => {
     const within = (list: string): boolean =>
       pointer.startsWith(`${outer.pointer}/${list}/`);
-    if (outer.kind === "forEach") {
+    if (loopRoot(outer.kind) !== undefined) {
       return within("do");
     }
     if (outer.kind !== "try" || !within("try")) {

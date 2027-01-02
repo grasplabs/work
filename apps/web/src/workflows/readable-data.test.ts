@@ -73,6 +73,35 @@ const expressions = (id: string | null): string[] =>
 const run = ["args.customer", 'args["e-mail"]', "params.region", "state.seen"];
 
 describe("what a step's fields may read", () => {
+  it("offers the page cursor and item together, then only the collected pages", () => {
+    const document = {
+      steps: [
+        {
+          id: "pages",
+          type: "repeat",
+          until: { $expr: "true" },
+          collect: null,
+          do: [
+            {
+              id: "rows",
+              type: "forEach",
+              items: { $expr: "[]" },
+              do: [{ id: "read", type: "value", value: 2 }],
+            },
+          ],
+        },
+      ],
+    };
+    const reads = (id: string | null) =>
+      readablesAt(document, id).map(({ expression }) => expression);
+    expect([
+      reads("pages"),
+      reads("rows"),
+      reads("read"),
+      reads(null),
+    ]).toStrictEqual([[], ["current"], ["item", "current"], ["pages"]]);
+  });
+
   it("offers a loop's whole list after the loop, even when it collects null", () => {
     const loop = {
       id: "each",
