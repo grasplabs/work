@@ -312,6 +312,10 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
           type: "forEach",
           items: { $expr: "args.rows" },
           while: { $expr: 'item !== "stop"' },
+          collect: {
+            name: { $expr: "item" },
+            sent: { $expr: "typeof notify.messageId" },
+          },
           do: [
             {
               id: "notify",
@@ -335,8 +339,16 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
             },
           ],
         },
+        {
+          id: "names",
+          type: "value",
+          value: { $expr: "rows.map((row) => row.name + ':' + row.sent)" },
+        },
       ],
-      undefined,
+      {
+        schema: { kind: "array", item: { kind: "string" } },
+        value: { $expr: "names" },
+      },
       declared.bindings,
       declared.state,
       rowsOf({ kind: "string" })
@@ -355,7 +367,7 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
       sent: sent.filter(({ subject }) => subject === "row"),
       checked: checked.map(({ step }) => step),
     }).toStrictEqual({
-      ran: { ended: null, tampered: [] },
+      ran: { ended: ["a:string", "b:string"], tampered: [] },
       // Item 2 is "stop": its `while` doesn't hold, and no step of it, nor
       // of item 3, runs. Item 1's raise its catch takes in the code.
       sent: [
@@ -364,6 +376,106 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
       ],
       checked: ["notify:task", "notify:task@1"],
     });
+  });
+
+  it("collects nested lists in order, keeping empty lists distinct from skipped loops", async () => {
+    const loop = {
+      type: "forEach",
+      items: { $expr: "[1, 2]" },
+      do: [],
+      collect: { $expr: "item" },
+    };
+    const { source, sealed: withTable } = await generated(
+      [
+        { ...loop, id: "skipped", if: { $expr: "false" } },
+        { ...loop, id: "empty", items: items(0) },
+        { ...loop, id: "stopped", while: { $expr: "false" } },
+        {
+          ...loop,
+          id: "outer",
+          if: { $expr: "true" },
+          do: [{ ...loop, id: "inner", items: { $expr: "[item, item + 1]" } }],
+          collect: { number: { $expr: "item" }, list: { $expr: "inner" } },
+        },
+      ],
+      {
+        schema: { kind: "json" },
+        value: {
+          skipped: { $expr: "skipped" },
+          count: { $expr: "skipped?.map(row => row.id).length ?? 0" },
+          total: { $expr: "outer?.reduce((sum, row) => sum + row.number, 0)" },
+          empty: { $expr: "empty" },
+          stopped: { $expr: "stopped" },
+          outer: { $expr: "outer" },
+        },
+      }
+    );
+    const runId = await waitingRun(sealed);
+    const ran = await ranAs(runId, source, {
+      engine: retryingEngine(),
+      sealed: withTable,
+    });
+    expect(ran).toStrictEqual({
+      ended: {
+        skipped: null,
+        count: 0,
+        total: 3,
+        empty: [],
+        stopped: [],
+        outer: [
+          { number: 1, list: [1, 2] },
+          { number: 2, list: [2, 3] },
+        ],
+      },
+      tampered: [],
+    });
+  });
+
+  it("catches a value that exceeds the depth limit only when the outer loop collects it", async () => {
+    const { source, sealed: withTable } = await generated(
+      [
+        {
+          id: "guard",
+          type: "try",
+          try: [
+            {
+              id: "outer",
+              type: "forEach",
+              items: items(1),
+              collect: { $expr: "inner" },
+              do: [
+                {
+                  id: "inner",
+                  type: "forEach",
+                  items: items(1),
+                  do: [],
+                  collect: {
+                    $expr:
+                      'args.rows.reduce((rest, n) => [rest], JSON.parse("null"))',
+                  },
+                },
+              ],
+            },
+          ],
+          catch: {
+            do: [
+              { id: "caught", type: "end", result: { $expr: "error.code" } },
+            ],
+          },
+        },
+      ],
+      { schema: { kind: "string" }, value: "finished" },
+      declared.bindings,
+      declared.state,
+      rowsOf({ kind: "number" })
+    );
+    const rows = Array.from({ length: valueDepth - 2 }, (_, index) => index);
+    const runId = await waitingRun(sealed);
+    const ran = await ranAs(runId, source, {
+      engine: retryingEngine(),
+      sealed: (run) => withTable({ ...run, input: { rows } }),
+    });
+    expect(ran).toStrictEqual({ ended: "expression.failed", tampered: [] });
   });
 
   it("ends early with its result from inside nested loops, a try and a catch, running nothing after, and prepares values without a call", async () => {
@@ -390,6 +502,7 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
               id: "rows",
               type: "forEach",
               items: { $expr: "item" },
+              collect: { $expr: "item" },
               do: [
                 {
                   id: "guard",
@@ -573,11 +686,12 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
               args: { to: { $expr: "item" }, subject: "replayed row" },
             },
           ],
+          collect: { $expr: "item + ':' + typeof notify.messageId" },
         },
       ],
       {
         schema: { kind: "array", item: { kind: "string" } },
-        value: { $expr: "args.rows" },
+        value: { $expr: "rows" },
       },
       declared.bindings,
       declared.state,
@@ -605,7 +719,7 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
       sent: sent.filter(({ subject }) => subject === "replayed row"),
     }).toStrictEqual({
       first: [],
-      replayed: { ended: ["a", "b"], tampered: [] },
+      replayed: { ended: ["a:string", "b:string"], tampered: [] },
       // Its items and its first item's call are the journal's.
       ranAgain: [second, "workflow:output"],
       sent: [

@@ -304,6 +304,7 @@ interface KindContext {
   data: readonly ShownData[];
   /** What a loop's own rule reads for each item. */
   inside: readonly ShownData[];
+  afterDo: readonly ShownData[];
   document: Record<string, unknown>;
 }
 
@@ -631,7 +632,10 @@ export const useKindParts = (): ((
     ],
     more: [],
   });
-  const loop = (_step: StepRecord, { inside }: KindContext): KindParts => ({
+  const loop = (
+    _step: StepRecord,
+    { inside, afterDo }: KindContext
+  ): KindParts => ({
     essentials: [
       fieldPart({
         key: "items",
@@ -651,6 +655,17 @@ export const useKindParts = (): ((
         data: inside,
         read: read("while"),
         write: expression("while", "remove"),
+      }),
+      fieldPart({
+        key: "collect",
+        label: t`Keep from each item`,
+        look: "value",
+        worksOut: true,
+        add: t`Add a value`,
+        empty: t`Nothing kept yet.`,
+        remove: t`Stop keeping values`,
+        data: afterDo,
+        ...jsonField("collect", undefined, badJson),
       }),
     ],
   });

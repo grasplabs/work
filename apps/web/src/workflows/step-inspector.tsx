@@ -194,6 +194,17 @@ const useDurationWords = (): ((text: string) => string) => {
 const givenNames = ({ returns, value }: StepRecord): string[] =>
   outputRowsOf(returns)?.map(({ name }) => name) ?? preparedNames(value) ?? [];
 
+/** List readers may use the item in a callback, where a field read doesn't name the loop. */
+const changesCollectedFields = (before: unknown, after: unknown): boolean => {
+  const was = preparedNames(before);
+  const now = preparedNames(after);
+  if (was === undefined || now === undefined) {
+    return was !== now;
+  }
+  const kept = new Set(now);
+  return was.some((name) => !kept.has(name));
+};
+
 /** What More options says is set, at its end: nothing where all is as usual, but how long a person has to answer. Never a name only formulas read. */
 const useMoreSummary = (): ((step: StepRecord) => string) => {
   const { t } = useLingui();
@@ -208,6 +219,9 @@ const useMoreSummary = (): ((step: StepRecord) => string) => {
     } else if (time !== "" && ["generate", "call"].includes(type)) {
       // A wait's own time is up front.
       set.push(t`Stops trying after ${time}`);
+    }
+    if (type === "forEach" && step.collect !== undefined) {
+      set.push(t`Keeps a list`);
     }
     if (step.if !== undefined) {
       set.push(t`Runs only sometimes`);
@@ -374,11 +388,35 @@ const ConfirmDelete = ({ edits }: { edits: StepEdits }) => {
   );
 };
 
-/** A save that renames or removes output fields other steps read: the fields, and who reads them, by name. */
+/** The result a change may break and the steps that read it. */
 interface Breaking {
+  readonly changesItems: boolean;
   readonly fields: readonly string[];
   readonly readers: readonly string[];
 }
+
+const breakingChange = (
+  step: StepRecord,
+  patch: StepRecord,
+  edits: StepEdits
+): Breaking | undefined => {
+  const after = { ...step, ...patch };
+  if (step.type === "forEach") {
+    if (step.collect === undefined || edits.readers.length === 0) {
+      return undefined;
+    }
+    const changesItems = after.collect !== undefined;
+    return !changesItems || changesCollectedFields(step.collect, after.collect)
+      ? { fields: [], readers: edits.readers, changesItems }
+      : undefined;
+  }
+  const kept = new Set(givenNames(after));
+  const fields = givenNames(step).filter((name) => !kept.has(name));
+  const readers = [...new Set(fields.flatMap(edits.fieldReaders))];
+  return readers.length > 0
+    ? { fields, readers, changesItems: false }
+    : undefined;
+};
 
 /** Asks for a yes before output fields that others read are renamed or removed. */
 const ConfirmFields = ({
@@ -398,12 +436,18 @@ const ConfirmFields = ({
   const count = breaking.readers.length;
   return (
     <Alert variant="warning">
-      <AlertTitle>{t`Other steps read ${fields}`}</AlertTitle>
+      <AlertTitle>
+        {breaking.fields.length === 0
+          ? t`Other steps read this list`
+          : t`Other steps read ${fields}`}
+      </AlertTitle>
       <AlertDescription>
-        {plural(count, {
-          one: `Saving leaves ${readers} broken until it's changed.`,
-          other: `Saving leaves ${readers} broken until they're changed.`,
-        })}
+        {breaking.changesItems
+          ? t`Changing the fields in this list may affect ${readers}.`
+          : plural(count, {
+              one: `Saving leaves ${readers} broken until it's changed.`,
+              other: `Saving leaves ${readers} broken until they're changed.`,
+            })}
       </AlertDescription>
       <AlertAction>
         <Button
@@ -415,7 +459,9 @@ const ConfirmFields = ({
           {t`Save anyway`}
         </Button>
         <Button onClick={onKeep} size="xs" variant="outline">
-          {t`Keep the old names`}
+          {breaking.fields.length === 0
+            ? t`Keep the list`
+            : t`Keep the old names`}
         </Button>
       </AlertAction>
     </Alert>
@@ -516,7 +562,12 @@ export const StepInspector = ({
   const parts = partsOf(step, {
     of,
     data,
-    inside: step.type === "forEach" ? dataAt(source, id, true, calls) : data,
+    ...(step.type === "forEach"
+      ? {
+          inside: dataAt(source, id, true, calls),
+          afterDo: dataAt(source, id, "collect", calls),
+        }
+      : { inside: data, afterDo: data }),
     document,
   });
   // Whether the step runs at all: every time, unless a rule says otherwise.
@@ -597,12 +648,13 @@ export const StepInspector = ({
       );
     },
     wordsIn: (key, text) => {
-      const look = all.find((field) => field.key === key)?.look;
+      const field = all.find((each) => each.key === key);
+      const look = field?.look;
       if (look === "words") {
         return [text];
       }
       return look === "value" || look === "action" || look === "ending"
-        ? textsIn(valueIn(text), data)
+        ? textsIn(valueIn(text), field?.data ?? data)
         : [];
     },
     // None while a field doesn't read, nor, unless `anyway`, while it
@@ -633,12 +685,9 @@ export const StepInspector = ({
       if (Object.keys(patch).length === 0 && end === undefined) {
         return "saved";
       }
-      const after = { ...step, ...patch };
-      const kept = new Set(givenNames(after));
-      const gone = givenNames(step).filter((name) => !kept.has(name));
-      const readers = [...new Set(gone.flatMap(doing.fieldReaders))];
-      if (!anyway && readers.length > 0) {
-        setBreaking({ fields: gone, readers });
+      const change = anyway ? undefined : breakingChange(step, patch, doing);
+      if (change !== undefined) {
+        setBreaking(change);
         return "asking";
       }
       setBreaking(null);
@@ -822,7 +871,7 @@ export const StepInspector = ({
                 }}
                 onKeep={() => {
                   setBreaking(null);
-                  autosave.discard(["returns", "value"]);
+                  autosave.discard(["returns", "value", "collect"]);
                 }}
               />
             )}

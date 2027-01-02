@@ -961,6 +961,9 @@
                 ],
                 "additionalProperties": false
               },
+              "collect": {
+                "$ref": "#/$defs/__schema2"
+              },
               "do": {
                 "$ref": "#/$defs/__schema3"
               }
@@ -972,7 +975,7 @@
               "do"
             ],
             "additionalProperties": false,
-            "description": "Runs `do` for each of `items`, one item at a time, in order, with `item` in scope in its steps and in `while`. A run takes at most 1,000 steps in all, every step of every item counted, and fails with workflow.too_many_steps beyond that. Each list may hold 1,000 items. Across all loops a run may visit 10,000 items, including those tested by `while` or with all steps skipped. Beyond that it stops with workflow.loop_limit. Split larger lists across runs."
+            "description": "Runs `do` for each of `items`, one item at a time, in order, with `item` in scope in its steps and in `while`. Optional `collect` reads `item` and results from `do` after each completed iteration. Later steps read the ordered list by the loop's ID. A run takes at most 1,000 steps in all, every step of every item counted, and fails with workflow.too_many_steps beyond that. Each list may hold 1,000 items. Across all loops a run may visit 10,000 items, including those tested by `while` or with all steps skipped. Beyond that it stops with workflow.loop_limit. Split larger lists across runs."
           },
           {
             "type": "object",

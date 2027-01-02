@@ -35,6 +35,43 @@ const mailing = (id: string, subject: unknown = "x") => ({
 });
 
 describe("an expression's guards", () => {
+  it("types collected values under the current item's guards", () => {
+    const document = followedBy({
+      id: "pages",
+      type: "forEach",
+      items: { $expr: "args.pages" },
+      if: { $expr: "args.deadline > 0" },
+      while: { $expr: "item.open" },
+      do: [
+        {
+          id: "marks",
+          type: "forEach",
+          items: { $expr: "item.marks" },
+          while: { $expr: "item > 0" },
+          do: [],
+          collect: { $expr: "item" },
+        },
+      ],
+      collect: { owner: { $expr: "item.owner" }, scores: { $expr: "marks" } },
+    });
+    const { scope, expressions } = expressionTypeRequest(
+      checked(document),
+      () => {}
+    );
+    expect({
+      outer: scope.steps.pages,
+      inner: scope.steps.marks,
+      owner: expressions["/steps/5/collect/owner"]?.guards,
+      mark: expressions["/steps/5/do/0/collect"]?.guards,
+    }).toStrictEqual({
+      outer:
+        '(readonly ({ readonly "owner": any; readonly "scores": any; })[]) | null',
+      inner: "readonly (any)[]",
+      owner: ["args.deadline > 0", "item.open"],
+      mark: ["args.deadline > 0", "item > 0"],
+    });
+  });
+
   it("negate an `if`'s condition in its `else` so that it parses, a line comment at its end too", () => {
     const condition = 'args.who === "Ada" // Ada alone';
     const document = followedBy({

@@ -32,7 +32,7 @@ import {
   isValueList,
   memberPathsOf,
   pointerJoin,
-  resultStepTypes,
+  stepHasResult,
   guardNamesOf,
   idAliases,
 } from "./format.ts";
@@ -57,7 +57,7 @@ import type { Rule } from "./schema.ts";
 // - every expression checked where it stands (`@grasp-os/runtime/check`): it reads
 //   only the results of steps that ran before it, in its own list or a
 //   list around it (exactly what JavaScript's block scope gives the
-//   generated `const`s) and that have one (`resultStepTypes`), declared
+//   generated `const`s) and that have one (`stepHasResult`), declared
 //   parameters that aren't sensitive, `error` only in a catch,
 //   `inbox.<alias>` only of a declared event binding (whether its
 //   contract takes email replies is publication's to check, against the
@@ -530,7 +530,7 @@ const refusalOf = (
   if (walk.stepIds.has(read.root)) {
     if (!walk.resultSteps.has(read.root)) {
       return {
-        message: `\`${read.root}\` has no result to read: only a call, generate, decide, waitForEvent or value step has one.`,
+        message: `\`${read.root}\` has no result to read. Use a call, generate, decide, waitForEvent or value step, or a forEach with collect.`,
         remedy: "Read the result of a step that has one.",
       };
     }
@@ -692,11 +692,19 @@ const checkValue = (
  * expression as many as its own literals nest (what it reads may nest
  * more, which only the run knows). Measured without recursion.
  */
-const nestingOf = (walk: Walk, value: Value, pointer: string): number => {
+const nestingOf = (
+  walk: Walk,
+  value: Value,
+  pointer: string,
+  countLeaves: boolean
+): number => {
   let deepest = 0;
   const pending: [Value, number, string][] = [[value, 0, pointer]];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [held, level, at] = next;
+    if (countLeaves) {
+      deepest = Math.max(deepest, level + 1);
+    }
     if (isExpression(held)) {
       deepest = Math.max(deepest, level + (walk.literals.get(at) ?? 0));
     } else if (held !== null && typeof held === "object") {
@@ -720,15 +728,21 @@ const checkCallDepth = (
   walk: Walk,
   value: Value | undefined,
   pointer: string,
-  around: number
+  around: number,
+  measure: "containers" | "levels" = "containers"
 ): void => {
   const most = sealedBuildLimits.callDepth - around;
-  if (value !== undefined && nestingOf(walk, value, pointer) > most) {
+  if (
+    value !== undefined &&
+    nestingOf(walk, value, pointer, measure === "levels") > most
+  ) {
     problem(
       walk,
       pointer,
       "workflow.arguments_too_deep",
-      `Nests deeper than the ${most} objects and lists a call takes here.`,
+      measure === "levels"
+        ? `A collected item can have at most ${most} levels, including its last value.`
+        : `Nests deeper than the ${most} objects and lists a call takes here.`,
       "Flatten it: its lists and objects, and those its expressions write."
     );
   }
@@ -1359,7 +1373,7 @@ type ListCheck = (
   steps: readonly Step[],
   pointer: string,
   place: Place
-) => void;
+) => ReadonlySet<string>;
 
 const checkTry = (
   walk: Walk,
@@ -1503,7 +1517,20 @@ const checkStep = (
       if (step.while !== undefined) {
         checkExpressionAt(walk, step.while, join(pointer, "while"), inItem);
       }
-      list(step.do, join(pointer, "do"), inItem);
+      const afterDo = list(step.do, join(pointer, "do"), inItem);
+      if (step.collect !== undefined) {
+        const at = join(pointer, "collect");
+        checkValue(
+          walk,
+          step.collect,
+          at,
+          { ...inItem, steps: afterDo },
+          false
+        );
+        // The list adds one level to a value. Unlike the host's call
+        // template, expressionValue counts the leaf as a level too.
+        checkCallDepth(walk, step.collect, at, 3, "levels");
+      }
       break;
     }
     case "raise": {
@@ -1538,7 +1565,7 @@ const checkSteps = (
   pointer: string,
   place: Place,
   depth: number
-): void => {
+): ReadonlySet<string> => {
   if (depth > formatLimits.depth) {
     problem(
       walk,
@@ -1547,7 +1574,7 @@ const checkSteps = (
       `Lists nest at most ${formatLimits.depth} deep.`,
       "Move the inner steps out to a list further out."
     );
-    return;
+    return place.steps;
   }
   // Passed as it is, not copied for each step: `checkStep` runs to its end
   // before the next step adds to it, nothing keeps it, and a nested list
@@ -1560,14 +1587,13 @@ const checkSteps = (
       step,
       join(pointer, index),
       { ...place, steps: ran },
-      (inner, at, around) => {
-        checkSteps(walk, inner, at, around, depth + 1);
-      }
+      (inner, at, around) => checkSteps(walk, inner, at, around, depth + 1)
     );
-    if (resultStepTypes.has(step.type)) {
+    if (stepHasResult(step)) {
       ran.add(step.id);
     }
   }
+  return ran;
 };
 
 /**
@@ -1668,7 +1694,7 @@ const stepIdsOf = (
   const resultSteps = new Set<string>();
   for (const { step } of eachStep(document.steps)) {
     stepIds.add(step.id);
-    if (resultStepTypes.has(step.type)) {
+    if (stepHasResult(step)) {
       resultSteps.add(step.id);
     }
   }
@@ -1778,7 +1804,7 @@ export const checkWorkflow = (
     document.returns ?? noReturns,
     document.returns === undefined ? "" : "/returns"
   );
-  checkSteps(walk, document.steps, "/steps", top, 1);
+  const steps = checkSteps(walk, document.steps, "/steps", top, 1);
   if (walk.count > formatLimits.steps) {
     problem(
       walk,
@@ -1789,11 +1815,6 @@ export const checkWorkflow = (
     );
   }
   if (document.result !== undefined) {
-    const steps = new Set(
-      document.steps.flatMap(({ id, type }) =>
-        resultStepTypes.has(type) ? [id] : []
-      )
-    );
     checkResult(walk, document.result, "/result", { ...top, steps });
   }
   if (walk.expressions.size > sealedBuildLimits.expressions) {

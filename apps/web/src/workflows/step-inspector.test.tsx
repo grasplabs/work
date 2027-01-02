@@ -3909,6 +3909,127 @@ describe("a panel of the canvas", () => {
     });
   });
 
+  it("keeps a value from the loop body and clears the option when its last field goes", async () => {
+    const saved: Record<string, unknown>[] = [];
+    const loop = loopHolding([
+      { id: "extract", type: "value", value: { total: 5 } },
+    ]);
+    await shown(
+      <Harness
+        initial={withFirst(loop)}
+        saved={saved}
+        task={taskOf("each", "forEach", 0)}
+      />
+    );
+    await openMore();
+    await press("Add a value");
+    await pick("Total");
+    await press("Remove Total");
+    expect(saved).toStrictEqual([
+      { collect: { total: { $expr: "extract.total" } } },
+      { collect: undefined },
+    ]);
+    expect(checked(saved)).toStrictEqual([]);
+  });
+
+  it("shows the item and its step in unsaved words when the collection changes elsewhere", async () => {
+    const saved: Record<string, unknown>[] = [];
+    const loop = loopHolding([
+      { id: "extract", type: "value", value: { total: 5 } },
+    ]);
+    const initial = withFirst({ ...loop, collect: { note: "Invoice" } });
+    const page = (external?: string) => (
+      <I18nProvider i18n={i18n}>
+        <Harness
+          external={external}
+          initial={initial}
+          saved={saved}
+          task={taskOf("each", "forEach", 0)}
+        />
+      </I18nProvider>
+    );
+    await shown(null);
+    await draw(page());
+    await openMore();
+    await typeInto(textbox("Note"), "Invoice {The item} costs {Total}");
+    await draw(page(withFirst({ ...loop, collect: { note: "Receipt" } })));
+    expect(document.body.textContent).toContain(
+      "You typed “Invoice {The item} costs {Total}”."
+    );
+  });
+
+  it("asks before changing the fields of a list read by another step", async () => {
+    const saved: Record<string, unknown>[] = [];
+    await shown(
+      <Harness
+        initial={withFirst({
+          ...loopHolding([]),
+          collect: { total: 5, note: "Hi" },
+        })}
+        readers={["Large"]}
+        saved={saved}
+        task={taskOf("each", "forEach", 0)}
+      />
+    );
+    await openMore();
+    await press("Remove Total");
+    expect(document.body.textContent).toContain(
+      "Changing the fields in this list may affect Large."
+    );
+    await press("Keep the list");
+    expect(saved).toStrictEqual([]);
+    await press("Remove Note");
+    await press("Save anyway");
+    expect(saved).toStrictEqual([{ collect: { total: 5 } }]);
+  });
+
+  it.each([
+    { before: { total: 5 }, after: { $expr: "item" } },
+    { before: { $expr: "item" }, after: { total: 5 } },
+    { before: { total: 5 }, after: { cost: 5 } },
+  ])(
+    "asks before changing collected items from $before to $after",
+    async ({ before, after }) => {
+      const saved: Record<string, unknown>[] = [];
+      await shown(
+        <Harness
+          initial={withFirst({ ...loopHolding([]), collect: before })}
+          readers={["Large"]}
+          saved={saved}
+          task={taskOf("each", "forEach", 0)}
+        />
+      );
+      const label = "Keep from each item";
+      await showFormula(label);
+      const formula = fieldOf(label);
+      await typeInto(formula, JSON.stringify(after));
+      await leave(formula);
+      expect(saved).toStrictEqual([]);
+      await press("Save anyway");
+      expect(saved).toStrictEqual([{ collect: after }]);
+    }
+  );
+
+  it("warns before removing a list read by another step", async () => {
+    const saved: Record<string, unknown>[] = [];
+    await shown(
+      <Harness
+        initial={withFirst({ ...loopHolding([]), collect: { $expr: "item" } })}
+        readers={["Large"]}
+        saved={saved}
+        task={taskOf("each", "forEach", 0)}
+      />
+    );
+    expect(rows()).toContainEqual(["More optionsKeeps a list", "false"]);
+    await openMore();
+    await press("Stop keeping values");
+    await press("Keep the list");
+    expect(saved).toStrictEqual([]);
+    await press("Stop keeping values");
+    await press("Save anyway");
+    expect(saved).toStrictEqual([{ collect: undefined }]);
+  });
+
   it("works out a value from picks and typed numbers, which a later rule asks about as the number it is", async () => {
     const saved: Record<string, unknown>[] = [];
     await shown(

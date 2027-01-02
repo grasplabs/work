@@ -6938,6 +6938,10 @@ msgstr "No se ha podido cargar la edición aquí. Vuelve a cargar la página par
 msgid "Changing the app's definition"
 msgstr "Cambiando la definición de la app"
 
+#: src/workflows/step-inspector.tsx
+msgid "Changing the fields in this list may affect {readers}."
+msgstr "Si cambias los campos de esta lista, podrías afectar a {readers}."
+
 #: src/chat/charts/chart-frame.tsx
 msgid "Chart type"
 msgstr "Tipo de gráfico"
@@ -15394,6 +15398,10 @@ msgstr "Responde de forma breve y da detalles solo cuando te los pidan. Cuéntal
 msgid "Keep deals, meetings, and tasks up to date"
 msgstr "Mantén al día negocios, reuniones y tareas"
 
+#: src/workflows/kind-parts.tsx
+msgid "Keep from each item"
+msgstr "Conservar de cada elemento"
+
 #: src/brain/forget.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/workflows/step-inspector.tsx
@@ -15409,6 +15417,10 @@ msgstr "Mantenerlo en marcha"
 #: src/interview/closed.tsx
 msgid "Keep my interview"
 msgstr "Conservar mi entrevista"
+
+#: src/workflows/step-inspector.tsx
+msgid "Keep the list"
+msgstr "Conservar la lista"
 
 #: src/workflows/autosave.tsx
 msgid "Keep the newest"
@@ -15437,6 +15449,10 @@ msgstr "Mantener al día mi correo"
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
 msgstr "Falló guardar lo que un agente leyó a través de una conexión"
+
+#: src/workflows/step-inspector.tsx
+msgid "Keeps a list"
+msgstr "Guarda una lista"
 
 #: src/workflows/kind-parts.tsx
 msgid "Keeps the file in"
@@ -19154,6 +19170,10 @@ msgstr "No se comparte nada hasta que lo hayas revisado y aprobado."
 msgid "Nothing is shared with you yet."
 msgstr "Todavía no se ha compartido nada contigo."
 
+#: src/workflows/kind-parts.tsx
+msgid "Nothing kept yet."
+msgstr "Aún no se guarda nada."
+
 #: src/chat/composer/mention-panel.tsx
 msgid "Nothing matches “{query}”"
 msgstr "Nada coincide con «{query}»"
@@ -20327,6 +20347,10 @@ msgstr "Otros archivos"
 #: src/workflows/step-inspector.tsx
 msgid "Other steps read {fields}"
 msgstr "Otros pasos leen {fields}"
+
+#: src/workflows/step-inspector.tsx
+msgid "Other steps read this list"
+msgstr "Otros pasos leen esta lista"
 
 #: src/workflows/step-inspector.tsx
 msgid "Other steps read this one"
@@ -26613,6 +26637,10 @@ msgstr "Detener"
 #: src/interview/words.ts
 msgid "Stop and ask"
 msgstr "Parar y preguntar"
+
+#: src/workflows/kind-parts.tsx
+msgid "Stop keeping values"
+msgstr "Dejar de guardar valores"
 
 #: src/drafts/sharing.tsx
 #: src/teammates/share.tsx

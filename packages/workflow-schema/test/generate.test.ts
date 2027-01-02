@@ -512,6 +512,31 @@ describe("generating a workflow", () => {
     );
   });
 
+  it("freezes the collected list without adding a task to the loop", () => {
+    const loop = {
+      id: "pages",
+      type: "forEach",
+      items: { $expr: "args.pages" },
+      do: [],
+    };
+    const plain = generated(followedBy(loop));
+    const collected = generated(
+      followedBy({ ...loop, collect: { $expr: "item" } })
+    );
+    const guarded = generated(
+      followedBy({ ...loop, if: { $expr: "args.deadline > 0" }, collect: null })
+    );
+    expect(collected.tasks).toStrictEqual(plain.tasks);
+    expect(guarded.tasks).toStrictEqual(plain.tasks);
+    expect(collected.source).toContain(
+      "const pages = Object.freeze($$pages_out);"
+    );
+    expect(guarded.source).toContain(
+      "let pages = null as readonly any[] | null;"
+    );
+    expect(guarded.source).toContain("pages = Object.freeze($$pages_out);");
+  });
+
   it("seals a loop's tasks with the loops around them", () => {
     const { tasks } = generated(withLoops());
     const scopes = Object.fromEntries(

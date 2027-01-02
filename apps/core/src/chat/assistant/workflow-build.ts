@@ -729,9 +729,11 @@ expression that skips it (its result is then \`null\`).
   \`decision: "review"\`, pass \`fixtures: { review: { result: { answered: true, approved: true, by: "reviewer", value: null } } }\`,
   where \`by\` is any label, or \`result: { answered: false }\` for nobody answering in time.
   The workflow converts this answer to the step result above. Only the step result has \`timedOut\` and \`payload\`;
-- \`forEach\`: \`{ items, while?, do: [steps] }\` runs \`do\` for each item of the list \`items\`, one at a
-  time, in order, \`item\` in scope; a step inside is read only by later steps of the same item, and
-  every step of every item counts toward the run's ${platformLimits.workflowSteps.toLocaleString("en")} steps;
+- \`forEach\`: \`{ items, while?, do: [steps], collect? }\` runs \`do\` for each \`item\` in order until \`while\` is false.
+  Use \`collect\` to keep one value per completed item, e.g. \`{ id: { $expr: "item.id" }, total: { $expr: "extract.total" } }\`.
+  It reads \`item\` and results from \`do\`. Later steps read the array by the loop's ID (empty if no item
+  finished, null if its \`if\` skipped the loop). Without \`collect\` there is no loop result.
+  Every step of every item counts toward the run's ${platformLimits.workflowSteps.toLocaleString("en")} steps;
 - \`wait\`: \`{ for: "3 days" }\` or \`{ until: <expression, ms since the epoch> }\`;
 - \`waitForEvent\`: \`{ events, eventType, match?, timeout }\` waits for an event sent to the run through
   event binding \`events\` (one of its contract's \`events\` types, or a list of them), at most
@@ -762,8 +764,8 @@ expression that skips it (its result is then \`null\`).
   "value": { "$expr": "args.net * 1.21" } }\`, then \`total\`): any JSON, with expressions in any part, never a
   sensitive parameter. Used once, write the expression where it is needed instead.
 Neither takes \`state\` or a test fixture.
-Only \`call\`, \`generate\`, \`decide\`, \`waitForEvent\` and \`value\` steps have a result. Values are JSON; any part may be
-an expression \`{ "$expr": "extract.total" }\`, a JavaScript expression over \`args\`, \`params\`, an
+Only \`call\`, \`generate\`, \`decide\`, \`waitForEvent\`, \`value\` and a \`forEach\` with \`collect\` have a result.
+Values are JSON. Any part may be an expression \`{ "$expr": "extract.total" }\`, a JavaScript expression over \`args\`, \`params\`, an
 earlier step's result by its ID (\`extract.total\`), \`run.id\`, \`run.startedAt\` (when the run started,
 in ms since the epoch: a scheduled run finds its day or week from it, as an expression has no
 clock), \`inbox.<alias>\` (the run's reply

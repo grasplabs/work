@@ -309,16 +309,10 @@ export const stepWithId = (
   id: string
 ): JsonRecord | undefined => allSteps(document).find((step) => step.id === id);
 
-/** The steps that hold step `id`, from the outside in; with `inside`, that step too. */
-export const stepAncestors = (
-  document: JsonRecord,
-  id: string,
-  inside = false
-): JsonRecord[] =>
+/** The steps that hold step `id`, from the outside in. */
+export const stepAncestors = (document: JsonRecord, id: string): JsonRecord[] =>
   allSteps(document).filter(
-    (step) =>
-      (inside || step.id !== id) &&
-      stepsIn([step]).some((each) => each.id === id)
+    (step) => step.id !== id && stepsIn([step]).some((each) => each.id === id)
   );
 
 /** `value` with each of its expressions as `change` writes it. */
