@@ -458,22 +458,42 @@ export const classOff = (): Error => {
   return error;
 };
 
+/** The native mail tool `action`, as its manifest says; undefined for any other tool. */
+const mailToolOf = (provider: string, action: string) => {
+  const tools = Object.hasOwn(nativeMailTools, provider)
+    ? nativeMailTools[provider]
+    : undefined;
+  return tools !== undefined && Object.hasOwn(tools, action)
+    ? tools[action]
+    : undefined;
+};
+
+/**
+ * The input property a native mail tool names its mailbox in (its
+ * manifest's `mail` and `resource`): `null` for a mail tool that takes
+ * none, undefined for any other tool.
+ */
+export const mailboxInputOf = (
+  provider: string,
+  action: string
+): string | null | undefined => mailToolOf(provider, action)?.mailbox;
+
+/**
+ * Whether the native mail tool `action` takes one place of its mailbox, a
+ * folder, where others take the mailbox: what a sync reads through. A
+ * folder is no address, so connect refuses a chat's agent every call of it
+ * (its calls/mailboxes.ts). An App or a workflow may call it.
+ */
+export const takesPlace = (provider: string, action: string): boolean =>
+  mailToolOf(provider, action)?.place !== undefined;
+
 /** `toolClass`, as core checks it for the native tool `action` (`checkedClassOf`). */
 const inMailbox = (
   provider: string,
   action: string,
   toolClass: CompanyToolClass
-): CompanyToolClass => {
-  const tools = Object.hasOwn(nativeMailTools, provider)
-    ? nativeMailTools[provider]
-    : undefined;
-  return switchedClassOf(
-    toolClass,
-    tools !== undefined && Object.hasOwn(tools, action)
-      ? tools[action]?.mailbox
-      : undefined
-  );
-};
+): CompanyToolClass =>
+  switchedClassOf(toolClass, mailboxInputOf(provider, action));
 
 /**
  * The class core checks a call of the chat's agent of the native tool

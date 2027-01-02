@@ -93,9 +93,10 @@ const styles = stylex.create({
 const sizes = stylex.create({
   /** In an icon's place. */
   "2xs": { width: "1.25rem", height: "1.25rem" },
-  /** Before its name over its chat. */
+  /** On a line of small words. */
   xs: { width: "1.5rem", height: "1.5rem" },
   sm: { width: "1.75rem", height: "1.75rem" },
+  /** In a picker, and before its name over its chat. */
   pick: { width: "2rem", height: "2rem" },
   md: { width: "2.5rem", height: "2.5rem" },
   /** Beside a name and two lines of words; smaller on a phone. */

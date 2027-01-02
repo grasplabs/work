@@ -3,6 +3,7 @@ import { chatHistoryPage } from "@grasp-os/shared/chat";
 import type { ChatMessage, ChatRating } from "@grasp-os/shared/chat";
 import type { ShownMention } from "@grasp-os/shared/chat-mentions";
 import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import { chatAboutSchema } from "@grasp-os/shared/subject";
 import { eq } from "drizzle-orm";
@@ -18,6 +19,7 @@ import { proposeRoutineName } from "./assistant/messages.ts";
 import { isCardAnswer, isRoutineKey } from "./entries.ts";
 import {
   chatMessageOf,
+  connectorProposalOf,
   planNameOf,
   proposedOf,
   replyOf,
@@ -88,6 +90,8 @@ export interface ShownMessage {
    * on (ask-soul.ts).
    */
   handed?: string;
+  /** For a question that asks another again: the entry of that message, the first where that did too. */
+  again?: number;
   /** For a response as it was just shown: how long it thought, as core timed it. */
   thinkingMs?: number;
   /** A question queued into its turn. */
@@ -332,9 +336,15 @@ export const answeredAtIn = async (
 /** What a person typed of a question, by its message ID, as its files name it. */
 export interface Typed {
   question: number;
+  /** The entry of the message they wrote it in: the first, for one asked again (`ShownMessage.again`). */
+  wrote: number;
   text: string;
-  /** The draft its answer made or changed, of a mail pasted in the chat; none where the person checks none. */
-  draftId?: string;
+  /**
+   * The draft its answer made or changed, of a mail pasted in the chat: null
+   * for one the person doesn't check, which is on its desk all the same, and
+   * none where it made none.
+   */
+  draftId?: string | null;
 }
 
 /**
@@ -404,6 +414,18 @@ const foldAnswer = (
   }
 };
 
+/** Whether card `proposal` signs its person in to app `provider` itself. */
+const signsInTo = (
+  proposal: ChatConnectionProposal | undefined,
+  provider: string
+): boolean => {
+  const apps = proposal?.kind === "connect_one_of" ? proposal.apps : [proposal];
+  return apps.some(
+    (app) =>
+      app?.kind === "connect_app" && app.signsIn === true && app.id === provider
+  );
+};
+
 /** Whether an answer of the agent's asks its person something back, which ended its turn. */
 export const asksPerson = (
   message: Extract<Shown["shown"]["message"], { role: "assistant" }>
@@ -414,7 +436,11 @@ export const asksPerson = (
     (part) => part.type === "toolCall" && part.name === "askQuestions"
   );
 
-/** The brief a person just said yes to in this turn (`proposeRoutine`), so its first run may search by it. */
+/**
+ * The brief a person just said yes to in this turn (`proposeRoutine`), so its
+ * first run may search by it. Of a change only a brief that changed: its card
+ * shows no other, so a yes to another hour is none to the brief.
+ */
 const agreedRoutineTask = (
   message: Extract<Shown["shown"]["message"], { role: "toolResult" }>
 ): string | undefined => {
@@ -429,7 +455,8 @@ const agreedRoutineTask = (
   ) {
     return undefined;
   }
-  return answer.data.routine.task;
+  const { was, routine } = answer.data;
+  return routine.task === was?.task ? undefined : routine.task;
 };
 
 /**
@@ -439,12 +466,31 @@ const agreedRoutineTask = (
  */
 const addressesPerMessage = 3;
 
+/**
+ * What its person typed of a question whose words are `text`: none of what
+ * answers a card, or another chat's task, which a model wrote and nobody saw.
+ * A routine's brief counts whole: its person said yes to it, or wrote it.
+ */
+export const typedOf = (
+  {
+    key,
+    handed,
+    typed,
+  }: {
+    key?: string | undefined;
+    handed?: string | undefined;
+    typed?: string | undefined;
+  },
+  text: string
+): string => (isCardAnswer(key) || handed !== undefined ? "" : (typed ?? text));
+
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
+  const wrote = shown.again ?? shown.entryId;
   if (isCardAnswer(shown.key)) {
     folded.latest = "";
-    folded.typed.push({ question: id, text: "" });
+    folded.typed.push({ question: id, wrote, text: "" });
     folded.through = id;
     return;
   }
@@ -457,13 +503,12 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
         isRoutine: shown.typed !== undefined,
       });
     }
-    // A routine's brief counts whole: its person said yes to it, or wrote it.
-    // Another chat's task doesn't: a model wrote it, and nobody saw it.
     const ignore = folded.asked || shown.handed !== undefined;
     folded.latest = ignore ? "" : questionText(message);
     folded.typed.push({
       question: id,
-      text: ignore ? "" : (shown.typed ?? questionText(message)),
+      wrote,
+      text: folded.asked ? "" : typedOf(shown, questionText(message)),
     });
     folded.asked = false;
   } else if (message.role === "toolResult") {
@@ -474,10 +519,10 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
           ? `${folded.latest}\n${task}`
           : task;
     }
-    const draftId = replyOf(message, true).reply?.draftId;
+    const { reply } = replyOf(message, true);
     const question = folded.typed.at(-1);
-    if (question !== undefined && typeof draftId === "string") {
-      question.draftId = draftId;
+    if (question !== undefined && reply !== undefined) {
+      question.draftId = reply.draftId;
     }
   }
   const run = runOf(message);
@@ -704,6 +749,27 @@ export class ChatTranscript {
       1
     );
     return rests;
+  }
+
+  /**
+   * Whether the agent offered its person, since they last said something, to
+   * sign in to app `provider` on a card of the chat's, in the turn whose
+   * question is entry `from`, as far as the chat shows it.
+   */
+  async offersSignIn(provider: string, from: number): Promise<boolean> {
+    let offered = false;
+    let asked = false;
+    await this.#each("descending", {}, ({ shown: { entryId, message } }) => {
+      if (message.role === "user") {
+        asked = entryId >= from;
+        return false;
+      }
+      offered ||=
+        message.role === "toolResult" &&
+        signsInTo(connectorProposalOf(message), provider);
+      return true;
+    });
+    return offered && asked;
   }
 
   /** The ID of the last message the chat shows, 0 for none. */
@@ -1159,22 +1225,30 @@ export class ChatTranscript {
    * The chat's last question, in the person's words (`questionText`), with
    * what of it they typed where they didn't type it all, and what Build it
    * made where it is that, and the run it rests on where another chat asked
-   * it: what a turn that continues it, or asks it again, goes on from. None
+   * it: what a turn that continues it, or asks it again, goes on from. And
+   * which message that asks again, however often: the one they wrote. None
    * before any, or for one of no words.
    */
   async lastQuestion(): Promise<
-    | { text: string; typed?: string; handed?: string; built?: ShownBuilt }
+    | {
+        text: string;
+        again: number;
+        typed?: string;
+        handed?: string;
+        built?: ShownBuilt;
+      }
     | undefined
   > {
     const asked = await this.#askedBefore();
     const text = asked === undefined ? "" : wordsOf(asked);
-    return text === ""
+    return asked === undefined || text === ""
       ? undefined
       : {
           text,
-          ...(asked?.typed === undefined ? {} : { typed: asked.typed }),
-          ...(asked?.handed === undefined ? {} : { handed: asked.handed }),
-          ...(asked?.built === undefined ? {} : { built: asked.built }),
+          again: asked.again ?? asked.entryId,
+          ...(asked.typed === undefined ? {} : { typed: asked.typed }),
+          ...(asked.handed === undefined ? {} : { handed: asked.handed }),
+          ...(asked.built === undefined ? {} : { built: asked.built }),
         };
   }
 

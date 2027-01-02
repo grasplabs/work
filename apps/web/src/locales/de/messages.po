@@ -78,10 +78,6 @@ msgctxt "a number that changed: what it was before"
 msgid "(was {before})"
 msgstr "(vorher {before})"
 
-#: src/teammates/creator.tsx
-msgid "{about} Nothing goes out before you’ve checked it."
-msgstr "{about} Nichts geht raus, bevor Sie es geprüft haben."
-
 #: src/settings/event-source-activity.tsx
 msgid "{accepted, plural, one {# event accepted in the last 24 hours.} other {# events accepted in the last 24 hours.}}"
 msgstr "{accepted, plural, one {# Ereignis in den letzten 24 Stunden angenommen.} other {# Ereignisse in den letzten 24 Stunden angenommen.}}"
@@ -244,10 +240,6 @@ msgstr "{asker} möchte den Skill {name} mit dem Team {team} teilen. Nach der Fr
 #: src/teammates/draft-words.ts
 msgid "{asks, plural, one {Needs # thing} other {Needs # things}}"
 msgstr "{asks, plural, one {Braucht noch # Sache} other {Braucht noch # Sachen}}"
-
-#: src/teammates/creator.tsx
-msgid "{asksFirst} Want something done differently? Just tell me."
-msgstr "{asksFirst} Soll etwas anders laufen? Sagen Sie es mir einfach."
 
 #: src/brain/opportunity-figures.tsx
 msgid "{assessed} of {finished} finished"
@@ -1408,6 +1400,7 @@ msgstr "{name} hat diese Anfrage schon."
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "{name} hat das freigegeben. Bitten Sie {name}, bei den gesendeten E-Mails nachzusehen."
 
+#: src/chat/first-question-card.tsx
 #: src/chat/thread/soul-asks.tsx
 msgid "{name} asks"
 msgstr "{name} fragt"
@@ -1714,10 +1707,6 @@ msgstr "{name} gehört jetzt Ihnen"
 #: src/settings/sign-in-settings.tsx
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} ist noch nicht auf der Anmeldeseite."
-
-#: src/teammates/creator.tsx
-msgid "{name} it is. What should {name} do for you?"
-msgstr "{name} also. Was soll {name} für Sie tun?"
 
 #: src/chat/cards/note-card.tsx
 msgid "{name} keeps to this from now on."
@@ -2845,10 +2834,6 @@ msgstr "Eine Nachricht von mir, entfernt."
 msgid "A model call was refused"
 msgstr "Ein Modellaufruf wurde abgelehnt"
 
-#: src/teammates/creator.tsx
-msgid "A name"
-msgstr "Ein Name"
-
 #: src/home/home-item-text.ts
 msgid "A new advisory affects the packages of {name}"
 msgstr "Ein neuer Sicherheitshinweis betrifft die Pakete von {name}"
@@ -3755,18 +3740,10 @@ msgstr "Zum Entwurf hinzufügen: {name}"
 msgid "Add to message"
 msgstr "Zur Nachricht hinzufügen"
 
-#: src/teammates/creator.tsx
-msgid "Add to my Souls"
-msgstr "Zu meinen Souls hinzufügen"
-
 #: src/brain/upload-files-dialog.tsx
 msgctxt "uploading files into the Brain"
 msgid "Add to the Brain"
 msgstr "Zum Gehirn hinzufügen"
-
-#: src/teammates/creator.tsx
-msgid "Add to the Souls of {whose}"
-msgstr "Zu den Souls von {whose} hinzufügen"
 
 #: src/apps/app-webhooks.tsx
 msgid "Add webhook"
@@ -4652,6 +4629,10 @@ msgstr "Antworte so, wie {name} es tun würde, in deinen eigenen Worten. Du kann
 msgid "Answer customer questions"
 msgstr "Kundenfragen beantworten"
 
+#: src/chat/first-question-card.tsx
+msgid "Answer customers’ questions"
+msgstr "Kundenfragen beantworten"
+
 #: src/settings/chat-apps-settings.tsx
 msgid "Answer in {name}"
 msgstr "In {name} antworten"
@@ -5355,9 +5336,9 @@ msgstr "Grasp mit {app} fragen"
 msgid "Ask in chat"
 msgstr "Im Chat fragen"
 
-#: src/teammates/creator.tsx
-msgid "Ask me first: {when}"
-msgstr "Frag mich zuerst: {when}"
+#: src/teammates/new-soul-dialog.tsx
+msgid "Ask me first: {asks}"
+msgstr "Frag mich zuerst: {asks}"
 
 #: src/chat/home-starters.ts
 msgid "Ask me which process I want to automate and how I do it today."
@@ -5829,7 +5810,6 @@ msgid "Back to reference {number}-{mark}"
 msgstr "Zurück zu Verweis {number}-{mark}"
 
 #: src/chat/stephen-bar.tsx
-#: src/teammates/creator.tsx
 #: src/teammates/ready-page.tsx
 #: src/teammates/soul-page.tsx
 msgid "Back to Souls"
@@ -6413,6 +6393,7 @@ msgstr "Kann erst laufen, wenn ein Admin genehmigt, was er verwendet"
 #: src/teammates/details/looks.tsx
 #: src/teammates/details/playbook.tsx
 #: src/teammates/draft-review.tsx
+#: src/teammates/new-soul-dialog.tsx
 #: src/teammates/rewrite-request.tsx
 #: src/teammates/routines.tsx
 #: src/teammates/share.tsx
@@ -7075,6 +7056,10 @@ msgstr "Prüfen oder ersetzen Sie ihn unter Einstellungen › KI & Kosten."
 #: src/connections/descriptions.ts
 msgid "Check pipeline runs, logs, and data assets"
 msgstr "Pipeline-Läufe, Logs und Daten-Assets prüfen"
+
+#: src/chat/first-question-card.tsx
+msgid "Check quotes"
+msgstr "Angebote prüfen"
 
 #: src/connections/descriptions.ts
 msgid "Check search results, rankings, and analytics"
@@ -8744,6 +8729,7 @@ msgid "Couldn't upload"
 msgstr "Hochladen fehlgeschlagen"
 
 #: src/chat/approvals/routine-request.tsx
+#: src/teammates/new-soul-dialog.tsx
 #: src/teammates/routines.tsx
 msgid "Create"
 msgstr "Erstellen"
@@ -10087,10 +10073,6 @@ msgstr "In einer Ausführung erledigt"
 #: src/interview/words.ts
 msgid "Done right"
 msgstr "Richtig erledigt"
-
-#: src/teammates/creator.tsx
-msgid "Done, it’s {name} now."
-msgstr "Geändert, jetzt ist es {name}."
 
 #: src/home/mail/mail-body.tsx
 msgid "Done: {label}"
@@ -12068,10 +12050,6 @@ msgstr "Inhalte für Websites und Apps finden, bearbeiten und veröffentlichen"
 msgid "Finds what your company already knows."
 msgstr "Findet, was Ihr Unternehmen schon weiß."
 
-#: src/teammates/creator.tsx
-msgid "Fine by me, I’m {name} now. Anything else?"
-msgstr "Gern, ich heiße jetzt {name}. Sonst noch etwas?"
-
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
 msgid "Finish"
@@ -12571,6 +12549,7 @@ msgid "Give each field a name."
 msgstr "Geben Sie jedem Feld einen Namen."
 
 #: src/teammates/details/looks.tsx
+#: src/teammates/new-soul-dialog.tsx
 msgid "Give it a name first."
 msgstr "Geben Sie zuerst einen Namen an."
 
@@ -12579,6 +12558,7 @@ msgid "Give it a name of at most 80 characters."
 msgstr "Geben Sie einen Namen mit höchstens 80 Zeichen an."
 
 #: src/teammates/details/looks.tsx
+#: src/teammates/new-soul-dialog.tsx
 msgid "Give it a name people can call it by."
 msgstr "Geben Sie einen Namen an, mit dem man jemanden rufen kann."
 
@@ -12617,6 +12597,10 @@ msgstr "Geben Sie dies dem Absender"
 #: src/teammates/details/owner.tsx
 msgid "Give to {whom}"
 msgstr "An {whom} geben"
+
+#: src/teammates/new-soul-dialog.tsx
+msgid "Give your Soul a name"
+msgstr "Geben Sie Ihrem Soul einen Namen"
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Given up {date}"
@@ -12787,17 +12771,9 @@ msgstr "Eine Checkliste? Einfach hier hinein!"
 msgid "Got it"
 msgstr "Verstanden"
 
-#: src/teammates/creator.tsx
-msgid "Got it, I’ll keep that in mind. Anything else?"
-msgstr "Alles klar, das behalte ich im Kopf. Sonst noch etwas?"
-
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
 msgstr "Verstanden, mit ihnen fange ich an."
-
-#: src/teammates/creator.tsx
-msgid "Got it, I’ve changed that."
-msgstr "Alles klar, das habe ich geändert."
 
 #: src/interview/start.tsx
 msgid "Got it."
@@ -13759,6 +13735,10 @@ msgid "Hi {name}, got a few minutes\n"
 msgstr "Hallo {name}, hast du ein paar Minuten\n"
 "für ein Gespräch über deine Arbeit?"
 
+#: src/chat/soul-start.ts
+msgid "Hi {you}, I’m {name} 👋"
+msgstr "Hallo {you}, ich bin {name} 👋"
+
 #: src/onboarding/team-step.tsx
 msgid "Hi everyone,"
 msgstr "Hallo zusammen,"
@@ -13927,10 +13907,6 @@ msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "Wie ein Team arbeitet"
 
-#: src/teammates/creator.tsx
-msgid "How do you do that today? Tell it as you would to a new colleague."
-msgstr "Wie machen Sie das heute? Erzählen Sie es wie einem neuen Kollegen."
-
 #: src/connections/connector-prompts.ts
 msgid "How does our revenue this quarter compare with the same quarter last year?"
 msgstr "Wie schneidet unser Umsatz in diesem Quartal im Vergleich zum selben Quartal im Vorjahr ab?"
@@ -14059,7 +14035,7 @@ msgstr "So wird gearbeitet"
 msgid "How was talking to {who}?"
 msgstr "Wie war das Gespräch mit {who}?"
 
-#: src/teammates/creator.tsx
+#: src/teammates/new-soul-dialog.tsx
 msgid "How we do it: {way}"
 msgstr "So machen wir es: {way}"
 
@@ -14279,10 +14255,6 @@ msgstr "Ich schreibe den Wochenbericht aus Ihren Apps."
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "Ich lösche das Gespräch und alles, was ich daraus gelernt habe – einschließlich dem, was Ihr Gehirn gespeichert hat. Dadurch weiß ich weniger über Ihr Unternehmen, was den Start von Grasp verzögern kann. Dies kann nicht rückgängig gemacht werden."
 
-#: src/teammates/creator.tsx
-msgid "I’ll pass that on to {name}. Anything else?"
-msgstr "Das gebe ich an {name} weiter. Sonst noch etwas?"
-
 #: src/teammates/draft-review.tsx
 msgid "I’ll send it"
 msgstr "Ich sende es"
@@ -14324,21 +14296,13 @@ msgstr "Ich bin fertig"
 msgid "I’m erasing your teams from your Brain. It isn’t finished yet, and I finish it by myself."
 msgstr "Ich lösche Ihre Teams aus Ihrem Gehirn. Das ist noch nicht fertig, und ich schließe es selbst ab."
 
-#: src/teammates/creator.tsx
+#: src/teammates/new-soul-dialog.tsx
 msgid "I’m reading up on your company first. One moment."
 msgstr "Ich lese mich erst in Ihr Unternehmen ein. Einen Moment."
 
 #: src/interview/guide.tsx
 msgid "I’m ready"
 msgstr "Ich bin bereit"
-
-#: src/teammates/creator.tsx
-msgid "I’m writing down how {name} will work. One moment."
-msgstr "Ich schreibe auf, wie {name} arbeiten wird. Einen Moment."
-
-#: src/teammates/creator.tsx
-msgid "I’ve written that down for {name}. Anything else?"
-msgstr "Ich habe es für {name} aufgeschrieben. Sonst noch etwas?"
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -15422,6 +15386,10 @@ msgstr "Diese behalten: {statement}"
 msgid "Keep track of contacts and relationships"
 msgstr "Kontakte und Beziehungen im Blick behalten"
 
+#: src/chat/first-question-card.tsx
+msgid "Keep up with my email"
+msgstr "Meine E-Mails im Blick behalten"
+
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
 msgstr "Das Behalten dessen, was ein Agent über eine Verbindung gelesen hat, ist fehlgeschlagen"
@@ -16250,6 +16218,11 @@ msgstr "Logos von Logo.dev"
 msgid "London"
 msgstr "London"
 
+#: src/teammates/new-soul-dialog.tsx
+msgctxt "of a Soul"
+msgid "Look"
+msgstr "Aussehen"
+
 #: src/home/home-toolbar.tsx
 msgctxt "Grasp checks the connected apps again"
 msgid "Look again"
@@ -16894,7 +16867,6 @@ msgid "Message"
 msgstr "Nachricht"
 
 #: src/chat/chat-body.tsx
-#: src/teammates/creator.tsx
 msgid "Message {name}…"
 msgstr "Nachricht an {name}…"
 
@@ -17405,6 +17377,7 @@ msgstr "Ich selbst"
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
 #: src/teammates/details/looks.tsx
+#: src/teammates/new-soul-dialog.tsx
 #: src/teammates/routines.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
@@ -17665,7 +17638,7 @@ msgstr "Neuer Skill"
 
 #: src/chat/stephen-bar.tsx
 #: src/routes/_shell.souls.tsx
-#: src/teammates/creator.tsx
+#: src/teammates/new-soul-dialog.tsx
 #: src/teammates/round-souls.tsx
 msgid "New Soul"
 msgstr "Neuer Soul"
@@ -17805,10 +17778,6 @@ msgstr "Als Nächstes bringen wir Ihre Teamstruktur rein. Verbinden Sie Ihr Arbe
 #: src/onboarding/sources-step.tsx
 msgid "Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me."
 msgstr "Jetzt verbinden wir die Tools, in denen Ihr Team Dateien und Infos ablegt – wie geteilte Laufwerke, Wikis oder Kanäle. Wählen Sie aus, was Sie nutzen; ich lese nur, was Sie bewusst mit mir teilen."
-
-#: src/teammates/creator.tsx
-msgid "Nice try. I’ll wait for one you’d say to a customer."
-msgstr "Netter Versuch. Ich warte auf einen, den Sie auch vor Kunden sagen würden."
 
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
@@ -18275,6 +18244,10 @@ msgstr "Keine gespeicherten Ergebnisse"
 msgid "No server found at {domain}"
 msgstr "Kein Server unter {domain} gefunden"
 
+#: src/teammates/jobs.ts
+msgid "No set work yet"
+msgstr "Noch keine feste Aufgabe"
+
 #: src/home/mail/mail-compose.tsx
 msgid "No signature"
 msgstr "Keine Signatur"
@@ -18723,10 +18696,6 @@ msgstr "Offen"
 msgid "Not drawn yet"
 msgstr "Noch nicht skizziert"
 
-#: src/teammates/unfinished.tsx
-msgid "Not finished yet"
-msgstr "Noch nicht fertig"
-
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$connector.tsx
 #: src/routes/_shell.souls.tsx
@@ -18796,10 +18765,6 @@ msgstr "In Ihrem Unternehmen noch nicht angeboten. Zum Aktivieren öffnen."
 #: src/connections/connector-facts.ts
 msgid "Not offered in your company. Ask an admin to enable it."
 msgstr "In Ihrem Unternehmen nicht angeboten. Bitten Sie einen Admin, es zu aktivieren."
-
-#: src/teammates/creator.tsx
-msgid "Not one of your Souls yet"
-msgstr "Gehört noch nicht zu Ihren Souls"
 
 #: src/brain/interview-links.tsx
 msgid "Not out yet"
@@ -18944,10 +18909,6 @@ msgstr "Nicht synchronisiert"
 #: src/workflows/item-test.tsx
 msgid "Not tested: {why}"
 msgstr "Nicht getestet: {why}"
-
-#: src/teammates/creator.tsx
-msgid "Not that one, it has to introduce itself to people. What else?"
-msgstr "Den lieber nicht, so stellt sich Ihr Soul später vor. Was sonst?"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "Not the same in {team}"
@@ -19581,10 +19542,6 @@ msgstr "Eine Dokumentbibliothek"
 #: src/workflows/formula-editor.tsx
 msgid "One item of the list"
 msgstr "Ein Eintrag der Liste"
-
-#: src/teammates/creator.tsx
-msgid "One last thing. When should {name} ask you first?"
-msgstr "Noch eins. Wann soll {name} Sie zuerst fragen?"
 
 #: src/home/home-item-text.ts
 msgid "One mail folder"
@@ -21156,6 +21113,10 @@ msgstr "Vorliebe"
 msgctxt "a workflow step"
 msgid "Prepare data"
 msgstr "Daten vorbereiten"
+
+#: src/chat/first-question-card.tsx
+msgid "Prepare my week"
+msgstr "Meine Woche vorbereiten"
 
 #: src/home/mail/mail-body.tsx
 msgid "Prepare reply"
@@ -24540,10 +24501,6 @@ msgstr "Diese Version ansehen"
 msgid "See upcoming meetings, booking links, and availability"
 msgstr "Anstehende Meetings, Buchungslinks und Verfügbarkeit ansehen"
 
-#: src/teammates/creator.tsx
-msgid "See what {name} can do"
-msgstr "Sehen, was {name} kann"
-
 #: src/teammates/work.tsx
 msgid "See what {name} has now"
 msgstr "Ansehen, was {name} jetzt hat"
@@ -25950,6 +25907,7 @@ msgstr "Die Aussage einer Person"
 msgid "Something changed since this was written. Redraft it first."
 msgstr "Seit dem Schreiben hat sich etwas geändert. Lassen Sie es zuerst neu verfassen."
 
+#: src/chat/first-question-card.tsx
 #: src/onboarding/sources-step.tsx
 msgid "Something else"
 msgstr "Etwas anderes"
@@ -26017,10 +25975,6 @@ msgstr "Etwas, das Sie korrigiert haben und nicht mehr lesen dürfen"
 #: src/brain/own-export.tsx
 msgid "Something your export held was erased since, so the export was deleted with it. Make a new one."
 msgstr "Etwas, das Ihr Export enthielt, wurde inzwischen gelöscht, daher wurde der Export mitgelöscht. Erstellen Sie einen neuen."
-
-#: src/teammates/creator.tsx
-msgid "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
-msgstr "Entschuldigung, das habe ich nicht verstanden. Können Sie es noch einmal senden? Wenn ich es dann immer noch nicht verstehe, schreibe ich es so auf, wie Sie es gesagt haben."
 
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"
@@ -26292,10 +26246,6 @@ msgstr "Starten"
 #: src/workflows/workflow-triggers.tsx
 msgid "Start it automatically"
 msgstr "Automatisch starten"
-
-#: src/teammates/creator.tsx
-msgid "Start over"
-msgstr "Neu beginnen"
 
 #: src/workflows/start-run.tsx
 msgid "Start the run"
@@ -27243,10 +27193,6 @@ msgstr "Sagen Sie Grasp im Chat, was sich ändern soll, und teilen Sie sie dann 
 msgid "Tell me again"
 msgstr "Noch einmal erzählen"
 
-#: src/teammates/creator.tsx
-msgid "Tell Stephen"
-msgstr "Sagen Sie es Stephen"
-
 #: src/apps/app-access-requests.tsx
 msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Unterscheidet diesen Zugriff von den anderen Zugriffen der App. Großbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben, etwa CRM."
@@ -27478,10 +27424,6 @@ msgstr "Dieser Code hat nicht funktioniert. Prüfen Sie ihn oder fordern Sie ein
 msgid "That didn’t go through. Try again."
 msgstr "Das hat nicht geklappt. Versuchen Sie es noch einmal."
 
-#: src/teammates/creator.tsx
-msgid "That didn’t work. Shall we try again?"
-msgstr "Das hat nicht geklappt. Versuchen wir es noch einmal?"
-
 #: src/onboarding/step-voice.tsx
 msgid "That didn’t work. You can see what happened at the top."
 msgstr "Das hat nicht geklappt. Oben sehen Sie, was passiert ist."
@@ -27550,14 +27492,6 @@ msgstr "Die Schulungsfolien helfen auch"
 msgid "That way of signing in isn't set up here."
 msgstr "Diese Anmeldemethode ist hier nicht eingerichtet."
 
-#: src/teammates/creator.tsx
-msgid "That’s a whole sentence. Just a name is enough."
-msgstr "Das ist ein ganzer Satz. Ein Name reicht."
-
-#: src/teammates/creator.tsx
-msgid "That’s all I need. Add {name} when you’re ready, or tell me what should still be different."
-msgstr "Mehr brauche ich nicht. Fügen Sie {name} hinzu, wenn Sie so weit sind, oder sagen Sie mir, was noch anders sein soll."
-
 #: src/onboarding/waiting-for-go.tsx
 msgid "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
 msgstr "Das ist alles, was ich im Moment von Ihnen brauche. Ich gebe Ihnen Bescheid, wenn Sie mit Grasp loslegen können."
@@ -27581,10 +27515,6 @@ msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu {most}."
 #: src/onboarding/people-add.tsx
 msgid "That’s more people than I can take: up to {peopleMost} in up to {teamsMost} teams."
 msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu {peopleMost} in bis zu {teamsMost} Teams."
-
-#: src/teammates/creator.tsx
-msgid "That’s more than I can remember. Can you make it shorter?"
-msgstr "Das ist mehr, als ich mir merken kann. Geht es etwas kürzer?"
 
 #: src/onboarding/team-step.tsx
 msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
@@ -30363,6 +30293,10 @@ msgstr "Dieser Soul nimmt gerade keine Arbeit an. Wählen Sie einen anderen."
 msgid "This Soul has no owner. Choose one first."
 msgstr "Dieser Soul hat keine verantwortliche Person. Wählen Sie zuerst eine."
 
+#: src/teammates/new-soul-dialog.tsx
+msgid "This Soul is for {whom}."
+msgstr "Dieser Soul ist für {whom}."
+
 #: src/errors/error-words.ts
 msgid "This Soul is paused. {ownerName} can wake it up."
 msgstr "Dieser Soul ist pausiert. {ownerName} kann ihn aufwecken."
@@ -30726,10 +30660,6 @@ msgstr "Bis Eintrag {through}…"
 msgctxt "how search found a memory"
 msgid "Through what you asked about"
 msgstr "Über das, wonach Sie gefragt haben"
-
-#: src/teammates/unfinished.tsx
-msgid "Throw away {name}"
-msgstr "{name} verwerfen"
 
 #: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
 msgid "Thumbnails"
@@ -31259,7 +31189,6 @@ msgstr "Versuchen Sie es mit einem kleineren PDF mit auswählbarem Text oder ver
 #: src/pages/call-failed.tsx
 #: src/pages/frame-failure.tsx
 #: src/settings/sign-in-settings.tsx
-#: src/teammates/creator.tsx
 #: src/teammates/draft-review.tsx
 #: src/teammates/pages.tsx
 #: src/teammates/sent-request.tsx
@@ -31285,10 +31214,6 @@ msgstr "Beispiel ausprobieren: {example}"
 #: ../research/client/results.tsx
 msgid "Try another role"
 msgstr "Probier eine andere Rolle"
-
-#: src/teammates/creator.tsx
-msgid "Try calling that across the office. What’s a real name for it?"
-msgstr "Rufen Sie das mal durchs Büro. Wie soll Ihr Soul wirklich heißen?"
 
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "words a workflow step is searched by, apart by spaces"
@@ -33118,14 +33043,6 @@ msgstr "Was Menschen im ganzen Unternehmen sagen"
 msgid "What people see instead of {name}."
 msgstr "Was andere statt {name} sehen."
 
-#: src/teammates/creator.tsx
-msgid "What shall we call the new Soul of {ownerName}?"
-msgstr "Wie soll der neue Soul von {ownerName} heißen?"
-
-#: src/teammates/creator.tsx
-msgid "What shall we call your new Soul?"
-msgstr "Wie soll Ihr neuer Soul heißen?"
-
 #: src/teammates/routines.tsx
 msgid "What should {name} do?"
 msgstr "Was soll {name} tun?"
@@ -33368,6 +33285,10 @@ msgstr "Was lief schief? Jedes Wort hilft."
 #: src/interview/rating.tsx
 msgid "What would have made it better?"
 msgstr "Was hätte es besser gemacht?"
+
+#: src/chat/soul-start.ts
+msgid "What would you like me to help with most?"
+msgstr "Wobei kann ich Ihnen am meisten helfen?"
 
 #: src/interview/closed.tsx
 msgid "What you approved is saved. The 7 days to add something or delete it have passed."
@@ -34532,7 +34453,6 @@ msgstr "Gestern {time}"
 
 #: src/connections/connector-details.tsx
 #: src/connections/connector-page.tsx
-#: src/teammates/creator.tsx
 #: src/workflows/runs.tsx
 msgid "You"
 msgstr "Sie"

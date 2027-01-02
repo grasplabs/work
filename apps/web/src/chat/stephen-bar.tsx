@@ -119,7 +119,7 @@ export const StephenBar = ({
       <PillPanel
         action={
           makes ? (
-            <Link search={{ view: "new" }} to="/souls">
+            <Link search={{ make: "new" }} to="/souls">
               <Icon icon={PlusIcon} />
               <Trans>New Soul</Trans>
             </Link>

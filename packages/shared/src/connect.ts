@@ -860,9 +860,13 @@ export interface ConnectApi
 export const connectErrors = defineErrorFamily({
   "connect.invalid":
     "That isn't a valid call: an action name, JSON input and options.",
-  /** A mail tool's mailbox named by an alias or an ID: only an address is one. */
+  /**
+   * A mail tool's mailbox named by an alias or an ID: only an address is one.
+   * Read by the chat's agent, which has `connectionsList` for the
+   * connection's own; an example address here, it takes for one.
+   */
   "connect.mailbox_not_address":
-    "Name the mailbox by its email address, such as name@company.com, and call again: an alias such as me, or an ID, isn't taken, so nothing was done.",
+    "Name the mailbox by its email address and call again: the connection's own is its `mailbox` in connectionsList. An alias such as me, or an ID, isn't taken, so nothing was done.",
   /** Or it can't be used here: not offered to this chat, or not its person's. */
   "connect.connection_not_found":
     "This connection no longer exists, or it can't be used here.",

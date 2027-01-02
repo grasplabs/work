@@ -160,6 +160,8 @@ const linkPattern =
 
 /** The query parameters that sign or grant a link, by name. */
 const grantingName = /^(?:[\w-]*signature|sig|code|tempauth|pwd)$/iu;
+type Grants = (name: string, value: string) => boolean;
+const byName: Grants = (name) => grantingName.test(name);
 
 /** Characters that end no link when they end what was found (GFM §6.9). */
 const trailingPunctuation = new Set(["?", "!", ".", ",", ":", "*", "_", "~"]);
@@ -242,7 +244,7 @@ const serialized = (url: URL): string =>
  * every pair in order, a name given twice twice), written back by its
  * serializer only when something changed. Whether anything did.
  */
-const redactParams = (url: URL, nested: boolean): boolean => {
+const redactParams = (url: URL, nested: boolean, grants: Grants): boolean => {
   let changed = false;
   // A user name and password in the link itself (`https://u:p@h`).
   if (url.username !== "" || url.password !== "") {
@@ -251,13 +253,13 @@ const redactParams = (url: URL, nested: boolean): boolean => {
     changed = true;
   }
   const pairs = [...url.searchParams].map(([name, value]): [string, string] => {
-    if (grantingName.test(name)) {
+    if (grants(name, value)) {
       changed = true;
       return [name, "[redacted]"];
     }
     if (nested && URL.canParse(value)) {
       const inner = new URL(value);
-      if (redactParams(inner, false)) {
+      if (redactParams(inner, false, grants)) {
         changed = true;
         return [name, inner.href];
       }
@@ -277,7 +279,7 @@ const redactParams = (url: URL, nested: boolean): boolean => {
  * URL standard serializes it (`serialized`). A link with nothing to redact
  * is left exactly as it was written.
  */
-const redactLinks = (text: string): string =>
+const redactLinks = (text: string, grants = byName): string =>
   text.replaceAll(linkPattern, (found) => {
     // What ends no link stays outside it, byte for byte (`linkEndOf`).
     const end = linkEndOf(found);
@@ -286,7 +288,9 @@ const redactLinks = (text: string): string =>
       return found;
     }
     const url = new URL(link);
-    return redactParams(url, true) ? serialized(url) + found.slice(end) : found;
+    return redactParams(url, true, grants)
+      ? serialized(url) + found.slice(end)
+      : found;
   });
 
 /** `text` with every credential in it redacted by the rules above. */
@@ -554,3 +558,78 @@ export const redact = (text: string): string =>
  */
 export const holdsKnownCredential = (text: string): boolean =>
   credentialFormats.some((pattern) => text.search(pattern) !== -1);
+
+/** The names of nothing but a credential, in the languages Grasp speaks. */
+const secretNames = String.raw`password|passwd|passphrase|passwort|kennwort|wachtwoord|contrase[nñ]a|mot de passe|api[ _-]?key|(?:access|auth)[ _-]?token|client[ _-]?secret`;
+/** What makes one their own, as somebody says it: "my Outlook password for the portal is". */
+const ownNames = String.raw`(?<!\p{L})(?:my|our|mijn|onze|meine?|unsere?|mi|nuestra|mon|notre)\s(?:[^\s.,;:!?]+\s){0,2}?`;
+const forWhat = String.raw`\s(?:for|voor|für|para|pour)(?:\s[^\s.,;:!?]+){1,2}?`;
+/** A name of a credential, what ties a value to it, and what follows that on its line. */
+const namedByHand = new RegExp(
+  String.raw`(?<own>${ownNames})?(?:(?<secret>${secretNames})|${credentialNames}|(?<!\p{L})clave)\\?["']?(?:${forWhat})?(?<tie>\s*[:=]|\s(?:is|ist|lautet|es|est)(?:\s*[:=]|(?=\s)))\s*(?=(?<given>\S[^\n]{0,200}))`,
+  "giu"
+);
+/** A value between quotes: one word, or for a name of nothing else any. */
+const quotedWord = /^\\?["'“„«‘][^\s"'”“»’]+["'”“»’]/u;
+const quotedWords = /^\\?["'“„«‘].+["'”“»’]/u;
+
+/** Whether `word` reads as a code or a password rather than as a word of a sentence. */
+const looksSecret = (word: string): boolean =>
+  /\d{6}/u.test(word) ||
+  (word.length >= 6 && /\d/u.test(word) && /\p{L}/u.test(word)) ||
+  /(?:\p{Ll}\p{Lu}.*){2}/u.test(word);
+
+/** The most words a password is given in, with what it is for: "sunflower for guests". */
+const givenWordsMax = 3;
+
+/** Whether a name tied to what it says by `tie`, in what somebody wrote, gives a credential. */
+const givesCredential = ({
+  own,
+  secret,
+  tie = "",
+  given = "",
+}: Partial<Record<string, string>>): boolean => {
+  const [value = ""] = given.split(/\s/u, 1);
+  if (tie.endsWith("=") || looksSecret(value) || quotedWord.test(given)) {
+    return true;
+  }
+  if (secret === undefined) {
+    return tie.endsWith(":") && /^(?:bearer|basic)\s/iu.test(given);
+  }
+  const [clause = ""] = given.split(/[.,;!?](?:\s|$)/u, 1);
+  const words = clause.trim().split(/\s+/u).length;
+  return (
+    quotedWords.test(given) ||
+    (tie.endsWith(":")
+      ? words <= givenWordsMax
+      : words === 1 &&
+        !/["'”“»’]$/u.test(clause) &&
+        (own !== undefined || /lautet$/iu.test(tie)))
+  );
+};
+
+/**
+ * Whether `text`, which a person wrote themselves, holds a credential. Where
+ * `redact` takes whatever follows "token:", as an outside system's data may
+ * hold anything there, a person goes on in plain words: "Session: daily",
+ * "Forgot password: send them the link". So a value counts that stands
+ * between quotes, after an equals sign or reads as one. Of a name of nothing
+ * but a credential, in each language, a few words after a colon do as well,
+ * and the one word their own "is": "my password is sunflower", not "where a
+ * password is lost". What is given in more words than that, or as "the
+ * password is sunflower", reads as any other sentence and isn't found.
+ */
+export const holdsOwnCredential = (text: string): boolean => {
+  const said = text.normalize("NFC");
+  return (
+    holdsKnownCredential(said) ||
+    redactLinks(
+      said,
+      (name, value) =>
+        byName(name, value) && (!/^code$/iu.test(name) || looksSecret(value))
+    ) !== said ||
+    [...said.matchAll(namedByHand)].some(({ groups = {} }) =>
+      givesCredential(groups)
+    )
+  );
+};

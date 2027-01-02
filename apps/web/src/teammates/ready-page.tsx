@@ -10,13 +10,14 @@ import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { BackRow } from "../frame/calm-page.tsx";
 import { Unread } from "./pages.tsx";
-import { QuietSection, SeeAll } from "./quiet-rows.tsx";
+import { makes, QuietSection, SeeAll } from "./quiet-rows.tsx";
 import type { Ready } from "./ready.ts";
 import { RoundSoul, RoundSouls } from "./round-souls.tsx";
 
 // The ready-made Souls somebody can still take: a few of them on the company's
 // page, by what each is for, and all of them on a page of their own, where each
-// says what it does. A press on one opens its chat, where it can be added.
+// says what it does. A press on one opens New Soul with it, over the page it
+// stands on.
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -31,9 +32,6 @@ const SOME = 6;
 const styles = stylex.create({
   all: { paddingBlock: { default: space["10"], [media.maxSm]: space["6"] } },
 });
-
-const leadsTo = ({ id }: Ready) =>
-  ({ to: "/souls", search: { view: "new", ready: id } }) as const;
 
 /** The first of `ready`, and the way to the others; or, `whole`, all of them. */
 export const ReadySection = ({
@@ -72,7 +70,7 @@ export const ReadySection = ({
             key={soul.id}
             line={soul.role}
             name={soul.name}
-            to={leadsTo(soul)}
+            to={makes(soul.id)}
           />
         ))}
       </RoundSouls>
@@ -119,7 +117,7 @@ export const ReadyPage = ({
                   key={soul.id}
                   line={soul.about}
                   name={soul.name}
-                  to={leadsTo(soul)}
+                  to={makes(soul.id)}
                 />
               ))}
             </RoundSouls>

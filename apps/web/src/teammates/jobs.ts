@@ -11,6 +11,12 @@ export interface Job {
   about: string;
 }
 
+/** What a Soul of `role` is for, or that it has nothing set to do yet. */
+export const useRoleWords = () => {
+  const { t } = useLingui();
+  return (role: string): string => (role === "" ? t`No set work yet` : role);
+};
+
 /** Whether its job is in someone's own words: core keeps such a one as an answer writer, with those words for its role. */
 export const isOwnJob = (
   { starter, role }: { starter: Starter; role: string },

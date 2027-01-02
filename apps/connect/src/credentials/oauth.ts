@@ -1875,6 +1875,7 @@ const finishFlow = async (
   }
   return {
     connectionId,
+    provider: flow.provider,
     returnTo: flow.returnTo,
     startedReads,
     ...(await installLeg(env, setUp, flow, connectionId, tokens.accessToken)),
@@ -1993,7 +1994,12 @@ const installReturn = async (
       installed = undefined;
     }
   }
-  return { connectionId, returnTo: flow.returnTo, installed };
+  return {
+    connectionId,
+    provider: flow.provider,
+    returnTo: flow.returnTo,
+    installed,
+  };
 };
 
 /**
