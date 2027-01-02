@@ -23,11 +23,11 @@ describe(sheetComing, () => {
     expect(sheetComing([{ columns, rows: [[1]] }], false)).toBe(head);
   });
 
-  it("never cuts a character in two", () => {
-    const name = `${"a".repeat(23)}😀b`;
-    expect(sheetComing([{ columns: [{ name }] }], false)).toBe(
-      `| ${"a".repeat(23)} |\n| --- |`
-    );
+  it("says where a long cell is cut, and never cuts a character in two", () => {
+    const name = `${"a".repeat(22)}😀b`;
+    expect(
+      sheetComing([{ columns: [{ name }, { name: "b".repeat(24) }] }], false)
+    ).toBe(`| ${"a".repeat(22)}… | ${"b".repeat(24)} |\n| --- | --- |`);
   });
 
   it("stays at the tab before, all of it, until the next has columns", () => {
@@ -42,8 +42,8 @@ describe(sheetComing, () => {
 
   it("has a tab's name bold wherever it is cut off", () => {
     expect(named(" Costs ")).toBe(`**Costs**\n\n${head}`);
-    expect(named(`${"a".repeat(23)} b`)).toBe(
-      `**${"a".repeat(23)}**\n\n${head}`
+    expect(named(`${"a".repeat(22)} bc`)).toBe(
+      `**${"a".repeat(22)}…**\n\n${head}`
     );
     expect(named(" ")).toBe(head);
   });

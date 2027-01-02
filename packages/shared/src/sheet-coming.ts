@@ -39,15 +39,20 @@ const cellText = (cell: unknown): string => {
     : "";
 };
 
-/** `text` on one line that nothing breaks, for a Markdown table: each of its characters only itself. */
-const plain = (text: string): string =>
-  text
-    .trimStart()
-    .slice(0, cellLength)
-    .replace(/\p{Surrogate}$/u, "")
-    .trimEnd()
+/** `text` on one line that nothing breaks, for a Markdown table: each of its characters only itself, and cut with "…". */
+const plain = (text: string): string => {
+  const words = text.trim();
+  const shown =
+    words.length > cellLength
+      ? `${words
+          .slice(0, cellLength - 1)
+          .replace(/\p{Surrogate}$/u, "")
+          .trimEnd()}…`
+      : words;
+  return shown
     .replaceAll(/[!-/:-@[-`{-~]/gu, String.raw`\$&`)
     .replaceAll(/\s+/gu, "\u{A0}");
+};
 
 const line = (cells: readonly string[]): string => `| ${cells.join(" | ")} |`;
 
