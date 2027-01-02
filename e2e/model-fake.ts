@@ -26,11 +26,19 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { streamParts } from "../apps/core/test/provider-streams.ts";
 import type { Answer } from "../apps/core/test/provider-streams.ts";
-import { pictureSamples, scriptedAnswer, workCheck } from "./model-scripts.ts";
+import {
+  letGoOn,
+  pictureSamples,
+  scriptedAnswer,
+  workCheck,
+} from "./model-scripts.ts";
 import { e2eModelKey, modelFakeOrigin, modelFakePort } from "./stack.ts";
 
 /** Where the fake lists the requests it got: GET, as JSON. */
 const requestsPath = "/requests";
+
+/** Where a test lets an answer held half written go on: POST. */
+const goesOnPath = "/goes-on";
 
 /** One request the fake got, as it lists it. */
 export interface FakeModelRequest {
@@ -50,8 +58,12 @@ const streamTo = async (
   api: Parameters<typeof streamParts>[0],
   answer: Answer
 ): Promise<void> => {
-  // In the stream's order: its thinking's pause, then its text's.
-  const pauses = [answer.thinking?.pause, answer.pause ?? []]
+  // In the stream's order: its thinking's pause, its text's, then its call's.
+  const pauses = [
+    answer.thinking?.pause,
+    answer.pause ?? [],
+    answer.toolPause ?? [],
+  ]
     .flat()
     .flatMap((pause) => (pause === undefined ? [] : [pause]));
   for (const [index, part] of streamParts(api, answer).entries()) {
@@ -172,6 +184,11 @@ const serve = (): void => {
       response.end(JSON.stringify(got));
       return;
     }
+    if (request.method === "POST" && path === goesOnPath) {
+      letGoOn();
+      response.writeHead(204).end();
+      return;
+    }
     const forwarded = request.headers["x-forwarded-host"];
     got.push({
       method: request.method ?? "",
@@ -246,6 +263,11 @@ export const fakeModelRequests = async (): Promise<FakeModelRequest[]> => {
   // SAFETY: the fake answers with its own list (`serve`).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   return (await response.json()) as FakeModelRequest[];
+};
+
+/** Lets the answers the fake holds half written go on (model-scripts.ts `heldAfter`). */
+export const fakeModelGoesOn = async (): Promise<void> => {
+  await fetch(`${modelFakeOrigin}${goesOnPath}`, { method: "POST" });
 };
 
 /**

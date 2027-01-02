@@ -20,12 +20,16 @@ const styles = stylex.create({
   text: { backgroundColor: colors.infoSubtle, color: colors.info },
   sheet: { backgroundColor: colors.successSubtle, color: colors.success },
   slides: { backgroundColor: colors.warningSubtle, color: colors.warning },
+  unknown: { backgroundColor: colors.muted, color: colors.mutedForeground },
 });
 
 /** The mark of `document`, by what it is to read, whatever file it is saved as. */
 const markOf = (
-  document: ChatDocumentWritten
+  document: ChatDocumentWritten | undefined
 ): { icon: IconData; look: stylex.StyleXStyles } => {
+  if (document === undefined) {
+    return { icon: FileIcon, look: styles.unknown };
+  }
   if (isChatSheet(document)) {
     return { icon: TableIcon, look: styles.sheet };
   }
@@ -39,7 +43,8 @@ export const DocumentMark = ({
   document,
   small = false,
 }: {
-  document: ChatDocumentWritten;
+  /** None for one being written, until what it is to be is known. */
+  document: ChatDocumentWritten | undefined;
   small?: boolean;
 }) => {
   const { icon, look } = markOf(document);
