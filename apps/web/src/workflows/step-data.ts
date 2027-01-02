@@ -3,7 +3,7 @@ import { stepHasResult } from "@grasp-os/workflow-schema/format";
 
 import { calculationIn } from "./calculations.ts";
 import { namesApart, recordName } from "./canvas/step-words.ts";
-import { stepAncestors, stepRecordsOf, stepWithId } from "./draft-document.ts";
+import { stepAncestors, stepRecordsOf } from "./draft-document.ts";
 import { expressionShape, templateReads } from "./expression-reads.ts";
 import { readablesAt, readDocument, stepReadables } from "./readable-data.ts";
 import type { Readable, ReadableSource } from "./readable-data.ts";
@@ -610,9 +610,13 @@ export const stepDataAt = (
     .filter((step) => step.type === "forEach")
     .toReversed();
   const readables: Readable[] = readablesAt(document, stepId);
+  // Walked once, not again for each step before this one: the canvas reads
+  // all of them for every card. Of two steps with one ID, the first is read.
+  const steps = stepRecordsOf(document);
+  const byId = new Map(steps.toReversed().map((step) => [step.id, step]));
   // Two steps of one name give data of the same names: only this tells it apart.
   const names = namesApart(
-    stepRecordsOf(document).map((step) => ({
+    steps.map((step) => ({
       id: String(step.id),
       name: recordName(step),
     }))
@@ -625,7 +629,7 @@ export const stepDataAt = (
     if (each.source.kind === "step") {
       const { source: from } = each;
       const title = names.get(from.id) ?? from.title;
-      const step = held ?? stepWithId(document, from.id);
+      const step = held ?? byId.get(from.id);
       return step === undefined
         ? []
         : stepItems(
@@ -667,9 +671,7 @@ export const stepDataAt = (
     items.push(...itemsOf(each, items));
   }
   const loop =
-    inside !== false && stepId !== null
-      ? stepWithId(document, stepId)
-      : undefined;
+    inside !== false && stepId !== null ? byId.get(stepId) : undefined;
   const available =
     loop?.type === "forEach"
       ? inLoop(loop, items, inside === "collect", itemsOf)

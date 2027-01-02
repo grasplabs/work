@@ -188,17 +188,42 @@ export const isExpressionNode = (value: unknown): value is ExpressionNode =>
   typeof value.start === "number" &&
   typeof value.end === "number";
 
+interface Parsed {
+  node: ExpressionNode;
+  parenthesized: ReadonlySet<object>;
+}
+
+// As `shapes` below: by its text alone, which says all of it, and emptied
+// when full. By characters too, as each letter typed in a long formula keeps
+// one more, its nodes some forty times the size of its text.
+const parsedBefore = new Map<string, Parsed | undefined>();
+let charactersParsed = 0;
+
 /**
  * `expression` as the format's parser reads it, with the nodes that stood
  * in parentheses; none where it doesn't parse, or before the parser loaded.
+ * The same nodes each time, not to be changed: the canvas reads what every
+ * step prepares again for each step after it.
  */
-export const parsedExpression = (
-  expression: string
-): { node: ExpressionNode; parenthesized: ReadonlySet<object> } | undefined => {
-  const parsed = parse?.(expression, "js");
-  return parsed?.ok === true && isExpressionNode(parsed.node)
-    ? { node: parsed.node, parenthesized: parsed.parenthesized }
-    : undefined;
+export const parsedExpression = (expression: string): Parsed | undefined => {
+  if (parse === undefined) {
+    return undefined;
+  }
+  if (!parsedBefore.has(expression)) {
+    if (parsedBefore.size > 2000 || charactersParsed > 500_000) {
+      parsedBefore.clear();
+      charactersParsed = 0;
+    }
+    charactersParsed += expression.length;
+    const parsed = parse(expression, "js");
+    parsedBefore.set(
+      expression,
+      parsed.ok && isExpressionNode(parsed.node)
+        ? { node: parsed.node, parenthesized: parsed.parenthesized }
+        : undefined
+    );
+  }
+  return parsedBefore.get(expression);
 };
 
 /** What a template (`` `${a} of ${b}` ``) puts among its words, each as it is written; none where `expression` isn't one. */
