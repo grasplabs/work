@@ -96,6 +96,7 @@ import {
   chatTeammate,
   helpersIn,
   reviewsIn,
+  reactsIn,
   routineIn,
   routinesIn,
   soulsIn,
@@ -4104,6 +4105,11 @@ export class AgentConversation {
             ...soulsIn(teammate, personal, scope),
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
+            ...reactsIn(teammate, personal, scope, {
+              key,
+              continues,
+              question: asks,
+            }),
             ...routineIn(personal, scope, key),
             ...takesWorkIn(teammate, personal, scope, isAskedKey(key)),
             ...helpersIn(

@@ -15,7 +15,7 @@ import { inList } from "../db/d1.ts";
 import { firstPagesIn, typedKeysOf } from "./addresses.ts";
 import { resultRunId, textOf, withheldResult } from "./assistant/agent.ts";
 import { questionText } from "./assistant/chat-agent.ts";
-import { proposeRoutineName } from "./assistant/messages.ts";
+import { proposeRoutineName, reactName } from "./assistant/messages.ts";
 import { isCardAnswer, isRoutineKey } from "./entries.ts";
 import {
   chatMessageOf,
@@ -437,6 +437,27 @@ export const asksPerson = (
   );
 
 /**
+ * Whether an answer ended its turn by what it gave: its words, or the emoji
+ * it put on its person's message and nothing it still had to do beside that
+ * (chat/assistant/react.ts), once that stands (`reacted`).
+ */
+const endsAnswered = (
+  message: Extract<Shown["shown"]["message"], { role: "assistant" }>,
+  reacted: boolean
+): boolean => {
+  if (message.stopReason === "stop") {
+    return true;
+  }
+  const calls = message.content.filter((part) => part.type === "toolCall");
+  return (
+    reacted &&
+    message.stopReason === "toolUse" &&
+    calls.length > 0 &&
+    calls.every(({ name }) => name === reactName)
+  );
+};
+
+/**
  * The brief a person just said yes to in this turn (`proposeRoutine`), so its
  * first run may search by it. Of a change only a brief that changed: its card
  * shows no other, so a yes to another hour is none to the brief.
@@ -736,13 +757,18 @@ export class ChatTranscript {
   /** Whether the chat rests on an answer its agent finished before message `before`, with nothing said, asked back or stopped since. */
   async restsBefore(before: number): Promise<boolean> {
     let rests = false;
+    let reacted = false;
     await this.#each(
       "descending",
       {},
       ({ id, shown: { message } }) => {
+        if (message.role === "toolResult" && message.toolName === reactName) {
+          reacted = true;
+          return !message.isError;
+        }
         rests =
           message.role === "assistant" &&
-          message.stopReason === "stop" &&
+          endsAnswered(message, reacted) &&
           id < before;
         return false;
       },

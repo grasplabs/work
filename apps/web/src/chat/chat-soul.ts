@@ -58,8 +58,10 @@ const styles = stylex.create({
     [ownSide.pillHover]: `light-dark(oklch(from ${deep} 0.905 calc(c * 0.5) h), color-mix(in srgb, ${deep} 46%, ${colors.background}))`,
     [ownSide.pillInk]: `light-dark(oklch(from ${deep} 0.34 calc(c * 0.75) h), oklch(from ${deep} 0.94 calc(c * 0.25) h))`,
   }),
-  // What the person says: their bubble's fill, and its words.
+  // What the person says: their bubble's fill, also where a reaction cuts its
+  // corner, and its words.
   own: {
+    "--damsko-bubble-tinted": ownSide.fill,
     "--damsko-primary": ownSide.fill,
     "--damsko-primary-foreground": ownSide.ink,
   },
@@ -67,6 +69,7 @@ const styles = stylex.create({
   // focus ring can vanish: all are the bubble's own there, and whole, as some
   // fills leave no room for a quieter one.
   inOwn: {
+    "--damsko-bubble-tinted": "var(--soul-wash)",
     "--damsko-muted-foreground": "currentColor",
     "--damsko-pine": "currentColor",
     "--damsko-ring": "currentColor",

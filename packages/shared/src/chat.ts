@@ -553,6 +553,11 @@ export type ChatMessage =
       rename?: NameProposal;
       /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
       reply?: ChatReply;
+      /**
+       * The emoji a Soul put on the question before it (`react`), the last
+       * of a question's the one that stands; none for any other.
+       */
+      reacted?: string;
       webSources?: WebSource[];
       /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
       webQueries?: string[];

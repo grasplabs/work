@@ -61,7 +61,7 @@ import type {
 } from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
-import { shownVisibly } from "@grasp-os/shared/visible-text";
+import { reactionSchema, shownVisibly } from "@grasp-os/shared/visible-text";
 import { webSourceSchema } from "@grasp-os/shared/web-sources";
 import { z } from "zod";
 
@@ -76,6 +76,7 @@ import {
   proposePlanName,
   proposeRoutineName,
   proposeSoulName,
+  reactName,
   rememberName,
   showStepsName,
   showThinkingName,
@@ -302,6 +303,15 @@ export const replyOf = (
   }
   const written = returnedReplySchema.safeParse(textOf(message.content));
   return written.success ? { reply: written.data.returned } : {};
+};
+
+/** The emoji a Soul put on its person's message (chat/assistant/react.ts); none for any other result, or one refused. */
+const reactedOf = (message: ToolResultMessage): { reacted?: string } => {
+  if (message.toolName !== reactName || message.isError) {
+    return {};
+  }
+  const given = z.object({ emoji: reactionSchema }).safeParse(message.details);
+  return given.success ? { reacted: given.data.emoji } : {};
 };
 
 /**
@@ -703,6 +713,7 @@ export const chatMessageOf = (
       ...noteOf(message, asking),
       ...renameOf(message, asking),
       ...replyOf(message, asking),
+      ...reactedOf(message),
       ...stepsOf(message),
       ...wroteOf(message),
       ...webPagesOf(message),

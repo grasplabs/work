@@ -13,7 +13,8 @@ import {
 } from "../teammates/access.ts";
 import type { SoulNamed, TurnContext } from "./assistant/agent.ts";
 import type { AgentScope } from "./assistant/scope.ts";
-import { isRoutineKey } from "./entries.ts";
+import { isCardAnswer, isRoutineKey } from "./entries.ts";
+import type { Question } from "./turn.ts";
 
 // The teammate a chat is with (`ChatBinding.about`), as the chat's person
 // may have it now: read by its ID alone as a question comes and again
@@ -128,6 +129,44 @@ export const takesWorkIn = (
   teammate.role === ""
     ? { takesWork: teammate.id }
     : {};
+
+/**
+ * And whether `teammate` may put an emoji on what its person wrote
+ * (`TurnContext.reacts`, chat/assistant/react.ts): in a chat of their own in
+ * Grasp, whose page shows it, in a turn they asked in words of theirs. Never
+ * in one that goes on once they answered a card (`isCardAnswer`) or from where
+ * it was cut off (`continues`), nor in one a routine or another chat asked,
+ * also asked again: they wait for what it does, and the chat shows no message
+ * of theirs to put it on.
+ */
+export const reactsIn = (
+  teammate: ChatTeammate | undefined,
+  personal: boolean,
+  { via, plan, unattended }: Pick<AgentScope, "plan" | "unattended" | "via">,
+  {
+    key,
+    continues,
+    question: { typed, handed, built },
+  }: {
+    key: string | undefined;
+    continues: boolean;
+    question: Pick<Question, "built" | "handed" | "typed">;
+  }
+): Pick<TurnContext, "reacts"> => {
+  // Of a question all theirs, core says none of these.
+  const theirs =
+    typed === undefined && handed === undefined && built === undefined;
+  return teammate !== undefined &&
+    personal &&
+    via === "web" &&
+    plan !== true &&
+    unattended !== true &&
+    !isCardAnswer(key) &&
+    !continues &&
+    theirs
+    ? { reacts: true }
+    : {};
+};
 
 /** Whether a turn of `scope` is one a routine asked (`TurnContext.routine`), by its question's `key`. */
 export const routineIn = (

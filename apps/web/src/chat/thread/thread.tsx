@@ -63,7 +63,8 @@ import {
   answersAbove,
   askedOver,
   flyingRowId,
-  holdsPlan,
+  isAsAtRest,
+  lastAnswerIn,
   lastAnswerOf,
   progressOf,
   questionsOf,
@@ -74,6 +75,7 @@ import {
   withForYou,
   withLast,
   withLive,
+  withoutReacted,
   withUnsent,
 } from "./thread-rows.ts";
 import type { AnswerTurn, NotTaken, Row } from "./thread-rows.ts";
@@ -567,9 +569,7 @@ export const ChatThread = ({
   const liveRow = rows.findLast(
     (row): row is AnswerTurn => row.kind === "answer" && row.live
   );
-  const lastAnswerRow = rows.findLast(
-    (row): row is AnswerTurn => row.kind === "answer"
-  );
+  const lastAnswerRow = lastAnswerIn(rows);
   const thinkingOf = ({ replies }: AnswerTurn): ThinkingOf | undefined =>
     replies[0] === undefined
       ? undefined
@@ -630,7 +630,7 @@ export const ChatThread = ({
   };
   const isSettled = !running && pending === undefined;
   const logId = useId();
-  const talk = useTalk(withSoul, onQuote);
+  const talk = useTalk(chatId, withSoul, soul, onQuote);
   // The question just sent flies from the box to its place in the thread.
   useSendFlight(logId, flyingRowId(pending));
   const waitingRows = queuedRowsOf(queued, {
@@ -639,23 +639,30 @@ export const ChatThread = ({
     onSendNow,
   });
   const thread = withForYou(
-    withLast(
-      waitsOnDecision(rows, changeWaits === true, running),
-      pending,
-      { running, partial: shown },
-      waitingRows,
-      // Continue under the answer it cut off, else after the thread.
-      afterRow(
-        withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
+    // Only now: whether a question is asked again goes by the answer before it.
+    withoutReacted(
+      withLast(
+        waitsOnDecision(rows, changeWaits === true, running),
+        pending,
+        { running, partial: shown },
+        waitingRows,
+        // Continue under the answer it cut off, else after the thread.
+        afterRow(
+          withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
+        )
       )
     ),
     forYou
   );
   const items = withUnsent(thread, notSent, pending);
   const answering = answeringRow(items);
+  // What the chat read stands under the last answer there is to see: one that
+  // is only an emoji has no row.
+  const lastSeen = lastAnswerIn(items);
   const ownOf = (turn: AnswerTurn): Partial<RowContext> | undefined => {
     const isLast = turn.id === lastAnswerRow?.id;
-    if (!turn.live && !isLast && !holdsPlan(turn, appPlan)) {
+    const isLastSeen = turn.id === lastSeen?.id;
+    if (isAsAtRest(turn, isLast || isLastSeen, appPlan)) {
       return undefined;
     }
     // It holds the answer to the last question, done: what is asked again,
@@ -679,7 +686,7 @@ export const ChatThread = ({
       onContinue: answersLastHere && lastFailed ? onContinue : undefined,
       build,
       appPlan,
-      sources: isLast && !turn.live ? sources : undefined,
+      sources: isLastSeen && !turn.live ? sources : undefined,
       asking: isLast ? asking : undefined,
       isNewest: isLast && isSettled,
       tells: turn.id === answering,
