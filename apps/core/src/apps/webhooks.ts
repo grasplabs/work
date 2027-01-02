@@ -71,7 +71,7 @@ import {
   stillBuiltApp,
   stillEditableSql,
 } from "./apps.ts";
-import { formKeptMs } from "./webhook-queue.ts";
+import { formKeptMs, webhooksTask } from "./webhook-queue.ts";
 
 // A company's webhooks for an App (GRA-1208): https URLs its builders give
 // it, which Grasp POSTs the App's events to (`form_sent`, `published`,
@@ -418,8 +418,8 @@ const payloadOf = (
 const deliveriesPerDrain = queriesPerInvocationMax / 10;
 
 /**
- * How long what was sent counts against `deliveriesPerDrain` for the drains
- * after it (`sentLately`), the minute's own too.
+ * How long each outbound attempt counts against `deliveriesPerDrain` for the
+ * drains after it (`sendDueWebhooks`), the minute's own too.
  */
 const deliveryPaceMs = clockPeriods.minute;
 
@@ -532,15 +532,24 @@ const settle = async (
   ]);
 };
 
-/** Signs `delivery` for `webhook` and has connect send it. */
+/**
+ * Signs `delivery` for `webhook` and has connect send it, reserving a pace
+ * place synchronously right before handoff when `reserveSend` is given.
+ * Returns `undefined` if no place remained at handoff.
+ */
 const send = async (
   env: Env,
   delivery: DeliveryRow,
-  webhook: WebhookRow
-): Promise<WebhookOutcome> => {
+  webhook: WebhookRow,
+  reserveSend?: (at: number) => boolean
+): Promise<WebhookOutcome | undefined> => {
   const body = JSON.stringify(payloadOf(delivery, webhook));
   const timestamp = Math.floor(Date.now() / 1000);
   const secret = await webhookSecretOf(env, webhook.id);
+  const signature = await webhookSignatureOf(secret, timestamp, body);
+  if (reserveSend !== undefined && !reserveSend(Date.now())) {
+    return undefined;
+  }
   return await env.CONNECT.webhookPost({
     url: webhook.url,
     app: delivery.appId,
@@ -548,7 +557,7 @@ const send = async (
     delivery: delivery.id,
     event: delivery.event,
     timestamp,
-    signature: await webhookSignatureOf(secret, timestamp, body),
+    signature,
     body,
   });
 };
@@ -588,20 +597,27 @@ export interface WebhookDrainOptions {
   turns?: number;
   /** How many failed attempts give a delivery up. */
   maxAttempts?: number;
+  /**
+   * Called synchronously right before each `webhookPost` handoff; returning
+   * `false` defers the delivery without sending it.
+   */
+  reserveSend?: (at: number) => boolean;
 }
 
 /**
- * Sends `delivery`, held under `lease`, and settles it: how it went, or
- * undefined for one whose webhook or App is gone, which goes unsent. One
- * that fails is tried again later, backing off; one connect refuses, or
- * that failed `maxAttempts` times, is given up, audited.
+ * Sends `delivery`, held under `lease`, and settles it: how it went,
+ * `"deferred"` if no pace place remained at handoff, or undefined for one
+ * whose webhook or App is gone, which goes unsent. One that fails is tried
+ * again later, backing off; one connect refuses, or that failed `maxAttempts`
+ * times, is given up, audited.
  */
 const deliver = async (
   env: Env,
   delivery: DeliveryRow,
   lease: number,
-  maxAttempts: number
-): Promise<WebhookOutcome | undefined> => {
+  maxAttempts: number,
+  reserveSend?: (at: number) => boolean
+): Promise<WebhookOutcome | "deferred" | undefined> => {
   const db = drizzle(env.DB);
   // Its webhook, while its App isn't removed.
   const live = await db
@@ -617,12 +633,23 @@ const deliver = async (
     return undefined;
   }
   const attempts = delivery.attempts + 1;
-  let outcome: WebhookOutcome;
+  let outcome: WebhookOutcome | undefined;
   try {
-    outcome = await send(env, delivery, live.webhook);
+    outcome = await send(env, delivery, live.webhook, reserveSend);
   } catch (error) {
     log.warn("app.webhook.send_failed", errorFields(error));
     outcome = { outcome: "failed", reason: "network" };
+  }
+  if (outcome === undefined) {
+    // No place remained right before handoff (e.g. a stale task resumed
+    // late): release the lease if still held without altering attempts.
+    await db
+      .update(appWebhookDeliveries)
+      .set({
+        deliveryAt: delivery.attempts === 0 ? null : new Date(0),
+      })
+      .where(stillHeld(delivery, lease));
+    return "deferred";
   }
   if (outcome.outcome === "delivered") {
     await settle(env, delivery, lease, { outcome: "delivered", attempts });
@@ -709,6 +736,7 @@ export const drainWebhookDeliveries = async (
     budgetMs = defaultBudgetMs,
     maxAttempts = defaultMaxAttempts,
     turns = deliveriesPerDrain,
+    reserveSend,
   }: WebhookDrainOptions = {}
 ): Promise<number> => {
   const ends = Date.now() + budgetMs;
@@ -730,7 +758,17 @@ export const drainWebhookDeliveries = async (
         continue;
       }
       // oxlint-disable-next-line no-await-in-loop -- as above
-      const outcome = await deliver(env, delivery, lease, maxAttempts);
+      const outcome = await deliver(
+        env,
+        delivery,
+        lease,
+        maxAttempts,
+        reserveSend
+      );
+      if (outcome === "deferred") {
+        taken = turns;
+        return;
+      }
       if (outcome?.outcome === "delivered") {
         delivered += 1;
       }
@@ -750,26 +788,58 @@ export const drainWebhookDeliveries = async (
 };
 
 /**
- * How many deliveries were settled, or failed and wait, in the last
- * `deliveryPaceMs`: each was sent in it, or ended in it.
+ * Key-value store `sendDueWebhooks` keeps recent send times in: the clock
+ * object's own durable `kv`.
  */
-const sentLately = async (env: Env): Promise<number> => {
-  const db = drizzle(env.DB);
-  const since = Date.now() - deliveryPaceMs;
-  const [settled, failed] = await Promise.all([
-    db.$count(
-      appWebhookDeliveries,
-      gte(appWebhookDeliveries.deliveredAt, new Date(since))
-    ),
-    db.$count(
-      appWebhookDeliveries,
-      and(
-        isNull(appWebhookDeliveries.deliveredAt),
-        sql`${failedAt} >= ${since}`
-      )
-    ),
-  ]);
-  return settled + failed;
+export interface WebhookPaceStore {
+  get: (key: string) => unknown;
+  put: (key: string, value: unknown) => void;
+  delete: (key: string) => boolean;
+}
+
+/** Where the clock's `kv` keeps outbound attempt timestamps within `deliveryPaceMs`. */
+const sentPaceKey = `${webhooksTask}.sent`;
+
+/** Send timestamps in `pace` still within `deliveryPaceMs` of `now`, oldest first. */
+const recentSent = (
+  pace: WebhookPaceStore,
+  now: number
+): { recent: number[]; expired: boolean } => {
+  const kept = pace.get(sentPaceKey);
+  if (!Array.isArray(kept)) {
+    return { recent: [], expired: kept !== undefined };
+  }
+  const since = now - deliveryPaceMs;
+  const recent = kept
+    .filter(
+      (at): at is number =>
+        typeof at === "number" && Number.isFinite(at) && at > since
+    )
+    .toSorted((a, b) => a - b);
+  return { recent, expired: recent.length !== kept.length };
+};
+
+/** Writes `recent` back to `pace`, removing the key once empty. */
+const writeSent = (pace: WebhookPaceStore, recent: readonly number[]): void => {
+  if (recent.length === 0) {
+    pace.delete(sentPaceKey);
+  } else {
+    pace.put(sentPaceKey, recent);
+  }
+};
+
+/**
+ * Reserves one outbound place at `at` in `pace`, pruning older entries: returns
+ * `false` when `deliveriesPerDrain` attempts already fall within `deliveryPaceMs`.
+ */
+const tryReserveSend = (pace: WebhookPaceStore, at: number): boolean => {
+  const { recent } = recentSent(pace, at);
+  if (recent.length >= deliveriesPerDrain) {
+    return false;
+  }
+  recent.push(at);
+  pace.put(sentPaceKey, recent);
+  return true;
 };
 
 /**
@@ -777,21 +847,45 @@ const sentLately = async (env: Env): Promise<number> => {
  * comes, where that is before the next minute: while any webhook that may
  * be tried in this minute (`webhooksDue`) has more waiting.
  *
- * All webhooks together are sent at most `deliveriesPerDrain` in any
+ * All webhooks together are sent at most `deliveriesPerDrain` attempts in any
  * `deliveryPaceMs`, by every drain, the minute's own too: no faster than by
- * the minute alone, so a receiver's own limit is met no sooner. Behind a
- * backlog a lone new delivery can wait up to about that long. Read from the
- * deliveries themselves, so nothing the clock forgets lets more through or
- * holds any back.
+ * the minute alone, so a receiver's own limit is met no sooner. Kept on the
+ * clock's own durable `kv`, reserved synchronously right before `webhookPost`,
+ * so a retried delivery overwriting its row, a removed webhook deleting its
+ * rows, a stale task resuming late, or an eviction of the clock never exceeds
+ * the allowance. When no place is left, the drain is skipped and the next wake
+ * waits until the oldest counted attempt ages out instead of polling every few
+ * seconds.
  */
-export const sendDueWebhooks = async (env: Env): Promise<Date | undefined> => {
-  await drainWebhookDeliveries(env, {
-    turns: deliveriesPerDrain - (await sentLately(env)),
-  });
+export const sendDueWebhooks = async (
+  env: Env,
+  pace: WebhookPaceStore
+): Promise<Date | undefined> => {
+  const before = recentSent(pace, Date.now());
+  if (before.expired) {
+    writeSent(pace, before.recent);
+  }
+  const turns = deliveriesPerDrain - before.recent.length;
+  if (turns > 0) {
+    await drainWebhookDeliveries(env, {
+      turns,
+      reserveSend: (at) => tryReserveSend(pace, at),
+    });
+  }
   const { healthy, failing } = await webhooksDue(env);
-  return healthy.length + failing.length > 0
-    ? new Date(Date.now() + clockSoonGapMs)
-    : undefined;
+  if (healthy.length + failing.length === 0) {
+    return undefined;
+  }
+  const now = Date.now();
+  const { recent } = recentSent(pace, now);
+  const soonest = now + clockSoonGapMs;
+  if (recent.length >= deliveriesPerDrain) {
+    const oldest = recent[recent.length - deliveriesPerDrain];
+    if (oldest !== undefined) {
+      return new Date(Math.max(soonest, oldest + deliveryPaceMs));
+    }
+  }
+  return new Date(soonest);
 };
 
 /** A signed-in person's `apps.webhooks`. */

@@ -9,7 +9,12 @@ import {
   failingTasks,
 } from "../src/clock.ts";
 import type { ClockTaskState } from "../src/clock.ts";
-import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
+import {
+  dailyEnsureCalls,
+  dailyPeriods,
+  dailyReports,
+  dailyRuns,
+} from "./daily-clock.ts";
 
 // The clock's engine (src/clock.ts) on a clock with daily tasks only, as
 // a Worker's is once no task of it polls each minute: nothing else then
@@ -173,6 +178,7 @@ describe("a clock with daily tasks only", () => {
     dailyRuns.clear();
     dailyPeriods.clear();
     dailyReports.length = 0;
+    dailyEnsureCalls.length = 0;
     vi.useRealTimers();
   });
 
@@ -809,6 +815,42 @@ describe("a clock with daily tasks only", () => {
     expect(before?.dueAt).toBe(midnightAfter(now));
     await expect(stateOf(again, "first")).resolves.toStrictEqual(before);
     await expect(alarmAt(again)).resolves.toBe(now + 11_000);
+  });
+
+  it("arms only this clock on runSoon without calling a subclass ensure override", async () => {
+    const { clock, now } = await minuteClock();
+    dailyEnsureCalls.length = 0;
+    at(now + 20_000);
+    await clock.runSoon("first");
+    const moved = await alarmAt(clock);
+    const afterMove = [...dailyEnsureCalls];
+
+    // Also on the shortened-period path where the task is due already.
+    const shortened = freshClock();
+    const start = midnightAfter(Date.now()) + 5 * 60 * minuteMs + 7000;
+    at(start);
+    await shortened.ensure();
+    await alarm(shortened);
+    dailyPeriods.set("first", "minute");
+    await runInDurableObject(shortened, (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+    dailyEnsureCalls.length = 0;
+    at(start + 10_000);
+    const again = sameClock();
+    await again.runSoon("first");
+
+    expect({
+      moved,
+      afterMove,
+      shortenedAlarm: await alarmAt(again),
+      afterShortened: dailyEnsureCalls,
+    }).toStrictEqual({
+      moved: now + 21_000,
+      afterMove: [],
+      shortenedAlarm: start + 11_000,
+      afterShortened: [],
+    });
   });
 
   it("leaves a task whose slot comes before the gap is over, and one it doesn't know, when asked for soon", async () => {

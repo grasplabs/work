@@ -36,6 +36,7 @@ import {
   drainWebhookDeliveries,
   sendDueWebhooks,
 } from "../src/apps/webhooks.ts";
+import type { WebhookPaceStore } from "../src/apps/webhooks.ts";
 import { clock } from "../src/clock/start.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
@@ -439,6 +440,7 @@ const recordWebhooksTask = async (
       due,
       running
     );
+    state.storage.kv.delete(`${webhooksTask}.sent`);
   });
 };
 
@@ -473,6 +475,18 @@ const formOf = (app: string, userId: string, key = unique()) =>
     startedAt: Date.now(),
   });
 
+/** In-memory pace store matching the clock object's `kv` for direct `sendDueWebhooks` tests. */
+const paceStore = (): WebhookPaceStore => {
+  const stored = new Map<string, unknown>();
+  return {
+    get: (key) => stored.get(key),
+    put: (key, value) => {
+      stored.set(key, value);
+    },
+    delete: (key) => stored.delete(key),
+  };
+};
+
 /** Makes every waiting delivery of webhook `webhook` due now. */
 const dueNow = async (webhook: string): Promise<void> => {
   await env.DB.prepare(
@@ -495,6 +509,12 @@ const deliveriesOf = async (webhook: string) => {
       has_values: number;
     }>();
   return results;
+};
+
+/** How many deliveries of `webhook` have settled. */
+const settledCount = async (webhook: string): Promise<number> => {
+  const deliveries = await deliveriesOf(webhook);
+  return deliveries.filter(({ settled }) => settled > 0).length;
 };
 
 /** Queues `count` deliveries for `webhook`, due now, each failed `attempts` times. */
@@ -852,6 +872,10 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       async () => await makeLive(env, by, app, version),
       versions
     );
+    const recorded = await runInDurableObject(clock(env), (_instance, state) =>
+      state.storage.kv.get<number[]>(`${webhooksTask}.sent`)
+    );
+    expect(recorded).toHaveLength(1);
   });
 
   it("queues a form all the same while the clock fails or doesn't answer, and asks it nothing for a form told before", async () => {
@@ -925,6 +949,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
         events: ["published"],
       });
       const minute = minuteAhead();
+      const pace = paceStore();
       at(minute + 1000);
       await queueFor(app, down, { count: 5, attempts });
       const tried: { down: number; up: number; again: unknown }[] = [];
@@ -933,7 +958,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
         // oxlint-disable-next-line no-await-in-loop -- one drain after another
         await queueFor(app, working.id, { count: 1 });
         // oxlint-disable-next-line no-await-in-loop -- as above
-        const again = await sendDueWebhooks(env);
+        const again = await sendDueWebhooks(env, pace);
         // oxlint-disable-next-line no-await-in-loop -- as above
         const deliveries = await deliveriesOf(down);
         tried.push({
@@ -955,7 +980,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     }
   );
 
-  it("sends at most a hundred in any minute, the minute's own drain too, and the rest as soon as they may go", async () => {
+  it("sends at most a hundred in any minute, skips cleanup and drain when full, and wakes when a place opens", async () => {
     const builder = await personApi("builder");
     const { app } = await notesApp(builder);
     const { webhook } = await builder.api.apps.webhooks.add(app, {
@@ -967,16 +992,27 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       events: ["published"],
     });
     const minute = minuteAhead();
+    const pace = paceStore();
     const drains: { settled: number; again: number | undefined }[] = [];
+    let throttledQueries: readonly string[] = [];
     at(minute + 50_000);
     await queueFor(app, down.id, { count: 1 });
     await queueFor(app, webhook.id, { count: 120 });
-    // The second is the next minute's own.
-    for (const seconds of [50, 61, 109, 111]) {
+    // The second is the next minute's own, while no place is free yet.
+    for (const seconds of [50, 61, 109, 110]) {
       const now = minute + seconds * 1000;
       at(now);
-      // oxlint-disable-next-line no-await-in-loop -- one drain after another
-      const next = await sendDueWebhooks(env);
+      let next: Date | undefined;
+      if (seconds === 61) {
+        // oxlint-disable-next-line no-await-in-loop -- one drain after another
+        const recorded = await recordedQueries(async () => {
+          next = await sendDueWebhooks(env, pace);
+        });
+        throttledQueries = recorded.map(({ query }) => query);
+      } else {
+        // oxlint-disable-next-line no-await-in-loop -- one drain after another
+        next = await sendDueWebhooks(env, pace);
+      }
       // oxlint-disable-next-line no-await-in-loop -- as above
       const deliveries = await deliveriesOf(webhook.id);
       drains.push({
@@ -985,40 +1021,263 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       });
     }
 
-    // One of the first hundred went to the receiver that is down.
+    // One of the first hundred went to the receiver that is down. When full,
+    // the drain skips cleanup and scans waiting webhooks only once, sleeping
+    // until minute + 110s rather than polling every five seconds.
     expect(drains).toStrictEqual([
-      { settled: 99, again: 5000 },
-      { settled: 99, again: 5000 },
+      { settled: 99, again: 60_000 },
+      { settled: 99, again: 49_000 },
       { settled: 99, again: 5000 },
       { settled: 120, again: undefined },
     ]);
+    expect(
+      throttledQueries.filter((query) => /^\s*delete\b/iu.test(query))
+    ).toStrictEqual([]);
+    expect(
+      throttledQueries.filter((query) =>
+        /"delivery_at" (?:is null|<=)/iu.test(query)
+      )
+    ).toHaveLength(1);
   });
 
-  it("sends the backlog of a receiver that is back as soon as a hundred a minute allow", async () => {
+  it("counts a retried delivery across a minute boundary and keeps the allowance when a webhook is removed", async () => {
     const builder = await personApi("builder");
     const { app } = await notesApp(builder);
+    const { webhook: healthy } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
+    });
+    const { webhook: flaky } = await builder.api.apps.webhooks.add(app, {
+      url: receiver("/fail-1"),
+      events: ["published"],
+    });
+    const minute = minuteAhead();
+    const pace = paceStore();
+
+    // 98 normal sends + 1 failed first attempt at 40s = 99 attempts in window.
+    at(minute + 40_000);
+    await queueFor(app, healthy.id, { count: 98 });
+    await queueFor(app, flaky.id, { count: 1 });
+    const afterFirst = await sendDueWebhooks(env, pace);
+
+    // At 71s the failed delivery retries and succeeds (overwriting its D1 row) = 100th attempt.
+    at(minute + 71_000);
+    const afterRetry = await sendDueWebhooks(env, pace);
+
+    // At 77s a new delivery must wait until the 40s attempts age out at 100s.
+    at(minute + 77_000);
+    await queueFor(app, healthy.id, { count: 1 });
+    const at77 = await sendDueWebhooks(env, pace);
+    const settledAt77 = await settledCount(healthy.id);
+
+    // At 100s the 40s attempts expire and the waiting delivery goes out.
+    at(minute + 100_000);
+    const at100 = await sendDueWebhooks(env, pace);
+    const settledAt100 = await settledCount(healthy.id);
+
+    expect({
+      afterFirst,
+      afterRetry,
+      at77: at77?.getTime(),
+      settledAt77,
+      at100,
+      settledAt100,
+    }).toStrictEqual({
+      afterFirst: undefined,
+      afterRetry: undefined,
+      at77: minute + 100_000,
+      settledAt77: 98,
+      at100: undefined,
+      settledAt100: 99,
+    });
+
+    // Deleting a webhook that used the allowance does not free places early for another.
+    const { webhook: doomed } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
+    });
+    const { webhook: kept } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
+    });
+    const deletionPace = paceStore();
+    at(minute + 10_000);
+    await queueFor(app, doomed.id, { count: 100 });
+    await sendDueWebhooks(env, deletionPace);
+    at(minute + 20_000);
+    await builder.api.apps.webhooks.remove(app, doomed.id);
+    at(minute + 25_000);
+    await queueFor(app, kept.id, { count: 1 });
+    const whileBlocked = await sendDueWebhooks(env, deletionPace);
+    const keptWhileBlocked = await settledCount(kept.id);
+    at(minute + 70_000);
+    const afterWindow = await sendDueWebhooks(env, deletionPace);
+    const keptAfterWindow = await settledCount(kept.id);
+
+    expect({
+      whileBlocked: whileBlocked?.getTime(),
+      keptWhileBlocked,
+      afterWindow,
+      keptAfterWindow,
+    }).toStrictEqual({
+      whileBlocked: minute + 70_000,
+      keptWhileBlocked: 0,
+      afterWindow: undefined,
+      keptAfterWindow: 1,
+    });
+  });
+
+  it("sends the backlog of a receiver that is back as soon as places free partway through a minute", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const { webhook: earlier } = await builder.api.apps.webhooks.add(app, {
+      url: receiver(),
+      events: ["published"],
+    });
     const { webhook } = await builder.api.apps.webhooks.add(app, {
       url: receiver(),
       events: ["published"],
     });
     const minute = minuteAhead();
-    at(minute + 1000);
-    await queueFor(app, webhook.id, { count: 150 });
+    const pace = paceStore();
+
+    // 50 places taken at minute - 40s free at minute + 20s, partway through `minute`.
+    at(minute - 40_000);
+    await queueFor(app, earlier.id, { count: 50 });
+    await sendDueWebhooks(env, pace);
+
+    at(minute + 5000);
+    await queueFor(app, webhook.id, { count: 80 });
     // One failed before: it goes last, and marks its webhook until then.
     await env.DB.prepare(
       "UPDATE app_webhook_deliveries SET attempts = 1, delivery_at = ?1 WHERE id = (SELECT id FROM app_webhook_deliveries WHERE webhook_id = ?2 LIMIT 1)"
     )
       .bind(minute - 60_000, webhook.id)
       .run();
-    const first = await sendDueWebhooks(env);
-    at(minute + 62_000);
-    await sendDueWebhooks(env);
-    const deliveries = await deliveriesOf(webhook.id);
+    const first = await sendDueWebhooks(env, pace);
+    const afterFirst = await settledCount(webhook.id);
+
+    // Still in the same minute, once the earlier 50 age out, the rest drain at once.
+    at(minute + 20_000);
+    const second = await sendDueWebhooks(env, pace);
+    const afterSecond = await settledCount(webhook.id);
 
     expect({
       again: first?.getTime(),
-      settled: deliveries.filter(({ settled }) => settled > 0).length,
-    }).toStrictEqual({ again: minute + 6000, settled: 150 });
+      afterFirst,
+      second,
+      afterSecond,
+    }).toStrictEqual({
+      again: minute + 20_000,
+      afterFirst: 50,
+      second: undefined,
+      afterSecond: 80,
+    });
+  });
+
+  it("reserves a pace place right before handoff, skips local signing errors, and stops a late-resuming task at 100", async () => {
+    const builder = await personApi("builder");
+    const { app } = await notesApp(builder);
+    const url = receiver();
+    const { webhook } = await builder.api.apps.webhooks.add(app, {
+      url,
+      events: ["published"],
+    });
+    const minute = minuteAhead();
+    const sign = crypto.subtle.sign.bind(crypto.subtle);
+
+    // A local signing error consumes no pace place.
+    const errorPace = paceStore();
+    at(minute + 10_000);
+    await queueFor(app, webhook.id, { count: 1 });
+    const failingSign = vi
+      .spyOn(crypto.subtle, "sign")
+      .mockRejectedValueOnce(new Error("local sign failure"));
+    try {
+      await sendDueWebhooks(env, errorPace);
+    } finally {
+      failingSign.mockRestore();
+    }
+    const afterSignError = errorPace.get(`${webhooksTask}.sent`);
+    await env.DB.prepare("DELETE FROM app_webhook_deliveries").run();
+
+    // A delayed signing step records the handoff timestamp, not the pre-signing time.
+    const delayPace = paceStore();
+    at(minute + 10_000);
+    await queueFor(app, webhook.id, { count: 1 });
+    let signCalls = 0;
+    const delayedSign = vi
+      .spyOn(crypto.subtle, "sign")
+      .mockImplementation(async (algorithm, key, data) => {
+        signCalls += 1;
+        if (signCalls === 2) {
+          at(minute + 25_000);
+        }
+        return await sign(algorithm, key, data);
+      });
+    try {
+      await sendDueWebhooks(env, delayPace);
+    } finally {
+      delayedSign.mockRestore();
+    }
+    const recordedAtHandoff = delayPace.get(`${webhooksTask}.sent`);
+    await env.DB.prepare("DELETE FROM app_webhook_deliveries").run();
+
+    // A stale task resuming right before webhookPost after 100 sends filled the window
+    // does not send a 101st delivery and releases its lease for when a place opens.
+    const stalePace = paceStore();
+    const paused = Promise.withResolvers<boolean>();
+    const resume = Promise.withResolvers<boolean>();
+    at(minute + 10_000);
+    await queueFor(app, webhook.id, { count: 1 });
+    let staleCalls = 0;
+    const pausingSign = vi
+      .spyOn(crypto.subtle, "sign")
+      .mockImplementation(async (algorithm, key, data) => {
+        staleCalls += 1;
+        const result = await sign(algorithm, key, data);
+        if (staleCalls === 2) {
+          paused.resolve(true);
+          await resume.promise;
+        }
+        return result;
+      });
+    let staleNext: Date | undefined;
+    try {
+      const inflight = sendDueWebhooks(env, stalePace);
+      await paused.promise;
+      stalePace.put(
+        `${webhooksTask}.sent`,
+        Array.from({ length: 100 }, () => minute + 30_000)
+      );
+      at(minute + 40_000);
+      resume.resolve(true);
+      staleNext = await inflight;
+    } finally {
+      pausingSign.mockRestore();
+    }
+    const receivedWhileFull = await countAt(url);
+
+    // Once the 30s window ages out at 90s, the deferred delivery goes out.
+    at(minute + 90_000);
+    const afterReopen = await sendDueWebhooks(env, stalePace);
+    const receivedAfterReopen = await countAt(url);
+
+    expect({
+      afterSignError,
+      recordedAtHandoff,
+      staleNext: staleNext?.getTime(),
+      receivedWhileFull,
+      afterReopen,
+      receivedAfterReopen,
+    }).toStrictEqual({
+      afterSignError: undefined,
+      recordedAtHandoff: [minute + 25_000],
+      staleNext: minute + 90_000,
+      receivedWhileFull: 1,
+      afterReopen: undefined,
+      receivedAfterReopen: 2,
+    });
   });
 
   it("tries a failing receiver again under the same ID, and gives a delivery up after its last try, audited", async () => {

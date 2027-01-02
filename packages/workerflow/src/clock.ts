@@ -233,6 +233,16 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * later, so asking often moves nothing.
    */
   async ensure(): Promise<void> {
+    await this.#armIfEarlier();
+  }
+
+  /**
+   * Arms this clock's own alarm for the earliest time a task is due, if
+   * nothing is armed or it is armed for later. Kept apart from `ensure` so
+   * `runSoon` arms only this clock and never runs a subclass's `ensure`
+   * (such as arming other clocks beside it).
+   */
+  async #armIfEarlier(): Promise<void> {
     const armed = await this.ctx.storage.getAlarm();
     const next = this.#nextAlarm(Date.now());
     if (armed === null || next < armed) {
@@ -281,7 +291,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     const slot = nextSlotAfter(task.period, now);
     if (known.due_at > slot) {
       // Due now already (`dueBy`), though its alarm may be set for later.
-      await this.ensure();
+      await this.#armIfEarlier();
       return;
     }
     const dueAt = Math.max(now, this.#notBefore.get(name) ?? 0);
@@ -294,7 +304,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
       name
     );
     // Never later than it is armed: that run may be about to start.
-    await this.ensure();
+    await this.#armIfEarlier();
   }
 
   /**
