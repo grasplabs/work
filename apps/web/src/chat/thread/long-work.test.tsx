@@ -4,6 +4,7 @@ import type {
   ChatPartial,
   ChatWriting,
 } from "@grasp-os/shared/chat";
+import type { ChatPlanNeed } from "@grasp-os/shared/chat-plans";
 import type {
   ChatDocumentWritten,
   ChatWorkWritten,
@@ -17,7 +18,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, createContext, use } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -64,6 +65,7 @@ const result = (
     waits?: number;
     empty?: boolean;
     wrote?: ChatWorkWritten;
+    planNeeds?: ChatPlanNeed[];
   } = {}
 ): ChatMessage => ({
   id,
@@ -74,6 +76,7 @@ const result = (
   at,
   ...(more.empty === true ? { steps: [] } : {}),
   ...(more.wrote === undefined ? {} : { wrote: more.wrote }),
+  ...(more.planNeeds === undefined ? {} : { planNeeds: more.planNeeds }),
   ...(more.done === undefined
     ? {}
     : {
@@ -93,41 +96,70 @@ const comparison = (callId: string, markdown: string): ChatDocumentWritten => ({
   markdown,
 });
 
+interface ThreadState {
+  messages: readonly ChatMessage[];
+  running: boolean;
+  partial: ChatPartial | null;
+}
+
+const ThreadStateContext = createContext<ThreadState>({
+  messages: [],
+  running: false,
+  partial: null,
+});
+
+const MountedThread = () => {
+  const { messages, running, partial } = use(ThreadStateContext);
+  return (
+    <ChatThread
+      chatId="chat-1"
+      held={new Map()}
+      loaded
+      messages={messages}
+      onRetry={undefined}
+      partial={partial}
+      running={running}
+      sourceNames={new Map()}
+      tools={[]}
+    />
+  );
+};
+
 const thread = async (
   messages: readonly ChatMessage[],
   running = false,
   partial: ChatPartial | null = null
 ) => {
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => (
-        <ChatThread
-          chatId="chat-1"
-          held={new Map()}
-          loaded
-          messages={messages}
-          onRetry={undefined}
-          partial={partial}
-          running={running}
-          sourceNames={new Map()}
-          tools={[]}
-        />
-      ),
-    }),
+    routeTree: createRootRoute({ component: MountedThread }),
     history: createMemoryHistory(),
     context: { core: {} },
   });
   const host = document.createElement("div");
   document.body.append(host);
+  const draw = (state: ThreadState) => (
+    <I18nProvider i18n={i18n}>
+      <ThreadStateContext value={state}>
+        <RouterProvider router={router} />
+      </ThreadStateContext>
+    </I18nProvider>
+  );
   await act(async () => {
     root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
+    root.render(draw({ messages, running, partial }));
     await router.load();
   });
+  return (
+    next: readonly ChatMessage[],
+    nextRunning = running,
+    nextPartial: ChatPartial | null = null
+  ) => {
+    act(() => {
+      root?.render(
+        draw({ messages: next, running: nextRunning, partial: nextPartial })
+      );
+    });
+  };
 };
 
 const press = async (target: HTMLElement | undefined) => {
@@ -443,8 +475,30 @@ describe("work that takes a while, in its chat", () => {
       markdown: "One page",
     };
     const stored = { ...replies(2, ""), calls: true as const, planned };
-    await thread([asked, stored], true);
+    const rerender = await thread([asked, stored], true);
     await comes("One page");
+    // Without unmounting or waiting a tick: the plan card takes the place of its words at once.
+    rerender(
+      [
+        asked,
+        stored,
+        result(3, "call-1", {
+          planNeeds: [
+            {
+              source: "native",
+              provider: "microsoft",
+              name: "Outlook",
+              parts: ["app"],
+            },
+          ],
+        }),
+      ],
+      true
+    );
+    expect(coming()).toBeNull();
+    expect(
+      document.querySelector('button[aria-label="Review the plan: Contacts"]')
+    ).not.toBeNull();
     act(() => {
       root?.unmount();
     });
