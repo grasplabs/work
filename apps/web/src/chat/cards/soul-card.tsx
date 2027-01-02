@@ -186,7 +186,9 @@ export const SoulCard = ({
         <Text color="default" size="sm" weight="medium">
           <Trans>How {name} works</Trans>
         </Text>
-        <p {...stylex.props(prose.text)}>{playbook}</p>
+        <p dir="auto" {...stylex.props(prose.text)}>
+          {playbook}
+        </p>
       </div>
       {/* What it drafts, where that is more than a reply: prices, or times. */}
       {starter === "answers" ? null : (

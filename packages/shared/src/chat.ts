@@ -29,7 +29,9 @@ import type {
 } from "./chat-plans.ts";
 import type {
   ChatDocumentWritten,
+  ChatSheetFormat,
   ChatSteps,
+  ChatTextFormat,
   ChatWorkWritten,
 } from "./chat-task.ts";
 import type { ChatCode, ChatToolCall, ChatToolEvent } from "./chat-tools.ts";
@@ -582,6 +584,24 @@ export interface ChatPartial {
   thinkingMs?: number;
   /** It called a tool of `taskCall`'s so far: words beside it are a progress note. */
   taskCall?: true;
+  /** The documents, spreadsheets, plans and Souls it writes, as far as each came; none for one that writes none. */
+  documents?: ChatWriting[];
+}
+
+/**
+ * A document or slides being written, or a spreadsheet, a plan or a Soul
+ * (`kind`), to read along: no version, and nothing to open, save or approve, until its
+ * call is done.
+ */
+export interface ChatWriting {
+  callId: string;
+  kind?: "sheet" | "plan" | "soul";
+  /** None while it hasn't come: a model may write the words first. */
+  title?: string;
+  /** None while it hasn't come. */
+  format?: ChatSheetFormat | ChatTextFormat;
+  /** Of a spreadsheet, its newest rows alone (sheet-coming.ts); of a Soul, how it works, as plain text. */
+  markdown: string;
 }
 
 /**
@@ -614,6 +634,8 @@ export interface ChatPartialUpdate {
   thinkingMs?: number;
   /** It called a tool of `taskCall`'s so far (`ChatPartial.taskCall`). */
   taskCall?: true;
+  /** Every document it writes, each as its code steps are (`ChatPartial.documents`). */
+  documents?: (ChatWriting & { from: number })[];
 }
 
 /** A text the watcher has, with what an update adds from `from` on. */
@@ -652,6 +674,22 @@ export const applyPartial = (
       ? {}
       : { thinkingMs: update.thinkingMs }),
     ...(update.taskCall === true ? { taskCall: true } : {}),
+    ...(update.documents === undefined
+      ? {}
+      : {
+          documents: update.documents.map(
+            ({ from, markdown, ...document }) => ({
+              ...document,
+              markdown: extended(
+                shown?.documents?.find(
+                  ({ callId }) => callId === document.callId
+                )?.markdown ?? "",
+                from,
+                markdown
+              ),
+            })
+          ),
+        }),
   };
 };
 

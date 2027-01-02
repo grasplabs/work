@@ -1,9 +1,15 @@
 // @vitest-environment happy-dom
-import type { ChatMessage } from "@grasp-os/shared/chat";
+import type {
+  ChatMessage,
+  ChatPartial,
+  ChatWriting,
+} from "@grasp-os/shared/chat";
+import type { ChatPlanNeed } from "@grasp-os/shared/chat-plans";
 import type {
   ChatDocumentWritten,
   ChatWorkWritten,
 } from "@grasp-os/shared/chat-task";
+import { sheetComing } from "@grasp-os/shared/sheet-coming";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -12,7 +18,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, createContext, use } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -59,6 +65,7 @@ const result = (
     waits?: number;
     empty?: boolean;
     wrote?: ChatWorkWritten;
+    planNeeds?: ChatPlanNeed[];
   } = {}
 ): ChatMessage => ({
   id,
@@ -69,6 +76,7 @@ const result = (
   at,
   ...(more.empty === true ? { steps: [] } : {}),
   ...(more.wrote === undefined ? {} : { wrote: more.wrote }),
+  ...(more.planNeeds === undefined ? {} : { planNeeds: more.planNeeds }),
   ...(more.done === undefined
     ? {}
     : {
@@ -88,37 +96,70 @@ const comparison = (callId: string, markdown: string): ChatDocumentWritten => ({
   markdown,
 });
 
-const thread = async (messages: readonly ChatMessage[], running = false) => {
+interface ThreadState {
+  messages: readonly ChatMessage[];
+  running: boolean;
+  partial: ChatPartial | null;
+}
+
+const ThreadStateContext = createContext<ThreadState>({
+  messages: [],
+  running: false,
+  partial: null,
+});
+
+const MountedThread = () => {
+  const { messages, running, partial } = use(ThreadStateContext);
+  return (
+    <ChatThread
+      chatId="chat-1"
+      held={new Map()}
+      loaded
+      messages={messages}
+      onRetry={undefined}
+      partial={partial}
+      running={running}
+      sourceNames={new Map()}
+      tools={[]}
+    />
+  );
+};
+
+const thread = async (
+  messages: readonly ChatMessage[],
+  running = false,
+  partial: ChatPartial | null = null
+) => {
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => (
-        <ChatThread
-          chatId="chat-1"
-          held={new Map()}
-          loaded
-          messages={messages}
-          onRetry={undefined}
-          partial={null}
-          running={running}
-          sourceNames={new Map()}
-          tools={[]}
-        />
-      ),
-    }),
+    routeTree: createRootRoute({ component: MountedThread }),
     history: createMemoryHistory(),
     context: { core: {} },
   });
   const host = document.createElement("div");
   document.body.append(host);
+  const draw = (state: ThreadState) => (
+    <I18nProvider i18n={i18n}>
+      <ThreadStateContext value={state}>
+        <RouterProvider router={router} />
+      </ThreadStateContext>
+    </I18nProvider>
+  );
   await act(async () => {
     root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
+    root.render(draw({ messages, running, partial }));
     await router.load();
   });
+  return (
+    next: readonly ChatMessage[],
+    nextRunning = running,
+    nextPartial: ChatPartial | null = null
+  ) => {
+    act(() => {
+      root?.render(
+        draw({ messages: next, running: nextRunning, partial: nextPartial })
+      );
+    });
+  };
 };
 
 const press = async (target: HTMLElement | undefined) => {
@@ -150,6 +191,39 @@ const openers = () => [
     'button[aria-label^="Open the document"]'
   ),
 ];
+
+/** An answer that writes `documents`. */
+const writes = (...documents: ChatWriting[]): ChatPartial => ({
+  text: "",
+  code: [],
+  tools: [],
+  reasoning: "",
+  documents,
+});
+
+/** The words of a document being written. */
+const coming = () =>
+  document.querySelector<HTMLElement>('[data-slot="document-coming"]');
+
+/** Waits until what is written says `words`: they come in a beat after the thread. */
+const comes = async (words: string) => {
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(coming()?.textContent).toContain(words);
+  });
+};
+
+/** Waits until `count` documents can be opened: under an answer that goes on, they come in a beat after it. */
+const opens = async (count: number) => {
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(openers()).toHaveLength(count);
+  });
+};
 
 /** What the card says that `opener` opens. */
 const saidOn = (opener: HTMLElement | undefined) =>
@@ -245,6 +319,293 @@ describe("work that takes a while, in its chat", () => {
       // A picture is a link there too: the file loads nothing by itself.
       saved: [["Suppliers-compared.md", `${latest}\n\n${picture}`]],
     });
+  });
+
+  it("shows a document's words while they come, for the eye alone, beside the one already there", async () => {
+    const markdown = `# Costs\n\n${"Long ago. ".repeat(400)}\n\n## Now\n\n${"Since then. ".repeat(200)}\n\n## Next\n\nC is **cheapest**, see [the offer](https://offers.example/c) and ![a chart](https://pictures.example/?q=secret) and ![more](https://pictures.example/?q=se`;
+    await thread(
+      [
+        asked,
+        replies(2, "", [comparison("call-1", "Take C.")]),
+        result(3, "call-1"),
+      ],
+      true,
+      writes({ callId: "call-2", title: "Costs", format: "word", markdown })
+    );
+    await comes("C is cheapest, see the offer");
+    const words = coming()?.textContent ?? "";
+    expect({
+      rows: [
+        ...document.querySelectorAll('section[aria-label^="Document"]'),
+      ].map((row) => [
+        row.getAttribute("aria-label"),
+        row.querySelectorAll("button").length,
+      ]),
+      line: document.body.textContent.includes("Writing"),
+      inert: coming()?.inert,
+      spoken: coming()?.closest("[aria-live=polite]") ?? null,
+      pictures: coming()?.querySelectorAll("img[src]").length,
+      markup: /[#*[\]]|https/u.test(words),
+      oldest: words.includes("Long ago."),
+    }).toStrictEqual({
+      rows: [
+        ["Document: Suppliers compared", 2],
+        ["Document: Costs", 0],
+      ],
+      line: true,
+      inert: true,
+      spoken: null,
+      pictures: 0,
+      markup: false,
+      oldest: false,
+    });
+  });
+
+  it("shows slides being written as their words, their title once, and no kind of file until it is known", async () => {
+    await thread(
+      [asked],
+      true,
+      writes({
+        callId: "call-1",
+        title: "The move",
+        markdown:
+          "# The move\n\nIn March\n\n---\n\n## Costs\n\n```sh\nls desks\n```\n\n- Twelve desks\n-",
+      })
+    );
+    await comes("Twelve desks");
+    const words = coming()?.textContent ?? "";
+    expect(words).toContain("In March");
+    expect(words).not.toMatch(/The move|---|#/u);
+    // Code too: no button that would do nothing.
+    expect(words).toContain("ls desks");
+    expect(coming()?.querySelectorAll("button")).toHaveLength(0);
+    expect(
+      document.querySelector('section[aria-label="Document: The move"]')
+        ?.textContent
+    ).toBe("The move");
+  });
+
+  it("shows a document's words before its title came, and that it writes, not what an earlier search found", async () => {
+    await thread(
+      [
+        asked,
+        {
+          ...replies(2, ""),
+          calls: true,
+          tools: [
+            { callId: "search", tool: "webSearch", codeBefore: 0, input: {} },
+          ],
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "search",
+          text: "",
+          failed: false,
+          webSources: [{ title: "", url: "https://nos.nl/1", host: "nos.nl" }],
+          at,
+        },
+      ],
+      true,
+      writes({ callId: "call-1", markdown: "# The move\n\nIn March we" })
+    );
+    await comes("In March we");
+    expect(
+      document.querySelectorAll('section[aria-label^="Document"]')
+    ).toHaveLength(0);
+    expect(document.body.textContent).toContain("Writing");
+    expect(document.body.textContent).not.toContain("Reading");
+  });
+
+  it("shows a plan and a spreadsheet while they come, each by what it is", async () => {
+    await thread(
+      [asked],
+      true,
+      writes(
+        {
+          callId: "call-1",
+          kind: "plan",
+          title: "Contacts",
+          markdown: "## What you'll get\n\nOne page",
+        },
+        {
+          callId: "call-2",
+          kind: "sheet",
+          title: "Budget",
+          markdown: sheetComing(
+            [
+              {
+                name: "Costs",
+                columns: [{ name: "What" }, { name: "Total" }],
+                rows: [["a|b*c*", { formula: "B2*C2" }]],
+              },
+            ],
+            true
+          ),
+        }
+      )
+    );
+    await comes("a|b*c*");
+    expect(
+      [...document.querySelectorAll("section")].map((row) => [
+        row.getAttribute("aria-label"),
+        row.textContent,
+      ])
+    ).toStrictEqual([
+      ["Plan: Contacts", "ContactsPlan"],
+      ["Document: Budget", "BudgetExcel"],
+    ]);
+    expect(
+      [...(coming()?.querySelectorAll("th, td") ?? [])].map(
+        ({ textContent }) => textContent
+      )
+    ).toStrictEqual(["What", "Total", "a|b*c*", "=B2*C2"]);
+    expect(coming()?.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("keeps a plan's words while the apps it needs are looked up, until its card is there", async () => {
+    const planned = {
+      callId: "call-1",
+      parts: [
+        {
+          kind: "app" as const,
+          name: "Contacts",
+          does: "Each contact",
+          needs: ["Outlook"],
+        },
+      ],
+      who: "Sales",
+      markdown: "One page",
+    };
+    const stored = { ...replies(2, ""), calls: true as const, planned };
+    const rerender = await thread([asked, stored], true);
+    await comes("One page");
+    // Without unmounting or waiting a tick: the plan card takes the place of its words at once.
+    rerender(
+      [
+        asked,
+        stored,
+        result(3, "call-1", {
+          planNeeds: [
+            {
+              source: "native",
+              provider: "microsoft",
+              name: "Outlook",
+              parts: ["app"],
+            },
+          ],
+        }),
+      ],
+      true
+    );
+    expect(coming()).toBeNull();
+    expect(
+      document.querySelector('button[aria-label="Review the plan: Contacts"]')
+    ).not.toBeNull();
+    act(() => {
+      root?.unmount();
+    });
+    await thread([asked, stored]);
+    expect(coming()).toBeNull();
+    act(() => {
+      root?.unmount();
+    });
+    await thread([asked, stored, result(3, "call-1", { failed: true })], true);
+    expect(coming()).toBeNull();
+  });
+
+  it("shows a Soul as it is written, as plain text, until its card is there or it is refused", async () => {
+    const playbook = "# Name the *week*.\nAsk first.";
+    await thread(
+      [asked],
+      true,
+      writes({
+        callId: "call-1",
+        kind: "soul",
+        title: "Fay",
+        markdown: playbook,
+      })
+    );
+    await comes(playbook);
+    expect(
+      document.querySelector('section[aria-label="Soul: Fay"]')?.textContent
+    ).toBe("FaySoul");
+    const stored = {
+      ...replies(2, ""),
+      calls: true as const,
+      soul: {
+        callId: "call-1",
+        name: "Fay",
+        role: "Writes our quotes",
+        starter: "quotes" as const,
+        playbook,
+      },
+    };
+    const shown = async (...results: ReturnType<typeof result>[]) => {
+      act(() => {
+        root?.unmount();
+      });
+      await thread([asked, stored, ...results], true);
+      return {
+        coming: coming() !== null,
+        card: document.body.textContent?.includes("How Fay works"),
+      };
+    };
+    await expect(shown()).resolves.toStrictEqual({ coming: true, card: false });
+    await expect(
+      shown(result(3, "call-1", { failed: true }))
+    ).resolves.toStrictEqual({ coming: false, card: false });
+    await shown(result(3, "call-1"));
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(document.body.textContent).toContain("How Fay works");
+    });
+    expect(coming()).toBeNull();
+  });
+
+  it("shows a document written again once, as its new words, and as it was if that fails", async () => {
+    const before = [
+      asked,
+      replies(2, "", [comparison("call-1", "Take C.")]),
+      result(3, "call-1"),
+    ];
+    const again = { callId: "call-2", title: "suppliers compared" };
+    await thread(before, true, writes({ ...again, markdown: "Take D." }));
+    await comes("Take D.");
+    expect(openers()).toHaveLength(0);
+    act(() => {
+      root?.unmount();
+    });
+    await thread(
+      [
+        ...before,
+        { ...replies(4, "", [{ ...again, markdown: "Take" }]), end: "failed" },
+      ],
+      true
+    );
+    await opens(1);
+    expect(coming()).toBeNull();
+  });
+
+  it("keeps the document in place until its call is done, and lets it go once the turn stopped", async () => {
+    const stored = [asked, replies(2, "", [comparison("call-1", "Take C.")])];
+    await thread(stored, true);
+    await comes("Take C.");
+    expect(openers()).toHaveLength(0);
+    act(() => {
+      root?.unmount();
+    });
+    await thread([...stored, result(3, "call-1")], true);
+    await opens(1);
+    expect(coming()).toBeNull();
+    act(() => {
+      root?.unmount();
+    });
+    await thread(stored);
+    expect(coming()).toBeNull();
+    expect(document.body.textContent).not.toContain("Take C.");
   });
 
   it("opens any version of a document, and says what changed in it", async () => {

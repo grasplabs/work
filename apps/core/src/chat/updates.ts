@@ -93,8 +93,30 @@ export const partialUpdate = (
     tools: now.tools,
     ...(now.thinkingMs === undefined ? {} : { thinkingMs: now.thinkingMs }),
     ...(now.taskCall === true ? { taskCall: true } : {}),
+    ...(now.documents === undefined
+      ? {}
+      : {
+          documents: now.documents.map((document) => {
+            const { from, added } = gained(
+              shown?.documents?.find(({ callId }) => callId === document.callId)
+                ?.markdown ?? "",
+              document.markdown
+            );
+            return { ...document, from, markdown: added };
+          }),
+        }),
   };
 };
+
+/** Whether `now` is `shown` with no more than further words of the documents it writes. */
+export const onlyWritesOn = (
+  shown: ChatPartial | null,
+  now: ChatPartial | null
+): boolean =>
+  shown?.documents !== undefined &&
+  shown.documents.length === now?.documents?.length &&
+  JSON.stringify({ ...shown, documents: [] }) ===
+    JSON.stringify({ ...now, documents: [] });
 
 /**
  * What a follower is sent once, with a window of the chat (transcript.ts

@@ -5,6 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 
 import { test } from "./csp.ts";
+import { fakeModelGoesOn } from "./model-fake.ts";
 import { documentsWritten, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 
@@ -47,6 +48,20 @@ test("a person gets a document, a spreadsheet and slides, saves each as its file
   const messages = page.getByRole("log", { name: "Messages" });
   const card = (title: string) =>
     messages.getByRole("region", { name: `Document: ${title}` });
+  // Its words show while they come, before there is a document to open.
+  const coming = messages.locator('[data-slot="document-coming"]');
+  const open = card(documentsWritten.plan).getByRole("button", {
+    name: "Open the document",
+  });
+  try {
+    await expect(coming).toContainText("We open on 5 March 2027", {
+      timeout: 30_000,
+    });
+    await expect(open).toHaveCount(0);
+  } finally {
+    await fakeModelGoesOn();
+  }
+  await expect(open).toBeVisible({ timeout: 30_000 });
   await expect(card(documentsWritten.slides)).toBeVisible({ timeout: 30_000 });
   await expect(messages.getByText("The move comes to")).toBeVisible();
 
