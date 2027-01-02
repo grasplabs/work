@@ -339,6 +339,38 @@ describe("work that takes a while, in its chat", () => {
     ).toBe("The move");
   });
 
+  it("shows a document's words before its title came, and that it writes, not what an earlier search found", async () => {
+    await thread(
+      [
+        asked,
+        {
+          ...replies(2, ""),
+          calls: true,
+          tools: [
+            { callId: "search", tool: "webSearch", codeBefore: 0, input: {} },
+          ],
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "search",
+          text: "",
+          failed: false,
+          webSources: [{ title: "", url: "https://nos.nl/1", host: "nos.nl" }],
+          at,
+        },
+      ],
+      true,
+      writes({ callId: "call-1", markdown: "# The move\n\nIn March we" })
+    );
+    await comes("In March we");
+    expect(
+      document.querySelectorAll('section[aria-label^="Document"]')
+    ).toHaveLength(0);
+    expect(document.body.textContent).toContain("Writing");
+    expect(document.body.textContent).not.toContain("Reading");
+  });
+
   it("shows a document written again once, as its new words, and as it was if that fails", async () => {
     const before = [
       asked,

@@ -135,13 +135,15 @@ const DocumentRow = ({
   );
 };
 
-/** One being written, on the line it will have: nothing to open or save yet. */
+/** One being written, on the line it will have once its title came: nothing to open or save yet. */
 const ComingRow = ({ document }: { document: ChatWriting }) => {
   const { t } = useLingui();
   const { title, format } = document;
-  return (
+  return title === undefined ? null : (
     <section aria-label={t`Document: ${title}`} {...stylex.props(styles.row)}>
-      <DocumentMark document={format === undefined ? undefined : document} />
+      <DocumentMark
+        document={format === undefined ? undefined : { ...document, title }}
+      />
       <span {...stylex.props(styles.title)}>{title}</span>
       {format === undefined ? null : (
         <span {...stylex.props(styles.about)}>{kinds[format]}</span>
@@ -170,7 +172,11 @@ export const DocumentCards = ({
 }) => {
   const last = coming.at(-1);
   // One written again is its new words until that is done, in the same place.
-  const again = new Set(coming.map(({ title }) => titleKey(title)));
+  const again = new Set(
+    coming.flatMap(({ title }) =>
+      title === undefined ? [] : [titleKey(title)]
+    )
+  );
   const there = documents.filter(({ title }) => !again.has(titleKey(title)));
   const list = useGliding<HTMLDivElement>(
     `${there.length} ${coming.length}`,

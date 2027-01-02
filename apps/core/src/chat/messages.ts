@@ -605,11 +605,13 @@ const writingOf = (message: AssistantMessage): ChatWriting[] =>
     const { data: format } = chatDocumentSchema.shape.format.safeParse(
       part.arguments.format
     );
-    return typeof title === "string" && typeof markdown === "string"
+    return typeof markdown === "string"
       ? [
           {
             callId: part.id,
-            title: title.slice(0, chatDocumentLimits.titleLength),
+            ...(typeof title === "string" && title !== ""
+              ? { title: title.slice(0, chatDocumentLimits.titleLength) }
+              : {}),
             ...(format === undefined ? {} : { format }),
             markdown,
           },

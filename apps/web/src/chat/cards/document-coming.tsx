@@ -35,11 +35,13 @@ const Paragraph = ({ children, dir }: ComponentProps<"p">) => (
   </p>
 );
 
-/** The first part without the document's title, which its line says: nothing until that is whole. */
-const withoutTitle = (title: string, part: string): string =>
-  part.startsWith("#") && !part.includes("\n")
-    ? ""
-    : openingOf(title, part).body;
+/** The first part without the document's title, which its line says once it came: nothing until that is whole. */
+const withoutTitle = (title: string | undefined, part: string): string => {
+  if (part.startsWith("#") && !part.includes("\n")) {
+    return "";
+  }
+  return title === undefined ? part : openingOf(title, part).body;
+};
 
 /**
  * The newest words of a document being written, for the eye alone: nothing in

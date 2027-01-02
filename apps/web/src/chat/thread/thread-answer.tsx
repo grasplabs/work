@@ -745,7 +745,10 @@ const useWorkOf = (): ((
           ? workingNow(
               work,
               context,
-              sites.length === 0 ? undefined : readingLine(sites)
+              // Once it writes a document, it has read them.
+              sites.length === 0 || partial?.documents !== undefined
+                ? undefined
+                : readingLine(sites)
             )
           : undefined,
     };

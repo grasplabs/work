@@ -582,7 +582,8 @@ export interface ChatPartial {
  */
 export interface ChatWriting {
   callId: string;
-  title: string;
+  /** None while it hasn't come: a model may write the words first. */
+  title?: string;
   /** None while it hasn't come. */
   format?: ChatTextFormat;
   markdown: string;
