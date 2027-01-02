@@ -12352,6 +12352,10 @@ msgstr "Encontró un nuevo aviso de seguridad sobre paquetes aprobados"
 msgid "Found in {source}"
 msgstr "Se encontró en {source}"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Found nothing new"
+msgstr "Sin novedades"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
@@ -19198,6 +19202,10 @@ msgstr "Ahora mismo nada te necesita."
 msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
 msgstr "Mientras está en pausa, no empieza nada nuevo. Las horas programadas que pasen se saltan, y los correos y eventos que lleguen se descartan, sin iniciarse después. Si lo reanudas, no vuelven."
 
+#: src/chat/approvals/routine-request.tsx
+msgid "Nothing new this time"
+msgstr "Sin novedades esta vez"
+
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."
 msgstr "Nada nuevo: no necesita a ningún administrador."
@@ -21220,6 +21228,10 @@ msgstr "Prepara tres variantes de la diapositiva de título de nuestra presentac
 msgid "Prepared a decision for review"
 msgstr "Preparó una decisión para su revisión"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Prepared a routine"
+msgstr "Rutina preparada"
+
 #: src/activity/audit-words.ts
 msgid "Prepared a Soul’s draft"
 msgstr "Se preparó el borrador de un Soul"
@@ -21231,6 +21243,10 @@ msgstr "Preparado MCP personalizado {name}"
 #: ../research/client/results.tsx
 msgid "Prepared on {date}"
 msgstr "Preparado el {date}"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Preparing a routine"
+msgstr "Preparando una rutina"
 
 #: src/chat/thread/tool-lines.ts
 msgid "Preparing custom MCP {name}"
@@ -21450,10 +21466,6 @@ msgctxt "skills"
 msgid "Proposed"
 msgstr "Propuestas"
 
-#: src/chat/thread/tool-lines.ts
-msgid "Proposed a routine"
-msgstr "Rutina propuesta"
-
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Propuso una versión del conector propio de la empresa"
@@ -21465,10 +21477,6 @@ msgstr "Instrucciones propuestas"
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
 msgstr "Propuso paquetes"
-
-#: src/chat/thread/tool-lines.ts
-msgid "Proposing a routine"
-msgstr "Proponiendo una rutina"
 
 #: src/settings/ai-provider-fields.tsx
 msgid "Provider default"
@@ -34334,6 +34342,10 @@ msgstr "Se ejecutaría en producción. No se ha llamado en esta prueba. Respuest
 #: src/chat/thread/reactions.tsx
 msgid "Wow"
 msgstr "Guau"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Wrapping up"
+msgstr "Terminando"
 
 #: src/connections/connector-prompts.ts
 msgid "Write a one-page brief on our biggest customer from the documents we keep on them"

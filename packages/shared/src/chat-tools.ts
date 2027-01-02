@@ -101,6 +101,7 @@ export const dedicatedToolNames = [
   "listRoutines",
   "proposeRoutine",
   "answerBefore",
+  "nothingNew",
   "askSoul",
   "proposeNote",
   "proposeName",

@@ -13,7 +13,7 @@ import {
 } from "../teammates/access.ts";
 import type { SoulNamed, TurnContext } from "./assistant/agent.ts";
 import type { AgentScope } from "./assistant/scope.ts";
-import { isCardAnswer, isRoutineKey } from "./entries.ts";
+import { isAskedKey, isCardAnswer, isRoutineKey } from "./entries.ts";
 import type { Question } from "./turn.ts";
 
 // The teammate a chat is with (`ChatBinding.about`), as the chat's person
@@ -90,23 +90,65 @@ export const reviewsIn = (
       }
     : {};
 
+/** How a turn came to be asked: its question, as core has it, with its `key`, and whether it goes on from one cut off. */
+export interface HowAsked {
+  key: string | undefined;
+  continues: boolean;
+  question: Pick<Question, "built" | "handed" | "timeZone" | "typed">;
+}
+
+/**
+ * Whether its person asked a turn in words of their own. Not one that goes
+ * on once they answered a card (`isCardAnswer`) or from where it was cut off
+ * (`continues`), nor one a routine or another chat asked, also asked again.
+ */
+const isInTheirWords = ({
+  key,
+  continues,
+  question: { typed, handed, built },
+}: HowAsked): boolean =>
+  !continues &&
+  !isCardAnswer(key) &&
+  !isRoutineKey(key) &&
+  !isAskedKey(key) &&
+  // Of a question all theirs, core says none of these.
+  typed === undefined &&
+  handed === undefined &&
+  built === undefined;
+
 /**
  * And where a turn of `scope` may propose its person a routine
  * (`TurnContext.routines`), with it or, in any other chat, with a Soul of
  * theirs: only where the answer reaches them alone (`personal`), in Grasp,
  * whose page has the card, never in Plan mode nor in a turn a routine
  * asked, which finds nobody there. Grasp's staff have no Souls; a guest has
- * no chat.
+ * no chat. Where they asked the turn in words of their own it may do so at
+ * once (`TurnContext.routinesAtOnce`).
  */
 export const routinesIn = (
   teammate: ChatTeammate | undefined,
   personal: boolean,
   { via, plan, unattended }: Pick<AgentScope, "plan" | "unattended" | "via">,
-  { staff }: Pick<Member, "staff">
-): Pick<TurnContext, "routines"> =>
-  personal && via === "web" && plan !== true && unattended !== true && !staff
-    ? { routines: teammate?.id ?? "theirs" }
-    : {};
+  { staff }: Pick<Member, "staff">,
+  asked: HowAsked
+): Pick<TurnContext, "routines" | "routinesAtOnce"> => {
+  if (
+    !personal ||
+    via !== "web" ||
+    plan === true ||
+    unattended === true ||
+    staff
+  ) {
+    return {};
+  }
+  const { timeZone } = asked.question;
+  return {
+    routines: teammate?.id ?? "theirs",
+    ...(isInTheirWords(asked)
+      ? { routinesAtOnce: timeZone === undefined ? {} : { timeZone } }
+      : {}),
+  };
+};
 
 /**
  * And where `teammate`, which has no set work yet, may take what its owner
@@ -133,40 +175,24 @@ export const takesWorkIn = (
 /**
  * And whether `teammate` may put an emoji on what its person wrote
  * (`TurnContext.reacts`, chat/assistant/react.ts): in a chat of their own in
- * Grasp, whose page shows it, in a turn they asked in words of theirs. Never
- * in one that goes on once they answered a card (`isCardAnswer`) or from where
- * it was cut off (`continues`), nor in one a routine or another chat asked,
- * also asked again: they wait for what it does, and the chat shows no message
- * of theirs to put it on.
+ * Grasp, whose page shows it, in a turn they asked in words of theirs: in any
+ * other they wait for what it does, and the chat shows no message of theirs to
+ * put it on.
  */
 export const reactsIn = (
   teammate: ChatTeammate | undefined,
   personal: boolean,
   { via, plan, unattended }: Pick<AgentScope, "plan" | "unattended" | "via">,
-  {
-    key,
-    continues,
-    question: { typed, handed, built },
-  }: {
-    key: string | undefined;
-    continues: boolean;
-    question: Pick<Question, "built" | "handed" | "typed">;
-  }
-): Pick<TurnContext, "reacts"> => {
-  // Of a question all theirs, core says none of these.
-  const theirs =
-    typed === undefined && handed === undefined && built === undefined;
-  return teammate !== undefined &&
-    personal &&
-    via === "web" &&
-    plan !== true &&
-    unattended !== true &&
-    !isCardAnswer(key) &&
-    !continues &&
-    theirs
+  asked: HowAsked
+): Pick<TurnContext, "reacts"> =>
+  teammate !== undefined &&
+  personal &&
+  via === "web" &&
+  plan !== true &&
+  unattended !== true &&
+  isInTheirWords(asked)
     ? { reacts: true }
     : {};
-};
 
 /** Whether a turn of `scope` is one a routine asked (`TurnContext.routine`), by its question's `key`. */
 export const routineIn = (

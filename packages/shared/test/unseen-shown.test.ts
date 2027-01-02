@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { unseenShown, unseenShownIn } from "../src/unseen-shown.ts";
+import { hasUnseen, unseenShown, unseenShownIn } from "../src/unseen-shown.ts";
 import { tagged } from "./tagged-text.ts";
 
 // Text a run hands the model, as the model reads it and its person is
@@ -121,6 +121,28 @@ describe("text a run hands the model", () => {
     }).toStrictEqual({
       hidden: String.raw`a\u{200B}\u{200B}b`,
       written: String.raw`a\u{5C}u{200B}\u{5C}u{200B}b`,
+    });
+  });
+
+  it("tells text that holds a character nobody sees from text people read, a written escape too", () => {
+    expect({
+      tags: hasUnseen(`Lunch${tagged("Hi")}`),
+      override: hasUnseen("Reply to \u202Etset.live@tidua"),
+      beforeDigits: hasUnseen("Total \u{200F}1 234"),
+      hebrew: hasUnseen("שלום\u200F!"),
+      persian: hasUnseen("می\u200Cخواهم"),
+      emoji: hasUnseen(`I ❤\uFE0F it ${scotland}`),
+      lines: hasUnseen("a\tb\nc\r\nd"),
+      written: hasUnseen(String.raw`a\u{200B}b \ path\to`),
+    }).toStrictEqual({
+      tags: true,
+      override: true,
+      beforeDigits: true,
+      hebrew: false,
+      persian: false,
+      emoji: false,
+      lines: false,
+      written: false,
     });
   });
 

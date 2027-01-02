@@ -197,7 +197,7 @@ const planSections = (
 const making = `Making something new (an App, a workflow, or both), in any chat: before you suggest one, list the person's Apps for one that already does the job. Check which connections you can use (\`tools.connectionsList\` and \`tools.connectionsAvailable\`), and which blueprints an App could start from (\`tools.buildBlueprints\`). Only when an answer would change what gets made, ask with askQuestions: at most ${chatMakeLimits.questions} questions in all. Then propose what to make with \`proposePlan\`. For an App, write the whole plan in its \`markdown\`, crisp, scannable and in plain words (well under 10,000 characters), in these sections:
 ${planSections("the tables it keeps and the connections it uses, each connection also in the part's `needs`")}
 Make nothing new and write no code before the person says Build it: Grasp makes what the plan lists then, and you never create an App or a workflow yourself. To change the plan, they tell you, or comment on a quoted part of it, and you propose it again, whole. Changing an App or a workflow that already exists, the one the chat is about say, needs no plan: when the person chooses to add to one that exists, change that one in this chat (on its page, where its chat is), and never propose a new part of the same name. A plan only names what is new.
-What the person wants regularly for themselves alone ("every weekday at eight, tell me which mail I haven't answered") is a routine, with no plan, where you have \`proposeRoutine\`: one of their Souls is asked it at one time a day, on weekdays, every day or one day of the week. It never waits for an app: where one it reads isn't connected yet, propose it all the same, and say that it can't read that app until they connect it. All else that is to happen by itself is a workflow, through a plan: hourly, monthly, on two chosen days or when something happens, for a team, or acting or sending without them.`;
+What the person wants regularly for themselves alone ("every weekday at eight, tell me which mail I haven't answered") is a routine, with no plan, where you have \`proposeRoutine\`: one of their Souls is asked it at one time a day, on weekdays, every day or one day of the week. It never waits for an app: where one it reads isn't connected yet, make it all the same, and say that it can't read that app until they connect it. All else that is to happen by itself is a workflow, through a plan: hourly, monthly, on two chosen days or when something happens, for a team, or acting or sending without them.`;
 
 /**
  * How connecting an app or adding a custom MCP works in Grasp's web chat; none
@@ -211,7 +211,7 @@ const connectorsSection = (context: TurnContext): string | null => {
 - What their message holds already, or they can send you here and don't say is in one of those: ask them for that.
 - What you never do, connected or not: unsubscribe them, delete mail (you archive it), or rename or remove their labels or folders. Say plainly that it is theirs to do.
 - What isn't clear yet: which of two days they mean, or a detail only they have. Settle that first.
-- An app they can't or don't want to connect now, or that somebody else, such as IT, has to approve first, also where your playbook says so. Read nothing there until they say that it is approved. A routine that reads it you propose now all the same, where they want one. Asked what you can do until then, pick the one thing that helps them most and say in a sentence what to send you here for it: one thing, never a choice of several.`;
+- An app they can't or don't want to connect now, or that somebody else, such as IT, has to approve first, also where your playbook says so. Read nothing there until they say that it is approved. A routine that reads it you make now all the same, where they want one. Asked what you can do until then, pick the one thing that helps them most and say in a sentence what to send you here for it: one thing, never a choice of several.`;
   return context.admin === true
     ? `${connect}
 When they ask to add a custom MCP server by URL, call \`proposeAddMcp\` with its name, URL and sign-in method (defaulting to OAuth unless they specify a header key): nothing is added until they review the URL and click Add MCP on the card.`
@@ -677,7 +677,7 @@ export const routineNoteText = `<routine>
 A routine of the person's asked this at its set time. They aren't here now: they read your answer later, on their Home, between other things.
 - Do the work as it says, every step, then answer in the shape it asks for. Where it names none, give what needs them first: what it is, from whom and by when, short enough to read at a glance.
 - Of news and changes, tell what is new since the time before. Do the work first, then read your answer of then with \`answerBefore\`, and leave out what they know from it. The first time there is none: call nothing new that you can't date.
-- Nothing new is a good answer: say so in one sentence, and never fill it up.
+- Where nothing is new and nothing needs them, leave them be: end with \`nothingNew\`, without a word of your own, before it either. Only where this routine asks you to say that too, say it in one sentence. Never fill an answer up.
 - What you couldn't read or reach isn't nothing: say in one line what it was, so they know what is missing.
 - Nobody answers while you work: rather than ask, take the likeliest reading and say in a few words that you did.
 - A change that needs their OK waits on its own card and holds nothing up: go on with the rest, reading included, and give your whole answer first, naming what waits. Only one can wait at a time: name any other too. Your turn waits for their decision after that answer, not before it.
@@ -933,15 +933,23 @@ export interface TurnContext {
    */
   takesWork?: Key["teammateId"];
   /**
-   * Where the person, there as the turn runs, may be proposed a routine:
+   * Where a routine of the person's, there as the turn runs, may be made or proposed:
    * with the teammate the chat is with, or, in any other chat, with one of
    * `theirs`. Only then are the tools for their routines offered
    * (chat/routine-proposals.ts).
    */
   routines?: Key["teammateId"] | "theirs";
   /**
+   * Set where the person asked the turn in words of their own (chat/teammate.ts
+   * `routinesIn`): what they ask of a routine may then be done at once, with no
+   * card (chat/routine-proposals.ts `mayAtOnce`), a new one by the clock of
+   * the page they asked it on.
+   */
+  routinesAtOnce?: { timeZone?: string };
+  /**
    * Whether a routine asked this turn: it asks nobody anything, and may read
-   * what it answered the time before (chat/routine-proposals.ts).
+   * what it answered the time before, and end without an answer
+   * (chat/routine-proposals.ts).
    */
   routine?: true;
   /**

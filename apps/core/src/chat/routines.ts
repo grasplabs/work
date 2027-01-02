@@ -125,13 +125,15 @@ interface Own {
   send: Workspace["send"];
   /** Whether the chat stands cut off by what passes by itself, its person having left it alone. */
   cutOff: (id: ChatId) => boolean;
+  /** Whether the chat last ended with nothing to tell its person. */
+  quiet: (id: ChatId) => boolean;
   /** Picks the chat's last turn up where it was cut off, resolving once it has. */
   goOn: (id: ChatId, person: string, key: string) => Promise<void>;
 }
 
-/** A change a Soul proposed and its person said yes to, in a chat. */
+/** A change a Soul wrote, as its person asked for it or said yes to it in a chat. */
 export interface AskedRoutine {
-  /** The routine as the card showed it before; null for a new one. */
+  /** The routine as the Soul, and any card, had it before; null for a new one. */
   was: RoutineInput | null;
   /** What they wrote in that chat. */
   said: string;
@@ -239,9 +241,9 @@ export class Routines {
   /**
    * Keeps `said` as `by` says it, never for another Soul than before:
    * whether it is new. `asked` for in a chat, only as a change of one that
-   * still says what its card showed, or as a new one: a yes given again, as
-   * its answer was lost, does nothing twice, nor undoes what its person
-   * changed since.
+   * still says what it was changed from, or as a new one: done again, as the
+   * answer was lost, it does nothing twice, nor undoes what its person changed
+   * since.
    */
   async save(
     said: RoutineInput,
@@ -360,7 +362,10 @@ export class Routines {
     await this.arm();
     await trying;
     await this.arm();
-    return this.#get(id)?.chatId === chatId ? chatId : null;
+    // It may have had nothing to tell already (`quiet`).
+    return this.#get(id)?.chatId === chatId || this.#own.quiet(chatId)
+      ? chatId
+      : null;
   }
 
   remove(id: string, by: AuditActor): void {
@@ -458,6 +463,23 @@ export class Routines {
       )
       .run();
     await this.arm();
+  }
+
+  /**
+   * Its chat `chatId` ended with nothing to tell (routine-proposals.ts
+   * `nothingNew`): the routine that asked there goes by the chat before it
+   * again, which has its last answer. That one stays on its person's Home
+   * until they read it, and is what the next run tells from what is new.
+   */
+  quiet(chatId: ChatId): void {
+    if (!this.#own.quiet(chatId)) {
+      return;
+    }
+    this.#db
+      .update(routines)
+      .set({ chatId: sql`${routines.beforeChatId}`, beforeChatId: null })
+      .where(eq(routines.chatId, chatId))
+      .run();
   }
 
   /** Has the object wake for whatever is due first. */
@@ -639,13 +661,15 @@ export class Routines {
           beforeChatId: now.chatId,
         });
         this.#audit(asker ?? by, "asked", now, { person, chat: chatId });
+        // Its chat may have told so before it was noted as the routine's.
+        this.quiet(chatId);
       });
       this.#own.deliver();
     } catch (error) {
       // As of now, not of when it was due: what its person set aside meanwhile was the answer before.
       this.#refused(person, id, { at: askedAt, chatId, tries }, error);
     }
-    // Its chat may have told so before it was noted as the routine's.
+    // As above.
     await this.cutOff(chatId);
   }
 

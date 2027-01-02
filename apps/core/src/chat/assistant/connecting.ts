@@ -451,7 +451,7 @@ const asksThem = (what: string, goesOn: boolean): string =>
     goesOn
       ? "Else name the useful first step you take then: you go on here by yourself once they did, so never ask them to write here or to ask again."
       : "Else have them write here once done: a word is enough, never their request again. Name a useful first step you can take then, never as if it starts by itself."
-  } If they want it at set times and no routine of theirs does it yet, propose that routine too, where you have \`proposeRoutine\`, and say that it can't read this until they did. Only that you do their work in this chat alone, where you were told to say so, comes after it.`;
+  } If they want it at set times and no routine of theirs does it yet, make that routine too, where you have \`proposeRoutine\`, and say that it can't read this until they did. Only that you do their work in this chat alone, where you were told to say so, comes after it.`;
 
 /** What shows for an app that stands so, and what the model says of it. */
 const steps: Partial<Record<State, { shows: string; what: string }>> = {

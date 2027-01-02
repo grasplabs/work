@@ -15,7 +15,6 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
-import { routineAskedIn } from "./chat-follow.ts";
 import {
   answered,
   ask,
@@ -476,7 +475,7 @@ describe("the work its owner gives a new Soul in a chat", slow, () => {
     });
   });
 
-  it("connects and runs nothing itself: what connects its mail shows beside a routine on it, which waits for a yes", async () => {
+  it("connects nothing itself: what connects its mail shows beside a routine on it, made at once, whose first run waits for that", async () => {
     const ann = await member(idp);
     const { teammateId } = await boOf(ann);
     const routine = {
@@ -494,13 +493,14 @@ describe("the work its owner gives a new Soul in a chat", slow, () => {
     const { chats, connections, teammates } = ann.api;
     const chatId = await startChat(chats, job, {
       about: { kind: "teammate", id: teammateId },
+      timeZone: "Europe/Amsterdam",
     });
-    const { id, routine: asked } = await routineAskedIn(chats, chatId);
-    const before = await teammates.routines.list({ teammateId });
-    await chats.decideRoutine(chatId, id, true, "Europe/Amsterdam");
     const tab = await openTab(chats, chatId);
     await answered(tab, job);
-    const after = await teammates.routines.list({ teammateId });
+    const results = await toolResults(
+      workspace(env, personalWorkspaceId(ann.userId)),
+      chatId
+    );
     const cards = tab
       .messages()
       .flatMap((message) =>
@@ -511,14 +511,16 @@ describe("the work its owner gives a new Soul in a chat", slow, () => {
     expect({
       cards,
       connections: await connections.list(),
-      asked: [asked.name, asked.time],
-      routines: [before.length, after.length],
-    }).toStrictEqual({
+      routines: await teammates.routines.list({ teammateId }),
+    }).toMatchObject({
       cards: ["connect_one_of"],
       connections: [],
-      asked: [routine.name, routine.time],
-      routines: [0, 1],
+      routines: [{ ...routine, on: true, lastChatId: null }],
     });
+    // Its first run now, but for what it can't read yet.
+    expect(results.at(-1)?.text).toMatch(
+      /first run here at once.*still needs an app they haven't connected/u
+    );
   });
 });
 

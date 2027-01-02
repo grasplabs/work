@@ -12352,6 +12352,10 @@ msgstr "Found a new advisory against approved packages"
 msgid "Found in {source}"
 msgstr "Found in {source}"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Found nothing new"
+msgstr "Found nothing new"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
@@ -19198,6 +19202,10 @@ msgstr "Nothing needs you right now."
 msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
 msgstr "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
 
+#: src/chat/approvals/routine-request.tsx
+msgid "Nothing new this time"
+msgstr "Nothing new this time"
+
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."
 msgstr "Nothing new: it needs no admin."
@@ -21220,6 +21228,10 @@ msgstr "Prepare three variations of our pitch's title slide, each in a different
 msgid "Prepared a decision for review"
 msgstr "Prepared a decision for review"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Prepared a routine"
+msgstr "Prepared a routine"
+
 #: src/activity/audit-words.ts
 msgid "Prepared a Soul’s draft"
 msgstr "Prepared a Soul’s draft"
@@ -21231,6 +21243,10 @@ msgstr "Prepared custom MCP {name}"
 #: ../research/client/results.tsx
 msgid "Prepared on {date}"
 msgstr "Prepared on {date}"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Preparing a routine"
+msgstr "Preparing a routine"
 
 #: src/chat/thread/tool-lines.ts
 msgid "Preparing custom MCP {name}"
@@ -21450,10 +21466,6 @@ msgctxt "skills"
 msgid "Proposed"
 msgstr "Proposed"
 
-#: src/chat/thread/tool-lines.ts
-msgid "Proposed a routine"
-msgstr "Proposed a routine"
-
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Proposed a version of the company's own connector"
@@ -21465,10 +21477,6 @@ msgstr "Proposed instructions"
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
 msgstr "Proposed packages"
-
-#: src/chat/thread/tool-lines.ts
-msgid "Proposing a routine"
-msgstr "Proposing a routine"
 
 #: src/settings/ai-provider-fields.tsx
 msgid "Provider default"
@@ -34334,6 +34342,10 @@ msgstr "Would run live. Not called in this test. Sample answer: {answer}"
 #: src/chat/thread/reactions.tsx
 msgid "Wow"
 msgstr "Wow"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Wrapping up"
+msgstr "Wrapping up"
 
 #: src/connections/connector-prompts.ts
 msgid "Write a one-page brief on our biggest customer from the documents we keep on them"

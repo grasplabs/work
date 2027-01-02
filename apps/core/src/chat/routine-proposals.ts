@@ -3,11 +3,16 @@ import type { ToolRegistration, Tx } from "@earendil-works/pi-durable";
 import { arr, bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type { Static } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
+import { isAppNamedIn } from "@grasp-os/shared/app-names";
+import { delegateActorOf } from "@grasp-os/shared/audit";
+import { errorFields, log } from "@grasp-os/shared/log";
 import {
+  goalOf,
   routineActs,
   routineAskSchema,
   routineDays,
   routineNameMax,
+  routineSchema,
   routineTaskMax,
   saysTheSame,
 } from "@grasp-os/shared/routines";
@@ -16,10 +21,10 @@ import type {
   RoutineAnswer,
   RoutineAsk,
 } from "@grasp-os/shared/routines";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
+import { catalogEntries } from "../connections/offered.ts";
 import { conversation, workspace } from "../platform/durable-objects.ts";
 import { soulsOf } from "../teammates/access.ts";
 import { readableIn } from "./ask-soul.ts";
@@ -29,30 +34,45 @@ import { resultLimits } from "./assistant/code-mode.ts";
 import {
   answerBeforeName,
   listRoutinesName,
+  nothingNewName,
   proposeConnectAppName,
   proposeRoutineName,
 } from "./assistant/messages.ts";
 import { asPerson } from "./assistant/person.ts";
-import { runRefusal, takeOverRests } from "./assistant/scope.ts";
-import type { AgentApi } from "./assistant/scope.ts";
+import { chatAuthority, runRefusal, takeOverRests } from "./assistant/scope.ts";
+import type { AgentApi, AgentScope } from "./assistant/scope.ts";
 import {
   removeRoutine,
   routinesOf,
   saveRoutine,
   switchRoutine,
 } from "./routines-rpc.ts";
+import type { RoutineBy } from "./routines-rpc.ts";
 
 // A person's routines (routines.ts), made, changed and deleted by asking for
-// it, in their own chat with a Soul or in any other of theirs. The model only
-// proposes: its tool sleeps, as a web search that needs a yes does
+// it, in their own chat with a Soul or in any other of theirs. To make, change
+// or start one their asking is enough where nothing else can have asked for it:
+// it is done at once, as the chat's agent for them (`mayAtOnce`). Any other the
+// model only proposes: its tool sleeps, as a web search that needs a yes does
 // (chat/assistant/web.ts), and the chat shows what it proposed on a card.
 //
 // What can go wrong, and what holds it:
 // - Something the chat read has it make a routine: any chat may have read
-//   mail, files and pages of anyone's before the question. It has no way to:
-//   what the model calls keeps nothing. Only its person's answer, from
-//   their own session (rpc.ts `decideRoutine`), does, through the
-//   functions the form's save goes through.
+//   mail, files and pages of anyone's before the question. Once one did
+//   (chat/assistant/chat-code-runs.ts `readUntrusted`, the mark that holds
+//   its web searches and its writes for others too, for good), what the model
+//   calls keeps nothing. Only its person's answer, from their own session
+//   (rpc.ts `decideRoutine`), does, through the functions the form's save
+//   goes through.
+// - Words that aren't its person's ask for it. Only a turn they asked in words
+//   of their own may do it at once (teammate.ts `routinesIn`): never one a
+//   routine or another chat asked, one that goes on once they answered a card
+//   or from where it was cut off, nor one in a chat where a mail was pasted,
+//   another chat handed in a task, or a message held a character nobody sees,
+//   which the person who pasted it can't know of (transcript.ts
+//   `holdsOthersWords`).
+// - It takes a routine away on a misread word. To stop or delete one always
+//   waits for a yes; what it made or changed can be changed back.
 // - A mail has it propose a routine with a Soul its person has nothing to do
 //   with. A new one asked for outside a Soul's own chat is only with one they
 //   own or are the backup of, which works now, as read when it is proposed
@@ -61,14 +81,21 @@ import {
 // - What is kept isn't what they said yes to. The answer names the card
 //   alone. What it showed is in the sleeping call's checkpoint, checked by
 //   the form's schema before it was shown, and that is what is kept.
-// - It slips an address into the words it proposes, to be visited
+// - It is made twice: the object restarted before the call had its answer, or
+//   its person had their question answered again. What a call does at once is
+//   kept with the call before it does it, its ID included, and a call that
+//   runs again does just that, which the write takes once (routines.ts
+//   `save`). A new one by the name of one they have waits for a yes.
+// - It slips an address into the words it writes, to be visited
 //   unasked each time the routine runs. The card has the words, of a new
-//   one all but the first paragraph behind a press, and on a
-//   yes the routine keeps which of them its person typed in this chat: a
-//   visit to any other address still waits for them (routines.ts `typedInTask`).
+//   one all but the first paragraph behind a press, and the routine keeps
+//   which of them its person typed in this chat: a visit to any other address
+//   still waits for them (routines.ts `typedInTask`).
 // - It slips a name or a number it read into the part of a brief behind that
 //   press, and each run searches the web for it (transcript.ts
-//   `latestSaid`). Then the card shows the brief whole (`hides`).
+//   `latestSaid`). Then the card shows the brief whole (`hides`). Done at
+//   once, nobody saw any of the brief before: then one anywhere in it waits
+//   for a yes, but for their own name and that of an app of Grasp's catalog.
 // - A change hides in a change: "make it half past nine", and a sentence in
 //   the task. The card has the routine as it was too, and shows what
 //   differs alone. Nor does a task push its own words out of sight: space
@@ -83,8 +110,8 @@ import {
 //   again; of the others nobody claims that nothing changed, only that the
 //   person said no.
 // - What it changes was deleted since, or changed elsewhere. The write
-//   itself refuses it (routines.ts `save`), so a yes never makes one again,
-//   nor puts back words its card didn't show.
+//   itself refuses it (routines.ts `save`), so it never makes one again,
+//   nor puts back words its person, or its card, didn't have before them.
 // - A routine makes, changes or switches on another while nobody is there.
 //   A turn a routine asked isn't offered these tools at all
 //   (teammate.ts `routinesIn`).
@@ -105,10 +132,10 @@ export const routineCheckpoint = z.object({
   since: z.number(),
 });
 
-/** Does what its person answered: on a yes as the form would for them, on a no what a yes that was lost did. */
+/** Does what its person answered: on a yes as the form would for them, on a no what a yes that was lost did. What is done at once is done as on a yes. */
 export const carryOut = async (
   env: Env,
-  by: Identity,
+  by: RoutineBy,
   { act, was, routine }: RoutineAsk,
   {
     approve,
@@ -116,7 +143,7 @@ export const carryOut = async (
     said,
   }: {
     approve: boolean;
-    /** Of the page they said yes on: a new routine's, as the form has it. */
+    /** Of the page they said yes, or asked for it, on: a new routine's, as the form has it. */
     timeZone: string;
     /** What they wrote in the chat. */
     said: string;
@@ -305,6 +332,46 @@ export const answerBeforeApi: AgentApi = {
   ],
 };
 
+/**
+ * What ends a routine's own turn where it has nothing to tell its person: no
+ * answer, nothing unread and nothing on their Home (workspace.ts
+ * `chatChanged`). `may` says whether nobody waits for its words, and it
+ * leaves nothing unread itself (transcript.ts `mayEndQuiet`).
+ */
+export const nothingNew = (may: () => Promise<boolean>): ToolRegistration =>
+  defineTool({
+    name: nothingNewName,
+    callers: ["model"],
+    replay: "safe",
+    outputLimits: resultLimits,
+    description:
+      "Ends this run without an answer, where nothing is new and nothing needs the person: they aren't told of it. Call it on its own, as the last thing you do, and write nothing in the run before it: any word of yours is an answer, which they are told of. Never where they want something from it each time, such as a reminder, where you couldn't read or reach something it looks at, or where you changed something for them.",
+    parameters: obj({
+      reason: str({
+        minLength: 1,
+        maxLength: 300,
+        description:
+          "Why, in a few words: what you looked at, and up to when. Not shown to them.",
+      }),
+    }),
+    execute: async () => {
+      if (!(await may())) {
+        throw new Error(
+          "Not done. Beside another call, first read what that gave you, then call this on its own if there is still nothing. Where you wrote a word in this run, or the person wrote to you here since, they get an answer: give it whole, in your own words."
+        );
+      }
+      return {
+        output: [
+          {
+            type: "text" as const,
+            text: "Done: they aren't told of this run.",
+          },
+        ],
+        control: { terminate: true },
+      };
+    },
+  });
+
 /** What one outside a Soul's own chat also says. */
 const soulField = {
   soul: opt(
@@ -317,19 +384,19 @@ const soulField = {
 
 /**
  * How the model writes a routine's task: its person's few words worked out
- * as a brief, whose first paragraph the card shows as what it does. One
+ * as a brief, whose first paragraph shows as what it does. One
  * shape for all, so that a run, its person and a change of it each find what
  * they look for.
  */
 const briefText = (reach: Reach) =>
   `The brief ${reach === "theirs" ? "the Soul follows" : "you follow"} at each run: the person's wish, worked out as a good colleague would, in the language they wrote to you in, calling them by their name, never "he" or "she". A run knows this text, the Brain and its answer before, and nothing of this chat. It finds web pages by searching: say what to search for and on whose site, with an address only where they typed it.
-First, as a paragraph of its own, one or two sentences on what they get and what it is for, with whom or what you follow by name: the card opens with it. Then short parts, each a label in that same language and a colon, in this order, leaving out what says nothing:
+First, as a paragraph of its own, one or two sentences on what they get and what it is for, with whom or what you follow by name: it is what they see of it first. Then short parts, each a label in that same language and a colon, in this order, leaving out what says nothing:
 - Look at: who and what, by name, and where (which sites, apps, documents), what matters most first.
 - Steps: the work in order, with the skill to read by its name where one fits.
 - New: what counts as news since the last time, and what doesn't.
 - Check: what must be true before something goes in, such as its date and its source.
 - Answer: its order, its shape and the most words.
-- Nothing or not reached: what to say then.
+- Not reached: what to say then. Of nothing new only where they want to hear that too: a run with nothing to tell stays quiet by itself.
 - Ask first: what waits for their yes.
 Make it so concrete that two people would do the same work, in 120 to 250 words. A wish that is whole in one sentence ("remind me to send in my hours") stays that sentence. Name a site rather than write an address they didn't type, as a visit to that waits for them each time. Leave out what is private and the work doesn't need. To change it, give all of it again with only that changed.`;
 
@@ -474,51 +541,184 @@ const askOf = (
 
 /** What the model does once a new routine is kept: its person judges a result, not a brief. */
 const firstRunText =
-  " Now do the first run here at once, as its brief says, so they see what they will get; leave that out only where it makes sense at its own time alone, or still needs an app they haven't connected. After a run, end with one short question: what should be different? What they answer goes in the brief, as a change you propose.";
+  " Now do the first run here at once, as its brief says, so they see what they will get; leave that out only where it makes sense at its own time alone, or still needs an app they haven't connected: then say that it can't read that until they do. After a run, end with one short question: what should be different? What they answer goes in the brief, as a change of it.";
 
-/** Proposes one change to the person's routines in `reach`, and waits for their answer. */
+/** What the model hears of what was done at once. */
+const atOnceText: Record<AtOnce["ask"]["act"], string> = {
+  make: `Done, at once, as they asked for it: it is on. Say in a sentence or two what they get and when, and what you chose for them, so that they can correct you.${firstRunText}`,
+  change:
+    "Done, at once, as they asked for it: it is as you gave it from its next run on. One that was off stays off. Say in a sentence what is different now.",
+  start:
+    "Done, at once, as they asked for it: it is on again. Say in a sentence when it runs.",
+};
+
+/** What is done at once, as the call keeps it before it does it. */
+const atOnceSchema = z.object({
+  ask: routineAskSchema.extend({
+    // To stop or delete one always waits for a yes.
+    act: z.enum(["make", "change", "start"]),
+  }),
+  timeZone: routineSchema.shape.timeZone,
+});
+type AtOnce = z.infer<typeof atOnceSchema>;
+
+/** What a chat lends the tool that changes its person's routines. */
+export interface RoutineHost {
+  /** Counts the time it waited, which is no work of the turn's. */
+  waited: (tx: Tx, ms: number) => Promise<void>;
+  /** What the person typed in the chat. */
+  said: () => Promise<string>;
+  /**
+   * Whether `brief` holds a name or an identifier the chat read, and its
+   * person neither typed nor was shown (`shown`; chat/assistant/web.ts
+   * `hidesRead`).
+   */
+  hides: (brief: string, shown: string) => Promise<boolean>;
+  /** Whether the chat ever read what somebody else may have written, also in what its person sent. */
+  readOthers: () => Promise<boolean>;
+}
+
+/** The names of the apps of Grasp's catalog that `brief` names, which are public; none while it can't be read, which only asks more often. */
+const appsNamedIn = async (env: Env, brief: string): Promise<string[]> => {
+  try {
+    const entries = await catalogEntries(env);
+    // One made from a URL has no products: its name is the company's own.
+    return entries.flatMap(({ name, products }) =>
+      products !== undefined && isAppNamedIn({ name, products }, brief)
+        ? [name, ...products]
+        : []
+    );
+  } catch (error) {
+    log.warn("routine.apps_unread", errorFields(error));
+    return [];
+  }
+};
+
+/**
+ * What may be done of `ask` at once, as its person just asked for it in
+ * words of their own; undefined where it waits for their yes on a card. The
+ * list on top says what each of these holds.
+ */
+const mayAtOnce = async (
+  env: Env,
+  { routinesAtOnce, person }: TurnContext,
+  host: RoutineHost,
+  { routines }: Now,
+  ask: RoutineAsk
+): Promise<AtOnce | undefined> => {
+  const { was, routine } = ask;
+  const atOnce = atOnceSchema.safeParse({
+    ask,
+    // None to go by: a new one takes that of the page they say yes on.
+    timeZone: routine.timeZone ?? routinesAtOnce?.timeZone,
+  });
+  if (
+    routinesAtOnce === undefined ||
+    !atOnce.success ||
+    (await host.readOthers())
+  ) {
+    return undefined;
+  }
+  if (
+    ask.act === "make" &&
+    routines.some(
+      ({ teammateId, name }) =>
+        teammateId === routine.teammateId &&
+        name.toLowerCase() === routine.name.toLowerCase()
+    )
+  ) {
+    return undefined;
+  }
+  if (ask.act === "start" || routine.task === was?.task) {
+    return atOnce.data;
+  }
+  // Of a change they have the brief as it was.
+  const theirs = [
+    was?.task ?? "",
+    person?.name ?? "",
+    ...(await appsNamedIn(env, routine.task)),
+  ].join("\n");
+  return (await host.hides(routine.task, theirs)) ? undefined : atOnce.data;
+};
+
+/** Makes or changes one of the person's routines in `context.routines`: at once where that may be (`mayAtOnce`), else once they said yes to it. */
 export const proposeRoutine = (
   env: Env,
-  personId: string,
+  scope: Omit<AgentScope, "runId">,
   reach: Reach,
-  /** Counts the time it waited, which is no work of the turn's. */
-  waited: (tx: Tx, ms: number) => Promise<void>,
-  /**
-   * Whether a brief holds what the chat read where its card would fold it away
-   * (chat/assistant/web.ts `hidesRead`).
-   */
-  hides: (brief: string) => Promise<boolean>
-): ToolRegistration =>
-  defineTool({
+  context: TurnContext,
+  host: RoutineHost
+): ToolRegistration => {
+  /** What the call does at once; or, where that may not be, what its card shows. */
+  const decided = async (
+    input: Proposal
+  ): Promise<{ atOnce: AtOnce } | { card: RoutineAsk }> => {
+    const now = await routinesNow(env, scope.personId, reach);
+    const ask = askOf(reach, now, input);
+    const atOnce = await mayAtOnce(env, context, host, now, ask);
+    if (atOnce !== undefined) {
+      return { atOnce };
+    }
+    const { task } = ask.routine;
+    return {
+      card:
+        ask.act === "make" && (await host.hides(task, goalOf(task)))
+          ? { ...ask, whole: true }
+          : ask,
+    };
+  };
+
+  return defineTool({
     name: proposeRoutineName,
     callers: ["model"],
+    // Run again after a restart, it does what it kept, once (routines.ts `save`).
+    replay: "safe",
     outputLimits: resultLimits,
     description: [
-      `Proposes to make, change, stop, start or delete one of ${kindOf(reach)}. Use it when they ask for something regularly ("do this every weekday at eight"). The chat shows them what you propose on a card, to say yes or no to, and this answers with what they said. Nothing is kept before their yes, so never ask for it in words first, and never say it is done before this says so.`,
-      `Propose, don't interview. A few words ("research competitors every morning") are enough: first look up what you can (the Brain, what is connected, a skill that fits), then fill in the rest yourself and propose it whole. The card is where they correct you. In the same response, say in a sentence or two what you chose for them. Ask first only where a wrong guess would make the first run useless, or where they named no wish at all: one question, with answers of your own that fit their work. Never ask for the days, the time or a name: keep to what they said (every day is every day, not weekdays) and choose the rest.`,
-      `It never waits for an app. Where it reads something of theirs you can't read yet, propose it all the same, also where they said that they can't connect it now, and say plainly that it can't read that until they do. Where they can, call \`${proposeConnectAppName}\` before it, which shows what connects it.`,
-      `A routine runs at one time a day, on weekdays, every day or one day of the week. It can't run on two or three chosen days, more than once a day, every other week, once on a date, or when something happens. Asked for that, ${reach === "theirs" ? "propose a workflow with `proposePlan`; without that tool, " : ""}propose nothing yet: say plainly that you can't, and offer the nearest you can do, such as a routine for each of the two days.`,
+      `Makes, changes, starts, stops or deletes one of ${kindOf(reach)}. Use it when they ask for something regularly ("do this every weekday at eight"), and for nothing else: an idea of your own you offer in a sentence, and make on their yes. What they ask for is mostly done at once, and this says so. Where it isn't (to stop or delete one, or once you read something of others here), the chat shows them a card to say yes or no to, and this answers with what they said. So never ask for it in words first, never announce a card, and never say it is done before this says so.`,
+      `Don't interview. A few words ("research competitors every morning") are enough: first look up what you can (the Brain, what is connected, a skill that fits), then fill in the rest yourself and give it whole. They correct you once they see it. In the same response, say in a sentence or two what you choose for them. Ask first only where a wrong guess would make the first run useless, or where they named no wish at all: one question, with answers of your own that fit their work. Never ask for the days, the time or a name: keep to what they said (every day is every day, not weekdays) and choose the rest.`,
+      `It never waits for an app. Where it reads something of theirs you can't read yet, make it all the same, also where they said that they can't connect it now, and say plainly that it can't read that until they do. Where they can, call \`${proposeConnectAppName}\` before it, which shows what connects it.`,
+      `A routine runs at one time a day, on weekdays, every day or one day of the week. It can't run on two or three chosen days, more than once a day, every other week, once on a date, or when something happens. Asked for that, ${reach === "theirs" ? "propose a workflow with `proposePlan`; without that tool, " : ""}make nothing yet: say plainly that you can't, and offer the nearest you can do, such as a routine for each of the two days.`,
     ].join("\n"),
     parameters: proposalSchemaOf(reach),
-    execute: async (input, api, context) => {
+    execute: async (input, api, running) => {
       if (api.checkpoint === undefined) {
-        const now = await routinesNow(env, personId, reach);
-        const ask = askOf(reach, now, input);
-        const proposed: RoutineAsk =
-          ask.act === "make" && (await hides(ask.routine.task))
-            ? { ...ask, whole: true }
-            : ask;
+        let kept = await api.memo("atOnce", running);
+        if (kept === undefined) {
+          const to = await decided(input);
+          if ("card" in to) {
+            return {
+              kind: "sleep" as const,
+              signals: [RoutineDecided.key(to.card.id)],
+              checkpoint: { ask: to.card, since: api.now() },
+            };
+          }
+          kept = await api.memo("atOnce", to.atOnce, running);
+        }
+        const { ask, timeZone } = atOnceSchema.parse(kept);
+        const said = await host.said();
+        // Stopped meanwhile: they want none of it.
+        running.abortSignal?.throwIfAborted();
+        await carryOut(
+          env,
+          {
+            userId: scope.personId,
+            actor: delegateActorOf(chatAuthority(scope), scope.via),
+          },
+          ask,
+          { approve: true, timeZone, said }
+        );
+        const details: RoutineAnswer = { ...ask, yes: true };
         return {
-          kind: "sleep" as const,
-          signals: [RoutineDecided.key(proposed.id)],
-          checkpoint: { ask: proposed, since: api.now() },
+          output: [{ type: "text" as const, text: atOnceText[ask.act] }],
+          details,
         };
       }
       const { ask, since } = routineCheckpoint.parse(api.checkpoint);
       await api.commit(async (tx) => {
-        await waited(tx, Math.max(0, api.now() - since));
-      }, context);
-      const decision = await api.readSignal(RoutineDecided, ask.id, context);
+        await host.waited(tx, Math.max(0, api.now() - since));
+      }, running);
+      const decision = await api.readSignal(RoutineDecided, ask.id, running);
       const yes = decision?.kind === "value" && decision.value.approve;
       const details: RoutineAnswer = { ...ask, yes };
       return {
@@ -534,3 +734,4 @@ export const proposeRoutine = (
       };
     },
   });
+};

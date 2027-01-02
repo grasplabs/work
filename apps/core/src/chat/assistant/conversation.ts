@@ -3990,6 +3990,7 @@ export class AgentConversation {
       );
       const make = this.#stillMakes(listed.make);
       const asks = await this.#takeHanded(personId, turnId, parsed.data);
+      const howAsked = { key, continues, question: asks };
       // The platform's assistant, acting for the chat's person, in this
       // chat: the audit log's actor, and the rules' context.
       const authority = chatAuthority(scope);
@@ -4104,12 +4105,8 @@ export class AgentConversation {
             worked: this.workedNow().length > 0,
             ...soulsIn(teammate, personal, scope),
             ...reviewsIn(teammate, personal),
-            ...routinesIn(teammate, personal, scope, member),
-            ...reactsIn(teammate, personal, scope, {
-              key,
-              continues,
-              question: asks,
-            }),
+            ...routinesIn(teammate, personal, scope, member, howAsked),
+            ...reactsIn(teammate, personal, scope, howAsked),
             ...routineIn(personal, scope, key),
             ...takesWorkIn(teammate, personal, scope, isAskedKey(key)),
             ...helpersIn(

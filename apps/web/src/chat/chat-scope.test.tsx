@@ -1007,6 +1007,7 @@ describe("what Grasp's chat is about", () => {
       pill,
       about: question?.about,
       start: question?.start,
+      timeZone: question?.timeZone,
     }).toStrictEqual({
       asks: [about, about],
       // The one still empty is the new one, and never the last one.
@@ -1018,6 +1019,8 @@ describe("what Grasp's chat is about", () => {
       pill: true,
       about,
       start: { key: question?.start?.key, title: "What is new?", about },
+      // A routine it asks for runs by the clock of this page.
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
   });
 

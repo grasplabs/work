@@ -436,7 +436,7 @@ export const routines = sqliteTable("routines", {
   claim: text({ mode: "json" }).$type<RoutineClaim>(),
   /** JSON: set while the last due time was refused. */
   refused: text({ mode: "json" }).$type<RoutineRefusal>(),
-  /** The chat it last asked in. */
+  /** The chat it last asked in, or of a run with nothing to tell the one before (chat/routines.ts `quiet`). */
   chatId: text("chat_id").$type<ChatId>(),
   /** The one it asked in before that. */
   beforeChatId: text("before_chat_id").$type<ChatId>(),

@@ -196,10 +196,12 @@ export interface ChatAgent {
    */
   remember?: ToolRegistration;
   /**
-   * The tool that proposes a routine with the teammate the chat is with
-   * (chat/routine-proposals.ts), if it may.
+   * The tool that makes, changes or proposes a routine with the teammate the
+   * chat is with (chat/routine-proposals.ts), if it may.
    */
   routine?: ToolRegistration;
+  /** The tool that ends a routine's own turn without an answer (chat/routine-proposals.ts), in such a turn. */
+  nothingNew?: ToolRegistration;
   /**
    * The tool that asks another Soul of the person's for a part of the work
    * (chat/ask-soul.ts), if it may.
@@ -1660,6 +1662,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ),
     ...[
       agent.routine,
+      agent.nothingNew,
       agent.note,
       agent.rename,
       agent.readAlone,

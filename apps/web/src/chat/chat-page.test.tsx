@@ -673,6 +673,32 @@ const answering = (queued: ChatQueued[]): ChatUpdate => ({
   provenance: { sources: [] },
 });
 
+/** A step of a routine's run: its words, and what it called. */
+const runStep = (id: number, text: string, tools: string[]) => ({
+  id,
+  role: "assistant" as const,
+  text,
+  code: [],
+  tools: tools.map((tool) => ({
+    callId: `${tool}-${id}`,
+    tool,
+    codeBefore: 0,
+    input: { reason: "No mail since yesterday." },
+  })),
+  end: "done" as const,
+  at: "2026-11-01T08:00:01.000Z",
+});
+
+/** What call `callId` of one gave. */
+const runResult = (id: number, callId: string, isFailed = false) => ({
+  id,
+  role: "result" as const,
+  callId,
+  text: "Done.",
+  failed: isFailed,
+  at: "2026-11-01T08:00:02.000Z",
+});
+
 const answeringWithQueued = async (
   _chatId: string,
   _after: number | null,
@@ -3621,6 +3647,55 @@ describe("a chat's own page", () => {
         "Request declined",
       ]);
       expect(document.querySelector('[aria-label="New routine"]')).toBeNull();
+    }
+  );
+
+  it.each([
+    { ended: "with nothing new", notes: ["Nothing new this time"] },
+    { ended: "on an answer it still owes", failed: true },
+    { ended: "after words of an earlier step", said: "Prices went up." },
+    { ended: "beside a call it has yet to read", beside: "answerBefore" },
+    { ended: "in none, as it still writes", writes: true },
+  ])(
+    "says in one line that a routine's run has no answer, and nothing where it has one: one that ended $ended",
+    async ({
+      notes = [],
+      failed = false,
+      said = "",
+      beside,
+      writes = false,
+    }) => {
+      await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        const asked = answering([]);
+        onUpdate({
+          ...asked,
+          messages: [
+            ...asked.messages,
+            runStep(2, said, ["readSkill"]),
+            runResult(3, "readSkill-2"),
+            runStep(4, "", [
+              ...(beside === undefined ? [] : [beside]),
+              "nothingNew",
+            ]),
+            ...(beside === undefined ? [] : [runResult(5, `${beside}-4`)]),
+            runResult(6, "nothingNew-4", failed),
+          ],
+          partial: writes ? asked.partial : null,
+          running: writes,
+        });
+        return await Promise.withResolvers<never>().promise;
+      });
+      await settled();
+
+      expect(
+        Array.from(
+          document.querySelectorAll('[data-slot="chat-note"]'),
+          wordsOf
+        )
+      ).toStrictEqual(notes);
+      // Why it ended is its own, for no one to read as an answer.
+      expect(document.body.textContent).not.toContain("No mail since");
     }
   );
 

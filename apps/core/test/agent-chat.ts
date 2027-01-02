@@ -770,6 +770,7 @@ export const storedInChat = async (
       lastAnswerId: answers.at(-1) ?? null,
       lastAt: now,
       asks: false,
+      quiet: false,
     },
     []
   );
