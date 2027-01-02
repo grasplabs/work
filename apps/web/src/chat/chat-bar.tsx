@@ -18,6 +18,7 @@ import {
   sidebarTriggerFade,
   sidebarTriggerPlace,
 } from "../frame/sidebar-trigger-place.ts";
+import { ownSide } from "./chat-soul.stylex.ts";
 import { useChatEdge, useChatToggles } from "./global-chat.tsx";
 import { chatPage, reading } from "./reading.stylex.ts";
 
@@ -185,28 +186,28 @@ const styles = stylex.create({
   },
 });
 
-/** What a pill over the thread looks like, for one that is a button itself. */
+/**
+ * The pill over a chat with a Soul: a flat, soft tone of that Soul's colour,
+ * with no edge and no lift.
+ */
 export const chatPill = stylex.create({
   pill: {
     display: "flex",
     alignItems: "center",
-    gap: space["2"],
+    gap: "0.375rem",
     boxSizing: "border-box",
     maxWidth: "100%",
     height: PILL,
     margin: 0,
-    paddingInlineStart: space["2"],
+    paddingInlineStart: "0.375rem",
     paddingInlineEnd: space["4"],
-    borderWidth: EDGE,
-    borderStyle: "solid",
-    borderColor: colors.border,
+    borderWidth: 0,
     borderRadius: radius.full,
     backgroundColor: {
-      default: colors.card,
-      ":hover": { default: null, [media.hover]: colors.muted },
+      default: ownSide.pill,
+      ":hover": { default: null, [media.hover]: ownSide.pillHover },
     },
-    boxShadow: LIFT,
-    color: colors.foreground,
+    color: ownSide.pillInk,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,

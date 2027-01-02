@@ -46,6 +46,7 @@ import { keepRead } from "../frame/frame-read.ts";
 import { waitingFor } from "../home/waiting-feed.tsx";
 import { writingMs, tellDesks } from "../teammates/sync.ts";
 import { withSessionOn } from "../testing/test-core.ts";
+import { typeInto } from "../testing/test-dom.ts";
 import { wordsOf } from "../testing/test-words.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
@@ -354,6 +355,8 @@ interface Answers {
   summary?: (chatId: string) => Promise<ChatSummary>;
   /** What waits on the person, as Home last read it. */
   waits?: WaitingFeed;
+  /** The models a question may name. */
+  models?: string[];
 }
 
 /** The app at `address`, the questions core was sent, and where each file went. */
@@ -367,6 +370,7 @@ const opened = async (
     playbook = async () => await Promise.resolve("Be kind."),
     summary = async (id) => await Promise.resolve(summaryOf(id)),
     waits,
+    models = ["openai/gpt-5"],
   }: Answers = {}
 ) => {
   const sent: { chatId: string; question: ChatQuestion }[] = [];
@@ -375,8 +379,7 @@ const opened = async (
   const follows = new Map<string, (update: ChatUpdate) => void>();
   const chats = {
     markRead: async () => await Promise.resolve(0),
-    offered: async () =>
-      await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
+    offered: async () => await Promise.resolve({ models, efforts: {} }),
     listForSubject: forSubject,
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
@@ -662,9 +665,13 @@ const filesHere = () => ({
   sends: seen.box?.inlineFiles.map(({ file }) => file.name),
 });
 
-/** Whether Ada says hello. */
-const greets = (): boolean =>
-  document.body.textContent.includes("Hi, I’m Ada 👋");
+/** How Ada says hello. */
+const hello = "Hi, I’m Ada 👋";
+/** The same to the person whose new Soul Ada is, by their first name, and what it asks them. */
+const firstHello = "Hi user-1, I’m Ada 👋";
+const firstQuestion = "What would you like me to help with most?";
+/** Whether Ada says it. */
+const greets = (): boolean => document.body.textContent.includes(hello);
 
 /** Whether the chat is Ada's to the eye: Ada says hello, and the box is to them. */
 const isAdas = (): boolean =>
@@ -676,6 +683,33 @@ const isAdas = (): boolean =>
 /** Whom the bar over the chat says it is with. */
 const names = (): string[] =>
   ["Ada", "Bea"].filter((name) => control(`About ${name}`) !== undefined);
+
+/** The answers a new Soul has to press. */
+const answers = () =>
+  document.querySelectorAll<HTMLElement>('[data-slot="questionnaire-choice"]');
+
+/** Types `words` where any other answer goes, and presses Enter there; the field it is in. */
+const typedAnswer = async (words: string) => {
+  const field = document.querySelector<HTMLInputElement>(
+    '[data-slot="questionnaire-input"] input'
+  );
+  act(() => {
+    field?.focus();
+  });
+  await typeInto(field, words);
+  await act(async () => {
+    field?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+  return field;
+};
 
 /** Whose head is the first on the page. */
 const head = (): string | undefined =>
@@ -1112,7 +1146,7 @@ describe("what Grasp's chat is about", () => {
       await press("New chat with Ada");
       await settled();
       // Hello first, and then what it does, each a message of its own.
-      const said = ["Hi, I’m Ada 👋", says].map((words) =>
+      const said = [hello, says].map((words) =>
         [...document.querySelectorAll('[data-slot="bubble"]')].some(
           ({ textContent }) => textContent === words
         )
@@ -1124,6 +1158,184 @@ describe("what Grasp's chat is about", () => {
       });
     }
   );
+
+  it("asks its person what a new Soul can help with, and sends the answer they press as their own message", async () => {
+    const fresh: Soul = { ...ada, role: "" };
+    const playbook = vi.fn<() => Promise<string>>(
+      async () => await Promise.resolve("")
+    );
+    const door = await opened("/door", {
+      playbook,
+      forSubject: async () => await Promise.resolve([]),
+      following: noChat,
+      taking: async () => {
+        await Promise.withResolvers<never>().promise;
+      },
+      teammate: async () => await Promise.resolve(fresh),
+    });
+    await press("New chat with Ada");
+    await settled();
+    await vi.waitFor(() => {
+      expect(answers()).toHaveLength(4);
+    });
+    expect(document.body.textContent).toContain(firstQuestion);
+    act(() => {
+      // As a mouse presses it: the keys move among them first.
+      answers()[0]?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })
+      );
+    });
+    await vi.waitFor(() => {
+      expect(door.sent).toHaveLength(1);
+    });
+    await settled();
+    // What it asked stays over the answer, with nothing left to press. Nothing
+    // is read of work it hasn't got, which a later chat would go by.
+    expect({
+      text: door.sent[0]?.question.text,
+      about: door.sent[0]?.question.about,
+      asked: document.body.textContent.includes(firstQuestion),
+      greets: document.body.textContent.includes(firstHello),
+      choices: answers().length,
+      read: playbook.mock.calls.length,
+    }).toStrictEqual({
+      text: "Keep up with my email",
+      about: { kind: "teammate", id: ada.teammateId },
+      asked: true,
+      greets: true,
+      choices: 0,
+      read: 0,
+    });
+  });
+
+  it("keeps an answer to a new Soul's question that didn't go, to send again, with the cursor in the box", async () => {
+    let refuses = true;
+    const door = await opened("/door", {
+      forSubject: async () => await Promise.resolve([]),
+      following: noChat,
+      taking: async () => {
+        await Promise.resolve();
+        if (refuses) {
+          throw agentErrors.create("agent.busy");
+        }
+      },
+      teammate: async () => await Promise.resolve({ ...ada, role: "" }),
+    });
+    await press("New chat with Ada");
+    await settled();
+    await vi.waitFor(() => {
+      expect(answers()).toHaveLength(4);
+    });
+    await typedAnswer("Plan my trips");
+    await vi.waitFor(async () => {
+      await settled();
+      expect(control("Try again")).toBeDefined();
+    });
+    const kept = {
+      answer: document.body.textContent.includes("Plan my trips"),
+      why: document.body.textContent.includes("Not sent."),
+      inBox: document.activeElement?.getAttribute("role"),
+    };
+    refuses = false;
+    await press("Try again");
+    await settled();
+
+    expect({
+      kept,
+      again: control("Try again") !== undefined,
+      sent: door.sent.map(({ question: { text } }) => text),
+      keys: new Set(door.sent.map(({ question: { key } }) => key)).size,
+    }).toStrictEqual({
+      kept: { answer: true, why: true, inBox: "textbox" },
+      again: false,
+      sent: ["Plan my trips", "Plan my trips"],
+      keys: 1,
+    });
+  });
+
+  it("sends no answer, typed or pressed, while there is no model to answer it", async () => {
+    const door = await opened("/door", {
+      forSubject: async () => await Promise.resolve([]),
+      following: noChat,
+      models: [],
+      teammate: async () => await Promise.resolve({ ...ada, role: "" }),
+    });
+    await press("New chat with Ada");
+    await settled();
+    await vi.waitFor(() => {
+      expect(answers()).toHaveLength(4);
+    });
+    await act(async () => {
+      answers()[0]?.click();
+      await Promise.resolve();
+    });
+    const field = await typedAnswer("Plan my trips");
+
+    expect({ sent: door.sent.length, typed: field?.value }).toStrictEqual({
+      sent: 0,
+      typed: "Plan my trips",
+    });
+  });
+
+  it.each([
+    { kept: "what a Soul asked first", askedFirst: true as const },
+    { kept: "the hello of a Soul with work", askedFirst: undefined },
+  ])(
+    "keeps over a chat $kept, whatever work the Soul has now",
+    async ({ askedFirst }) => {
+      const first = withAda();
+      await opened(`/chats/${own}`, {
+        following: async () =>
+          await Promise.resolve({
+            ...first,
+            binding: {
+              about: { kind: "teammate", id: ada.teammateId },
+              mode: "default",
+              plan: null,
+              ...(askedFirst === undefined ? {} : { askedFirst }),
+            },
+          }),
+        teammate: async () =>
+          await Promise.resolve(
+            askedFirst === undefined ? { ...ada, role: "" } : ada
+          ),
+      });
+
+      expect({
+        asked: document.body.textContent.includes(firstQuestion),
+        byName: document.body.textContent.includes(firstHello),
+      }).toStrictEqual({
+        asked: askedFirst === true,
+        byName: askedFirst === true,
+      });
+    }
+  );
+
+  it("reads a new Soul again once an answer ends, in which it may have taken work on, until it has some", async () => {
+    let soul: Soul = { ...ada, role: "" };
+    const teammate = vi.fn<() => Promise<Soul>>(
+      async () => await Promise.resolve(soul)
+    );
+    const chat = await opened(`/chats/${own}`, {
+      following: async () => await Promise.resolve(withAda()),
+      teammate,
+      waits: waitingOf([]),
+    });
+    /** How often it is read for one more answer. */
+    const answer = async (): Promise<number> => {
+      await chat.hears(own, { ...withAda(), running: true });
+      const before = teammate.mock.calls.length;
+      await chat.hears(own, { ...withAda(), running: false });
+      await settled();
+      return teammate.mock.calls.length - before;
+    };
+
+    const filler = await answer();
+    soul = ada;
+    const job = await answer();
+
+    expect([filler, job, await answer()]).toStrictEqual([1, 1, 0]);
+  });
 
   it("counts a reply the Soul was asked for in the chat once the answer ends, and again when it is written", async () => {
     const chat = await opened(`/chats/${own}`, {

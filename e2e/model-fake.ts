@@ -26,7 +26,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { streamParts } from "../apps/core/test/provider-streams.ts";
 import type { Answer } from "../apps/core/test/provider-streams.ts";
-import { letGoOn, pictureSamples, scriptedAnswer } from "./model-scripts.ts";
+import {
+  letGoOn,
+  pictureSamples,
+  scriptedAnswer,
+  workCheck,
+} from "./model-scripts.ts";
 import { e2eModelKey, modelFakeOrigin, modelFakePort } from "./stack.ts";
 
 /** Where the fake lists the requests it got: GET, as JSON. */
@@ -233,7 +238,7 @@ const serve = (): void => {
       const scripted =
         api === undefined
           ? undefined
-          : (scriptedAnswer(body) ?? pictureSamples(body));
+          : (scriptedAnswer(body) ?? pictureSamples(body) ?? workCheck(body));
       if (api !== undefined && scripted !== undefined) {
         response.writeHead(200, { "content-type": "text/event-stream" });
         void streamTo(response, api, scripted);

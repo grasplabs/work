@@ -44,6 +44,11 @@ export interface SearchableTool {
   /** The JSON Schemas of its input and output, as JSON text, if known. */
   input: string | null;
   output: string | null;
+  /**
+   * The input property a native mail tool names its mailbox in, if it takes
+   * one, and the field of `connectionsList` that has the address.
+   */
+  mailbox: { input: string; listedAs: "mailbox" | "resource" } | null;
 }
 
 /** One match of a query, as the chat's code reads it. */
@@ -54,6 +59,12 @@ export interface ToolMatch extends ConnectionInfo {
   class: ToolClass;
   /** Its input's type, its top level only. */
   input: string;
+  /**
+   * Of a mail tool: its input's mailbox as a call takes it, `{ userId:
+   * address }`, where the search hands that over (connections.ts
+   * `search`); else where it is (`mailboxNote`).
+   */
+  mailbox?: string | Record<string, string>;
   /** Set when the chat must ask for its connection before calling it. */
   ask?: true;
 }
@@ -448,6 +459,18 @@ const declaredTypeOf = (schema: unknown, limits = declared.limits): string =>
   });
 
 /**
+ * Where a chat's agent finds the address a mail tool takes in `input`:
+ * connect takes no alias there (its calls/mailboxes.ts). Grasp's words
+ * alone, never the address: that is the provider's, so whatever hands it
+ * over marks the chat as having read from outside.
+ */
+const mailboxNote = ({
+  input,
+  listedAs,
+}: NonNullable<SearchableTool["mailbox"]>): string =>
+  `\`${input}\` is a mailbox's address: this connection's is its \`${listedAs}\` in connectionsList.`;
+
+/**
  * A tool's full declaration, as pi's `describeTool` hands over a tool's:
  * what it does, its class, and the exact call with its input's and
  * output's types, the input's limits beside them.
@@ -458,6 +481,7 @@ export const declarationOf = (tool: SearchableTool): string => {
     ...(said === "" ? [] : commentText(said, maxDescriptionChars).split("\n")),
     ...(said === "" ? [] : [""]),
     `Class: ${tool.toolClass}.`,
+    ...(tool.mailbox === null ? [] : [mailboxNote(tool.mailbox)]),
     ...(tool.ask
       ? [
           `This chat can't call it yet: ask for connection ${JSON.stringify(tool.connection)} with \`requestConnection\` first, then call it by the binding you asked for.`,
@@ -470,18 +494,26 @@ export const declarationOf = (tool: SearchableTool): string => {
     "/**",
     ...lines.map((line) => (line === "" ? " *" : ` * ${line}`)),
     " */",
-    `connectionsCall(args: { connection: ${name}; action: ${JSON.stringify(tool.action)}; input: ${declaredTypeOf(parsed(tool.input))} }): Promise<{ output: ${declaredTypeOf(parsed(tool.output), 0)} | null; pending: { id: string } | null }>;`,
+    `tools.connectionsCall(args: { connection: ${name}; action: ${JSON.stringify(tool.action)}; input: ${declaredTypeOf(parsed(tool.input))} }): Promise<{ output: ${declaredTypeOf(parsed(tool.output), 0)} | null; pending: { id: string } | null }>;`,
   ].join("\n");
 };
 
-/** A match as the chat's code reads it. */
-const matchOf = (tool: SearchableTool): ToolMatch => ({
+/** A match as the chat's code reads it, with `address` for its mailbox when given. */
+const matchOf = (tool: SearchableTool, address: string | null): ToolMatch => ({
   ...tool.info,
   connection: tool.connection,
   action: tool.action,
   summary: summaryOf(tool.description),
   class: tool.toolClass,
   input: compactTypeOf(parsed(tool.input)),
+  ...(tool.mailbox === null
+    ? {}
+    : {
+        mailbox:
+          address === null
+            ? mailboxNote(tool.mailbox)
+            : { [tool.mailbox.input]: address },
+      }),
   ...(tool.ask ? { ask: true as const } : {}),
 });
 
@@ -547,10 +579,15 @@ export const rankTools = async <Tool>(
   );
 };
 
-/** For each query, the best of `tools` for it (`rankTools`), as the chat's code reads them. */
+/**
+ * For each query, the best of `tools` for it (`rankTools`), as the chat's
+ * code reads them: each mail tool with `mailbox`, the address of the one
+ * connection they are all of, when given.
+ */
 export const searchTools = async (
   tools: readonly SearchableTool[],
-  queries: readonly string[]
+  queries: readonly string[],
+  mailbox: string | null = null
 ): Promise<ToolSearchResult[]> => {
   const found = await rankTools(
     tools,
@@ -567,7 +604,7 @@ export const searchTools = async (
     const hits = found[at] ?? [];
     return {
       query,
-      matches: hits.slice(0, maxMatches).map(matchOf),
+      matches: hits.slice(0, maxMatches).map((tool) => matchOf(tool, mailbox)),
       related: hits.slice(maxMatches).map(({ connection, action, ask }) => ({
         connection,
         action,

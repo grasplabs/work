@@ -259,7 +259,8 @@ describe("Teammates", () => {
     ]);
     const key = { teammateId, generation };
     expect(replay).toMatchObject(key);
-    const changed = await outcome(api.create({ ...input, name: "Mira" }));
+    // Asked again with another name by a page that never heard it was made.
+    const again = await api.create({ ...input, name: "Mira" });
     const hidden = await outcome(admin.api.teammates.playbook(key));
     await admin.api.orgSettings.updateMemberTeammates({ on: false });
     const disabled = await outcome(
@@ -268,21 +269,99 @@ describe("Teammates", () => {
     const { items } = await api.playbook(key);
     const restored = await api.create(input);
     expect({
-      changed,
+      again: { teammateId: again.teammateId, name: again.name },
       hidden,
       disabled,
       book: items[0]?.body,
       restored: restored.teammateId,
     }).toStrictEqual({
       restored: teammateId,
-      changed: "teammate.conflict",
+      again: { teammateId, name: setup.name },
       hidden: "teammate.forbidden",
       disabled: "teammate.forbidden",
       book: setup.playbook,
     });
     await admin.api.orgSettings.updateMemberTeammates({ on: true });
     await api.delete(key);
-    await expect(outcome(api.create(input))).resolves.toBe("teammate.conflict");
+    await expect(outcome(api.create(input))).resolves.toBe(
+      "teammate.not_found"
+    );
+  });
+
+  it("makes a Soul by its name and look alone, which takes another name before it has any work, and is nothing to share yet", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const { playbook: _playbook, role: _role, ...named } = setup;
+    const made = await api.teammates.create({
+      ...named,
+      name: "Bo",
+      key: crypto.randomUUID(),
+    });
+    const { teammateId, hue, shape, variant } = made;
+    const { generation } = await api.teammates.update({
+      teammateId,
+      generation: made.generation,
+      profile: {
+        name: "Bobbie",
+        role: "",
+        hue,
+        shape,
+        variant,
+        outsideMail: "review",
+      },
+    });
+    const { name, role } = await api.teammates.get({ teammateId });
+    const { items } = await api.teammates.playbook({ teammateId, generation });
+    expect({
+      made: { name: made.name, role: made.role },
+      now: { name, role },
+      book: items.map(({ body }) => body),
+      half: await outcome(
+        api.teammates.create({
+          ...named,
+          role: "Answers",
+          key: crypto.randomUUID(),
+        })
+      ),
+      shared: await outcome(
+        api.teammates.blueprints.mark({
+          teammateId,
+          generation,
+          description: "I help.",
+          playbook: "I help.",
+        })
+      ),
+    }).toStrictEqual({
+      made: { name: "Bo", role: "" },
+      now: { name: "Bobbie", role: "" },
+      book: [""],
+      half: "teammate.invalid",
+      shared: "teammate.invalid",
+    });
+  });
+
+  it("takes no work away from a Soul that has some", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const { teammateId, generation, name, role, hue, shape, variant } =
+      await api.teammates.create({ ...setup, key: crypto.randomUUID() });
+    const without = await outcome(
+      api.teammates.update({
+        teammateId,
+        generation,
+        profile: {
+          name,
+          role: "",
+          hue,
+          shape,
+          variant,
+          outsideMail: "review",
+        },
+      })
+    );
+    const now = await api.teammates.get({ teammateId });
+    expect({ without, role: now.role }).toStrictEqual({
+      without: "teammate.invalid",
+      role,
+    });
   });
 
   it("keeps the look someone chose, made or drawn by hand, until the Soul is erased", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { canConnect } from "../src/connector-catalog.ts";
+import { canConnect, signsInAtOnce } from "../src/connector-catalog.ts";
 
 // Who may start connecting an app, which the pages offer and core and
 // connect hold to: nobody is sent to sign in only to be refused.
@@ -50,5 +50,31 @@ describe("who may connect an app", () => {
         })
       )
     ).toStrictEqual([true, false]);
+  });
+});
+
+describe("what takes its sign-in alone", () => {
+  const outlook = { id: "microsoft", auth: "managed" } as const;
+  const asks = (more: Partial<Parameters<typeof signsInAtOnce>[0]>) =>
+    signsInAtOnce({ ...outlook, ...more });
+
+  it("is an app that signs in with nothing to type first, the company's client entered or none needed", () => {
+    expect([asks({}), asks({ companyClient: "entered" })]).toStrictEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it.each<[string, Parameters<typeof asks>[0]]>([
+    ["takes a key", { auth: "key" }],
+    ["needs the company's client first", { companyClient: "needed" }],
+    ["is in the company's network", { companyNetwork: "http://10.0.0.8:8080" }],
+    ["asks for its address", { hosts: [{ template: "{host}", under: null }] }],
+    ["asks for a login", { login: { fields: ["User"], account: "User" } }],
+    ["takes one region's accounts only", { region: "US" }],
+    ["is connected for the company alone", { sharedOnly: true }],
+    ["was added by its address", { id: `mcp_${"0123456789abcdef".repeat(2)}` }],
+  ])("is no app that %s", (_why, more) => {
+    expect(asks(more)).toBeFalsy();
   });
 });

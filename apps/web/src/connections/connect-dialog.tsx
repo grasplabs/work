@@ -37,17 +37,15 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { createContext, use, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import type { Session } from "../core/core.ts";
-import { useCore } from "../core/use-core.ts";
-import { failureText } from "../errors/error-words.ts";
 import type { Connector } from "./connectors.ts";
 import { TrustLine } from "./permissions/parts.tsx";
 import { ProviderMark } from "./provider-mark.tsx";
 import { RedirectAddress } from "./redirect-address.tsx";
 import { ScopeCards } from "./scope-cards.tsx";
+import { Leaving, useSignInStart } from "./sign-in-start.ts";
 
 // Connecting an app, in one dialog wherever it opens (onboarding, the
 // Connectors page, an app's page): the app's logo and name, what
@@ -67,13 +65,6 @@ import { ScopeCards } from "./scope-cards.tsx";
  */
 export const returnToOf = (key: string, again = false): string =>
   again ? `/connectors/${key}?again=1` : `/connectors/${key}`;
-
-/** Sends the browser to the provider, once core started the flow. */
-export const goTo = (started: { url: string } | undefined): void => {
-  if (started !== undefined) {
-    window.location.assign(started.url);
-  }
-};
 
 /**
  * Whether a member connects an account of their own to `connector` while
@@ -139,65 +130,6 @@ const styles = stylex.create({
     gap: space[2],
   },
 });
-
-/** What the page that opened the dialog keeps once its sign-in starts (ConnectDialog's `onLeaving`). */
-const Leaving = createContext<(() => Promise<void>) | undefined>(undefined);
-
-/**
- * Starting the sign-in at core, which answers with the provider's address
- * to send the browser to. "Try again" starts another attempt while one is
- * still waiting: only the newest attempt counts, so an older one that
- * answers late neither sends the browser away nor ends the wait. `attempt`
- * numbers them, so the waiting row starts over with each. `onFailed` hears
- * the error of the newest attempt, and gives the words for it where the
- * dialog has its own; otherwise it is said in the page's words for its
- * code.
- */
-const useSignInStart = () => {
-  const core = useCore();
-  const leaving = use(Leaving);
-  const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
-  const newest = useRef(0);
-  // Closed, the dialog's attempts count no more: one that answers later
-  // neither sends the browser away nor says it failed.
-  const closed = useRef(false);
-  useEffect(() => {
-    closed.current = false;
-    return () => {
-      closed.current = true;
-    };
-  }, []);
-  const begin = async (
-    action: (session: Session) => Promise<{ url: string }>,
-    onFailed?: (error: unknown) => string | undefined
-  ): Promise<void> => {
-    newest.current += 1;
-    const mine = newest.current;
-    const current = (): boolean => !closed.current && newest.current === mine;
-    setAttempt(mine);
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      const started = await core.withSession(action);
-      if (current()) {
-        // What led here is kept only now the sign-in has started: closed unfinished, nothing is.
-        await leaving?.();
-      }
-      if (current()) {
-        // Still busy: the browser leaves for the provider.
-        goTo(started);
-      }
-    } catch (error) {
-      if (current()) {
-        setFailure(onFailed?.(error) ?? failureText(error));
-        setBusy(false);
-      }
-    }
-  };
-  return { attempt, begin, busy, failure };
-};
 
 /** How long a start may take before the dialog offers to try again. */
 const takingLongMs = 6000;

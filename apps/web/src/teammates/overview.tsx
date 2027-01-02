@@ -17,17 +17,16 @@ import { useOpensChat } from "../chat/chat-soul.ts";
 import { folded } from "../plain-letters.ts";
 import { AskStephen } from "./ask-stephen.tsx";
 import { useRequestStands } from "./draft-words.ts";
-import { useJobs } from "./jobs.ts";
+import { useJobs, useRoleWords } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { isGoing, isReady } from "./message.ts";
 import { QuietRow, QuietRows, QuietSection } from "./quiet-rows.tsx";
 import { RoundNew, RoundSoul, RoundSouls } from "./round-souls.tsx";
-import { Unfinished } from "./unfinished.tsx";
 
 // My Souls: Stephen over the box to ask him in, and under it the person's own,
-// each a round portrait: those with something ready first, then what was begun
-// and the way to one more. Whoever has none yet is told what one is, and led to
+// each a round portrait: those with something ready first, then the way to one
+// more. Whoever has none yet is told what one is, and led to
 // the ready-made ones. Under them is what the person asked of others. A press on
 // a Soul opens the chat with it, which says what of its work is ready to be
 // checked.
@@ -52,7 +51,6 @@ export const Overview = ({
   unread,
   requests,
   moreRequests,
-  you,
   canCreate,
   moodOf,
   sought,
@@ -70,7 +68,6 @@ export const Overview = ({
   unread: boolean;
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
-  you: string;
   /** They may have one more. */
   canCreate: boolean;
   moodOf: (teammate: Teammate) => Mood;
@@ -80,6 +77,7 @@ export const Overview = ({
   const { t } = useLingui();
   const opens = useOpensChat();
   const jobs = useJobs();
+  const roleWords = useRoleWords();
   const stands = useRequestStands();
   const ready = waiting.filter(({ draft }) => isReady(draft));
   const of = (teammate: Teammate) =>
@@ -125,10 +123,10 @@ export const Overview = ({
           <QuietRow
             about={
               aboutOf(teammate) ??
-              (does === undefined ? undefined : teammate.role)
+              (does === undefined ? undefined : roleWords(teammate.role))
             }
             key={teammate.teammateId}
-            meta={does ?? teammate.role}
+            meta={does ?? roleWords(teammate.role)}
             mood={moodOf(teammate)}
             name={teammate.name}
             soul={teammate}
@@ -178,7 +176,7 @@ export const Overview = ({
                 <RoundSoul
                   design={designOf(teammate)}
                   key={item}
-                  line={does ?? role}
+                  line={does ?? roleWords(role)}
                   name={name}
                   news={does !== undefined}
                   onOpen={opens(teammate)}
@@ -187,12 +185,7 @@ export const Overview = ({
                 />
               );
             })}
-            {canCreate ? (
-              <>
-                <Unfinished you={you} />
-                <RoundNew />
-              </>
-            ) : null}
+            {canCreate ? <RoundNew /> : null}
           </RoundSouls>
           {own.length === 0 && whole ? (
             <p {...stylex.props(look.muted, styles.first)}>

@@ -4,7 +4,7 @@ import { useCore } from "../core/use-core.ts";
 import { askBeforeGoing, forgetUnsaved } from "../unsaved.ts";
 
 // What a person wrote on the teammates' pages and nobody has yet: a request
-// half written, a draft in their own words, a teammate half made. It stays
+// half written, a draft in their own words. It stays
 // while they go about Grasp, for the tab's connection and so for the person
 // signed in on it, and leaving the page itself asks first. It is in this
 // tab's memory alone: nothing is stored, and no address says any of it.
@@ -88,7 +88,3 @@ export const useKept = <T>(
     },
   ];
 };
-
-/** Everything that is kept now, by its name. */
-export const useAllKept = (): ReadonlyMap<string, unknown> =>
-  words.usePart((now) => now);

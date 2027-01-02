@@ -499,9 +499,9 @@ An organization admin can permanently erase a removed App's retained records, fi
 
 This section applies only to chat agents and chat code, not to App server functions. Because a single connection can expose hundreds of tools, chats discover and inspect tools dynamically.
 
-- `tools.connectionsSearch({ queries, connection, kind })` searches up to 10 queries at once, optionally filtered to one `connection` or to `"read"` or `"change"` tools. Each query returns its top 5 matches (`connection`, `action`, one-line `summary`, `class`, and top-level `input` type) plus `related` matches.
+- `tools.connectionsSearch({ queries, connection, kind })` searches up to 10 queries at once, optionally filtered to one `connection` or to `"read"` or `"change"` tools. Each query returns its top 5 matches (`connection`, `action`, one-line `summary`, `class`, top-level `input` type and, for a built-in mail tool, `mailbox`) plus `related` matches. `mailbox` says where the address the tool takes is found. When you search one of the user's own connections for `"read"` tools, it is that input itself, such as `{ userId: "…" }`, and the result is marked as read from that connection.
 - `tools.connectionsDescribe({ connection, actions })` returns full declarations for the named actions, including behavior, `class`, and input and output types.
-- `tools.connectionsList()` returns one summary line per connection showing `name`, `account`, `resource`, and callable tool counts by class.
+- `tools.connectionsList()` returns one summary line per connection showing `name`, `account`, `mailbox`, `resource`, and callable tool counts by class. `account` is a label for people. `mailbox` is the address of the account's own mailbox, or `null` when it has none or the connection covers one `resource` only.
 
 Discovery returns only tools the chat's user can currently call (on connections they may use with that tool class enabled) plus tools on requestable connections marked `ask`, which become callable after `tools.requestConnection` is granted for that binding. Automated turns started without a user see no `ask` tools, and external chat-app conversations see no personal connections because personal grants happen only in Grasp chats.
 
