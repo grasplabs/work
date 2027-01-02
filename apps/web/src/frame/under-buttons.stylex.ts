@@ -5,8 +5,7 @@ import * as stylex from "@stylexjs/stylex";
  * How what scrolls under the buttons floating over a page's top goes, as a
  * gradient's stops from the top down: fully gone at their height, so
  * nothing shows in the gaps between them, and back softly just under them,
- * with no edge. A chat's thread wears it under its bar's pills
- * (chat/chat-page.tsx), a phone's other pages under the frame's buttons
+ * with no edge. A phone's pages wear it under the frame's buttons
  * (under-buttons.ts).
  */
 export const underButtons = stylex.defineVars({

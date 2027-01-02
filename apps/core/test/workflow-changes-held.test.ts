@@ -13,7 +13,6 @@ import { pauseWorkflow, resumeWorkflow } from "../src/workflows/pause.ts";
 import {
   createWorkflowResource,
   setWorkflowAskable,
-  setWorkflowProcess,
   setWorkflowTitle,
 } from "../src/workflows/resources.ts";
 import { resetWorkflowState } from "../src/workflows/state.ts";
@@ -118,11 +117,6 @@ const storedOf = async ({ id, unused, owner }: Everything) => {
   return {
     workflows: await read("workflow_resources", "id", id, unused),
     owned: await read("workflow_resources", "owner_id", owner.userId),
-    processes: await read(
-      "workflow_resource_processes",
-      "workflow_resource_id",
-      id
-    ),
     params: await read("workflow_resource_params", "workflow_resource_id", id),
     pauses: await read(
       "workflow_resource_lifecycles",
@@ -147,7 +141,6 @@ const buildersChanges: Record<
   (by: Identity, on: Everything) => Promise<unknown>
 > = {
   title: async (by, { id }) => await setWorkflowTitle(env, by, id, "Taken"),
-  process: async (by, { id }) => await setWorkflowProcess(env, by, id, "o2c"),
   params: async (by, { id }) =>
     await setWorkflowParams(env, by, id, {
       values: { greeting: "Taken over" },
@@ -363,8 +356,6 @@ describe("a change of a workflow by someone whose rights were just taken away", 
       string,
       (racing: Env, id: string) => Promise<unknown>
     > = {
-      process: async (racing, id) =>
-        await setWorkflowProcess(racing, owner, id, "o2c"),
       pause: async (racing, id) => await pauseWorkflow(racing, owner, id),
       resetState: async (racing, id) =>
         await resetWorkflowState(racing, owner, id),
@@ -402,7 +393,6 @@ describe("a change of a workflow by someone whose rights were just taken away", 
       audited: ["workflow.deleted"],
     };
     expect(outcomes).toStrictEqual({
-      process: none,
       pause: none,
       resetState: none,
       unshare: none,

@@ -53,7 +53,7 @@ export const HomeHandoverBody = ({
           size="sm"
           variant={ownerId === null ? "outline" : "ghost"}
         >
-          <Link search={{ item: teammateId }} to="/teammates">
+          <Link search={{ item: teammateId }} to="/souls">
             {ownerId === null ? (
               <Trans>Choose an owner</Trans>
             ) : (

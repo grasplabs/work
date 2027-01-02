@@ -681,6 +681,29 @@ const lackingWith = async (listed: ListedConnection[] | "down") => {
   return found;
 };
 
+/** What the form of a webhook's trigger says with no webhook to choose, for an admin or not, what its foot offers, and what core is asked for as Enter sends it all the same; the page is gone after. */
+const lackingWebhook = async (admin: boolean) => {
+  const asked = await shown(true, false, false, [], [], null, admin);
+  await pickKind(kinds.webhook);
+  await submit();
+  const form = document.querySelector("form");
+  const found = {
+    says: [...(form?.querySelectorAll('[data-slot="text"]') ?? [])].at(-1)
+      ?.textContent,
+    foot: [
+      ...(form
+        ?.querySelector('[data-slot="trigger-foot"]')
+        ?.querySelectorAll("a, button") ?? []),
+    ].map((each) => [wordsOf(each), each.getAttribute("href") ?? "on"]),
+    asked: asked.length,
+  };
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return found;
+};
+
 /** What the picker of an approver offers, once opened, and whether it says names couldn't be read. */
 const approverChoices = async () => {
   await act(async () => {
@@ -1578,17 +1601,36 @@ describe("when a workflow runs, in its Settings", () => {
     });
   });
 
-  it("asks for a source before adding a webhook trigger, and says where sources come from when there are none", async () => {
-    const asked = await shown(true, false, false, [], []);
-    await pickKind(kinds.webhook);
-    const text = document.body.textContent;
+  it("asks for a source before adding a webhook trigger", async () => {
+    const asked = await shown(true);
+    await openAdd("webhook");
     await submit();
 
     expect({
-      where: text.includes("an admin adds one in Workflows › Webhooks"),
       said: document.body.textContent.includes("Choose a webhook."),
       asked,
-    }).toStrictEqual({ where: true, said: true, asked: [] });
+    }).toStrictEqual({ said: true, asked: [] });
+  });
+
+  it("offers no way to set up a webhook trigger while there is no webhook, leading an admin to Webhooks", async () => {
+    expect({
+      admin: await lackingWebhook(true),
+      builder: await lackingWebhook(false),
+    }).toStrictEqual({
+      admin: {
+        says: "No webhook is set up yet. Add one under Workflows\u00A0›\u00A0Webhooks first, then come back here.",
+        foot: [
+          ["Back", "on"],
+          ["Open Webhooks", "/workflows/webhooks"],
+        ],
+        asked: 0,
+      },
+      builder: {
+        says: "No webhook is set up yet. Once one is added under Workflows\u00A0›\u00A0Webhooks, this workflow can start from it.",
+        foot: [["Back", "on"]],
+        asked: 0,
+      },
+    });
   });
 
   it("shows a webhook trigger by its source and event type, and says once its source was deleted", async () => {

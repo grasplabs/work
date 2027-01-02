@@ -53,6 +53,19 @@ const styles = stylex.create({
     padding: space["4"],
     containerType: "inline-size",
   },
+  // Around a line, as much room above and under it as beside its button.
+  slim: { paddingBlock: space["2"], paddingInlineEnd: space["2"] },
+  // Its button goes under it only where both don't fit beside each other.
+  line: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space["3"],
+    rowGap: space["2"],
+    minWidth: 0,
+    minHeight: size.controlSm,
+  },
+  press: { flexShrink: 0, marginInlineStart: "auto" },
   foot: {
     display: "flex",
     flexWrap: "wrap",
@@ -118,12 +131,15 @@ export const CardShell = ({
 export const ChatCard = ({
   label,
   region = false,
+  slim = false,
   ref,
   children,
 }: {
   label: string;
   /** A plan stands on its own. Requests are grouped within a named section. */
   region?: boolean;
+  /** It holds one line (`CardLine`) and at most what went wrong. */
+  slim?: boolean;
   ref?: Ref<HTMLElement>;
   children: ReactNode;
 }) =>
@@ -135,7 +151,9 @@ export const ChatCard = ({
     </Card>
   ) : (
     <CardShell label={label}>
-      <div {...stylex.props(styles.inside)}>{children}</div>
+      <div {...stylex.props(styles.inside, slim && styles.slim)}>
+        {children}
+      </div>
     </CardShell>
   );
 
@@ -157,6 +175,22 @@ export const CardHead = ({
   <div {...stylex.props(styles.head)}>
     {mark}
     <span {...stylex.props(styles.headWords)}>{children}</span>
+  </div>
+);
+
+/** All a small card says, on one line, with the one press it has at its end. */
+export const CardLine = ({
+  action,
+  children,
+}: {
+  action?: ReactNode;
+  children: ReactNode;
+}) => (
+  <div {...stylex.props(styles.line)}>
+    {children}
+    {action === undefined ? null : (
+      <div {...stylex.props(styles.press)}>{action}</div>
+    )}
   </div>
 );
 

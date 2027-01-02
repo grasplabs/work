@@ -118,6 +118,12 @@ export interface DropdownMenuContentProps {
    */
   align?: Align;
   /**
+   * How far, in CSS pixels, it stands in from the trigger's aligned edge: for a trigger whose box
+   * reaches past its words, so the menu lines up with them.
+   * @default 0
+   */
+  alignOffset?: number;
+  /**
    * Where focus goes as the menu closes while focus is inside it: back to the trigger by default;
    * `"none"` when the chosen action moves focus itself.
    * @default "trigger"
@@ -419,12 +425,14 @@ export const DropdownMenuContent = ({
   children,
   side,
   align = "center",
+  alignOffset,
   finalFocus,
   style,
 }: DropdownMenuContentProps) => (
   <MenuContent
     side={side}
     align={align}
+    alignOffset={alignOffset}
     finalFocus={finalFocus}
     sideOffset={popup.menuGap}
     collisionPadding={popup.gutter}

@@ -71,7 +71,8 @@ export const Looks = ({ teammate }: { teammate: Profile }) => {
     ) {
       return t`Give it a name people can call it by.`;
     }
-    if (now.role.trim() === "") {
+    // One with no set work yet can keep it so, and take another name or look.
+    if (now.role.trim() === "" && role !== "") {
       return t`Say what it does first.`;
     }
     return undefined;

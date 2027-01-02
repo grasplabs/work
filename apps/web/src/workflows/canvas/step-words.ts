@@ -4,25 +4,11 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 import { i18n } from "@lingui/core";
 
+import { humanized } from "../../humanized.ts";
+
 // A step's name as its card, its panel and every list of steps say it, and
 // how two of one name are told apart: by a number after it, the same one
 // everywhere.
-
-/** "urgentGermanDecision", "send_reply" or "mail.send" read as words: "Urgent German decision", "Send reply", "Mail send". */
-export const humanized = (id: string): string => {
-  const words = id
-    .replaceAll(/[._-]+/gu, " ")
-    .replaceAll(/(?<lower>[a-z0-9])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
-    .replaceAll(/(?<upper>[A-Z])(?<next>[A-Z][a-z])/gu, "$<upper> $<next>")
-    .trim()
-    .split(/\s+/u)
-    .map((word, index) =>
-      // Keep a word in capitals (an acronym) as it is.
-      index === 0 || /^[A-Z0-9]{2,}$/u.test(word) ? word : word.toLowerCase()
-    );
-  const text = words.join(" ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
 
 /** A time span, as the format writes one: a count and its unit. */
 const spanWritten = /^(?<count>\d+) (?<unit>second|minute|hour|day|week)s?$/u;

@@ -1,4 +1,3 @@
-import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import type { ListedWorkflowResource } from "@grasp-os/shared/workflow-resources";
@@ -13,7 +12,7 @@ import { loadFromCore, orNull } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { listWorkflows } from "./reads.ts";
 import { triggerLabel } from "./trigger-description.ts";
-import { blockOf, readinessOf } from "./trigger-readiness.ts";
+import { awaitsApproval, blockOf, readinessOf } from "./trigger-readiness.ts";
 import type {
   Blocked,
   ReadTrigger,
@@ -62,7 +61,8 @@ export const phaseOf = (workflow: {
 /** Why a workflow's triggers start nothing: what keeps the first of them from it (`why`), by its kind. */
 export interface TriggerBlock {
   kind: TriggerKind;
-  why: Blocked;
+  /** `inboxlessWaiting`: no incoming email, and its email trigger still waits for an admin too. */
+  why: Blocked | "inboxlessWaiting";
 }
 
 /** What of its workflow, besides whether that may run, its triggers' blocks rest on: undefined for what isn't known. */
@@ -90,8 +90,6 @@ export interface OverviewRow {
   triggers: readonly RowTrigger[] | null;
   /** The reader's role in it: a user sees only their own runs. Null where its record wasn't read. */
   role: MemberRole | null;
-  /** The business process it serves, if a builder set one. */
-  process: BusinessProcess | null;
   /** Its owner's name, where core knows it. */
   owner: string | null;
   /** The runs it completed this week; null before its first run. */
@@ -172,14 +170,24 @@ export interface RowTrigger {
  * own row makes (trigger-readiness.ts), the workflow taken as live and
  * running: whether it is, is said of the workflow itself.
  */
-const rowTrigger = (trigger: ReadTrigger, of: StartsWith): RowTrigger => ({
-  kind: trigger.kind,
-  name: triggerLabel(trigger),
-  nextAt: trigger.nextAt,
-  blocked: blockOf(
-    readinessOf(trigger, { live: 1, paused: false, unapproved: 0, ...of })
-  ),
-});
+const rowTrigger = (trigger: ReadTrigger, of: StartsWith): RowTrigger => {
+  const readiness = readinessOf(trigger, {
+    live: 1,
+    paused: false,
+    unapproved: 0,
+    ...of,
+  });
+  const blocked = blockOf(readiness);
+  return {
+    kind: trigger.kind,
+    name: triggerLabel(trigger),
+    nextAt: trigger.nextAt,
+    blocked:
+      blocked === "inboxless" && awaitsApproval(trigger, readiness)
+        ? "inboxlessWaiting"
+        : blocked,
+  };
+};
 
 /**
  * Why a workflow whose enabled triggers are `own` starts nothing: when it
@@ -210,7 +218,7 @@ const overviewRows = ({
   inbox,
 }: {
   listed: readonly WorkflowSummary[];
-  /** The workflows' own records, for the process each serves, whether it is paused and what starts it; none read without them. */
+  /** The workflows' own records, for whether each is paused and what starts it; none read without them. */
   resources: readonly ListedWorkflowResource[];
   inbox: StartsWith["inbox"];
 }): OverviewRow[] => {
@@ -240,7 +248,6 @@ const overviewRows = ({
         unapproved: summary.unapproved,
         triggers,
         role: record?.role ?? null,
-        process: record?.process ?? null,
         owner: summary.owner.name,
         madeAt: record?.createdAt ?? null,
         runs: summary.lastRun === null ? null : summary.handled,
@@ -258,8 +265,8 @@ const overviewRows = ({
 /**
  * Reads the page's rows: the
  * workflows core lists for the person, and their records beside them, for
- * the process each serves, whether it is paused and what starts it, left
- * out if they can't be read.
+ * whether each is paused and what starts it, left out if they can't be
+ * read.
  */
 export const readOverview = async (
   core: Pick<CoreConnection, "withSession">

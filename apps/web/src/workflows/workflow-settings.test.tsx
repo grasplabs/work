@@ -123,7 +123,6 @@ const readFor = (role: MemberRole): WorkflowRead => {
     currentVersion: 2,
     liveLabel: "26.12.2",
     role,
-    process: null,
     paused: false,
     createdAt: "2026-12-01T09:00:00.000Z",
   };
@@ -142,6 +141,8 @@ const readFor = (role: MemberRole): WorkflowRead => {
             sensitive: false,
             set: false,
             value: null,
+            hasDefault: true,
+            defaultValue: "Purchases",
             schema: { type: "string" },
           },
           {
@@ -150,6 +151,8 @@ const readFor = (role: MemberRole): WorkflowRead => {
             sensitive: false,
             set: false,
             value: null,
+            hasDefault: true,
+            defaultValue: false,
             schema: { type: "boolean" },
           },
         ],
@@ -165,6 +168,9 @@ const readFor = (role: MemberRole): WorkflowRead => {
     identity: { userId: "bo", role: "builder" },
     admin: false,
     waitingAccess: undefined,
+    onAccessChanged: () => {
+      // Nothing is approved here.
+    },
     status: "Live",
     pause: null,
   };
@@ -353,7 +359,7 @@ describe("a workflow's settings, through its page's address", () => {
     }).toStrictEqual({
       rows: [
         "When it runs: 1 trigger on",
-        "What it asks for: 2 parameters",
+        "What it asks for: 2 settings",
         "What it may use: Details",
         "Who can use it: Finance",
         "History: 26.12.2 is live",
@@ -427,13 +433,13 @@ describe("a workflow's settings, through its page's address", () => {
     uses: string;
   }>([
     {
-      name: "a live version's inputs apart from its parameters, and its permissions",
+      name: "a live version's inputs apart from its settings, and its permissions",
       read: {
         startsWith: { inbox: null, args: form.args },
         versions: { state: "ready", data: [versionUsing("mail", "ledger")] },
         waitingAccess: 0,
       },
-      asks: "1 input and 2 parameters",
+      asks: "1 input and 2 settings",
       uses: "2 permissions",
     },
     {
@@ -444,7 +450,7 @@ describe("a workflow's settings, through its page's address", () => {
         versions: { state: "ready", data: [versionUsing()] },
       },
       asks: "No inputs",
-      uses: "No approval needed",
+      uses: "No permissions",
     },
     {
       name: "only that there is more where neither could be read",
@@ -456,24 +462,35 @@ describe("a workflow's settings, through its page's address", () => {
       asks: "Details",
       uses: "Details",
     },
-    {
-      name: "that both show once it is published, before it is",
-      read: {
-        resource: {
-          ...readFor("builder").resource,
-          currentVersion: null,
-          liveLabel: null,
-        },
-      },
-      asks: "Shown once published",
-      uses: "Shown once published",
-    },
   ])("says on its rows $name", async ({ read, asks, uses }) => {
     await shown("builder", "/workflows/workflow-1?view=settings", read);
 
     expect(
       openers().filter((row) => /^What it (?:asks|may)/u.test(row))
     ).toStrictEqual([`What it asks for: ${asks}`, `What it may use: ${uses}`]);
+  });
+
+  it("says on its rows that both show once it is published, and offers neither to open before it is", async () => {
+    await shown("builder", "/workflows/workflow-1?view=settings", {
+      resource: {
+        ...readFor("builder").resource,
+        currentVersion: null,
+        liveLabel: null,
+      },
+    });
+
+    expect({
+      openers: openers().filter((row) => /^What it (?:asks|may)/u.test(row)),
+      rows: [...document.querySelectorAll('[data-orientation="responsive"]')]
+        .map((row) => row.textContent)
+        .filter((row) => /^What it (?:asks|may)/u.test(row)),
+    }).toStrictEqual({
+      openers: [],
+      rows: [
+        "What it asks forShown once published",
+        "What it may useShown once published",
+      ],
+    });
   });
 
   it("gives someone who only uses it no Sharing, even when the address asks for it", async () => {
@@ -483,7 +500,7 @@ describe("a workflow's settings, through its page's address", () => {
       open: undefined,
       rows: [
         "When it runs: Details",
-        "What it asks for: 2 parameters",
+        "What it asks for: 2 settings",
         "What it may use: Details",
         "History: 26.12.2 is live",
       ],
@@ -530,10 +547,8 @@ describe("a workflow's settings, through its page's address", () => {
       ],
     });
     const says = document.querySelector('[role="dialog"]')?.textContent ?? "";
-    const damaged = says.indexOf("Damaged: contact Grasp support");
-    const outdated = says.indexOf(
-      "Made by an earlier platform release: publish it again"
-    );
+    const damaged = says.indexOf("Can't be read: contact Grasp support");
+    const outdated = says.indexOf("Needs publishing again after an update");
     expect(damaged).toBeGreaterThan(-1);
     expect(outdated).toBeGreaterThan(damaged);
   });

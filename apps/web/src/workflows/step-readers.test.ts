@@ -69,6 +69,25 @@ describe(fieldReaders, () => {
 });
 
 describe(requireSameTarget, () => {
+  it("protects a newly referenced collection when a save retries", () => {
+    const loop = JSON.stringify({
+      steps: [
+        {
+          id: "rows",
+          type: "forEach",
+          items: { $expr: "[1]" },
+          do: [{ id: "copy", type: "value", value: { $expr: "item" } }],
+          collect: { $expr: "copy" },
+        },
+      ],
+    });
+    const next = updateTop(loop, { result: { $expr: "rows" } });
+    expect(referencingSteps(loop, "copy")).toStrictEqual(["rows"]);
+    expect(() => {
+      requireSameTarget(loop, next, { id: "rows", fields: ["collect"] });
+    }).toThrow(StepEditError);
+  });
+
   it("lets a retry change only untouched fields and refuses a deletion with new readers", () => {
     const changed = updateStep(source, "/steps/0", {
       title: "Someone else's title",

@@ -265,14 +265,22 @@ export type TeammateAction = (typeof teammateActions)[number];
 
 export type StepType = Step["type"];
 
-/** The steps that have a result, which a later expression reads by the step's ID. */
-export const resultStepTypes: ReadonlySet<StepType> = new Set([
+/** The step kinds that always give a result. */
+const resultStepTypes: ReadonlySet<string> = new Set<StepType>([
   "call",
   "generate",
   "decide",
   "waitForEvent",
   "value",
 ]);
+
+/** Whether later expressions can read the step by ID, including in a draft. */
+export const stepHasResult = (step: {
+  readonly type?: unknown;
+  readonly collect?: unknown;
+}): boolean =>
+  (typeof step.type === "string" && resultStepTypes.has(step.type)) ||
+  (step.type === "forEach" && step.collect !== undefined);
 
 /** The longest value an event wait's match takes, as canonical JSON. */
 export const maxMatchKeyLength = 512;
@@ -330,7 +338,7 @@ export const formatLimits = {
  */
 export const forEachDescription = lazy(
   () =>
-    `Runs \`do\` for each of \`items\`, one item at a time, in order, with \`item\` in scope in its steps and in \`while\`. A run takes at most ${platformLimits.workflowSteps.toLocaleString("en")} steps in all, every step of every item counted, and fails with workflow.too_many_steps beyond that. Each list may hold ${platformLimits.workflowCollectionItems.toLocaleString("en")} items. Across all loops a run may visit ${platformLimits.workflowLoopIterations.toLocaleString("en")} items, including those tested by \`while\` or with all steps skipped. Beyond that it stops with workflow.loop_limit. Split larger lists across runs.`
+    `Runs \`do\` for each of \`items\`, one item at a time, in order, with \`item\` in scope in its steps and in \`while\`. Optional \`collect\` reads \`item\` and results from \`do\` after each completed iteration. Later steps read the ordered list by the loop's ID. A run takes at most ${platformLimits.workflowSteps.toLocaleString("en")} steps in all, every step of every item counted, and fails with workflow.too_many_steps beyond that. Each list may hold ${platformLimits.workflowCollectionItems.toLocaleString("en")} items. Across all loops a run may visit ${platformLimits.workflowLoopIterations.toLocaleString("en")} items, including those tested by \`while\` or with all steps skipped. Beyond that it stops with workflow.loop_limit. Split larger lists across runs.`
 );
 
 /**

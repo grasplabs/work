@@ -1,9 +1,9 @@
 import { colors, media, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-// How a run or one of its steps stands, as a small dot: filled where it has
-// ended or waits, a ring while it goes on or was stopped. For the eye: the
-// words beside it say the same.
+// How a run or one of its steps stands, as a small dot in its status
+// Badge's colour: filled where it has ended or waits, a ring while it goes
+// on or was stopped. For the eye: the words beside it say the same.
 
 const styles = stylex.create({
   mark: {
@@ -19,14 +19,16 @@ const styles = stylex.create({
 });
 
 const looks = stylex.create({
+  // Done in the colour its status's Badge has (`runToneOf`), so a run and
+  // its steps say done alike wherever they show.
   done: {
     backgroundColor: {
-      default: colors.subtleForeground,
-      [media.forcedColors]: "GrayText",
+      default: colors.success,
+      [media.forcedColors]: "CanvasText",
     },
     borderColor: {
-      default: colors.subtleForeground,
-      [media.forcedColors]: "GrayText",
+      default: colors.success,
+      [media.forcedColors]: "CanvasText",
     },
   },
   failed: {

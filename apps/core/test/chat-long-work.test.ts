@@ -132,7 +132,9 @@ describe("work that takes a while", slow, () => {
         .messages()
         .flatMap((message) =>
           message.role === "assistant"
-            ? (message.documents ?? []).map(({ markdown }) => markdown)
+            ? (message.documents ?? []).flatMap((document) =>
+                "markdown" in document ? [document.markdown] : []
+              )
             : []
         ),
       sentOn: provider.requests.map((sent) => sentOn(sent)),

@@ -167,9 +167,23 @@ catalog:
   # Where in an App's server code its module threw, read back through the
   # module's source map (core's apps/versions/inspection.ts).
   "@jridgewell/trace-mapping": 0.3.31
-  # Text of uploaded files, extracted in core: PDF, Word and Excel.
+  # Text of uploaded files, extracted in core: PDF, Word and Excel. The page
+  # also zips the Excel files it writes with fflate.
   fflate: 0.8.3
   unpdf: 1.8.1
+  # The Word and PowerPoint files a page writes of what an agent wrote in a
+  # chat, loaded as one is saved (web's src/chat/documents).
+  docx: 9.20.0
+  pptxgenjs: 4.0.1
+  # How the page shows them, each loaded only when a file of its kind opens
+  # (web's src/frame/artifact-viewer): a Word file as its pages, a deck as its
+  # slides, and a spreadsheet on the sheets of Univer, its open-source preset
+  # only (Apache-2.0), with RxJS, the peer its packages share.
+  docx-preview: 0.4.1
+  pptx-preview: 1.0.7
+  "@univerjs/presets": 1.6.3
+  "@univerjs/preset-sheets-core": 1.6.3
+  rxjs: 7.8.2
   # WebVTT captions, parsed in the extractor's sandbox: W3C's own parser
   # and validator (webvtt.js, CC0).
   webvtt-parser: 2.2.0

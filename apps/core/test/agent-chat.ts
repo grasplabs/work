@@ -623,7 +623,7 @@ export const toldAllowed = async (
     binding,
     decision: "granted",
   });
-  await stub.goOnAllowed(chatId, personId, id);
+  await stub.goOn(chatId, personId, id);
 };
 
 /** A message as a chat's objects keep it (pi's), by its role. */
@@ -770,6 +770,7 @@ export const storedInChat = async (
       lastAnswerId: answers.at(-1) ?? null,
       lastAt: now,
       asks: false,
+      quiet: false,
     },
     []
   );

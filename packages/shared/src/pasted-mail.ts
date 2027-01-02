@@ -404,7 +404,8 @@ const begins = (lines: readonly string[], at: number): boolean => {
     divider.test(line) ||
     introduces(lines, at) ||
     isScreenOpener(lines, at) ||
-    headLine.test(line)
+    headLine.test(line) ||
+    headLabelOnly.test(line)
   );
 };
 
@@ -425,12 +426,36 @@ const headSpanIn = (
   let italian = false;
   while (i < lines.length) {
     const line = lines[i] ?? "";
-    if (!isBlockHeaderLine(line, italian)) {
-      break;
+    if (isBlockLabelOnly(line, italian)) {
+      italian ||= italianAnchor.test(line);
+      const next = lines[i + 1];
+      if (
+        next !== undefined &&
+        next.trim() !== "" &&
+        !isBlockHeaderLine(next, italian) &&
+        !isBlockLabelOnly(next, italian) &&
+        !divider.test(next)
+      ) {
+        head.push(`${line.trimEnd()} ${next.trim()}`);
+        i += 2;
+      } else {
+        head.push(line);
+        i += 1;
+      }
+      continue;
     }
-    italian ||= italianAnchor.test(line);
-    head.push(line);
-    i += 1;
+    if (isBlockHeaderLine(line, italian)) {
+      italian ||= italianAnchor.test(line);
+      head.push(line);
+      i += 1;
+      continue;
+    }
+    if (head.length > 0 && /^[ \t]+\S/u.test(line)) {
+      head[head.length - 1] = `${head.at(-1) ?? ""} ${line.trim()}`;
+      i += 1;
+      continue;
+    }
+    break;
   }
   return { head, end: i };
 };
@@ -480,9 +505,16 @@ const answered = (lines: readonly string[], at: number): boolean =>
   divider.test(lines[at] ?? "") ||
   introduces(lines, at);
 
+/** "Write the reply: until five.": whoever has a mail answered gives its answer, in whatever words come after. */
+const givesAnswer =
+  /^(?:write the (?:reply|answer)|schrijf het antwoord|schreibe? die antwort|escribe la respuesta|[eé]cri(?:s|vez) la r[eé]ponse)\s?:/iu;
+/** Whether `line` can only be a colleague's over a mail, whoever its words speak of. */
+const isDirection = (line: string): boolean =>
+  onlyAsksAnswer(line) || givesAnswer.test(line);
+
 /** Whether `own`, the one line above a mail, is a colleague's own short direction to answer or quote it. */
 const isOwnNote = (own: string, headed: boolean): boolean => {
-  if (onlyAsksAnswer(own)) {
+  if (isDirection(own)) {
     return true;
   }
   const words = own.split(/\s+/u).length;
@@ -527,8 +559,11 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
         divider.test(line) ||
         introduces(lines, each) ||
         isScreenOpener(lines, each) ||
-        (headLine.test(line) &&
-          !headLine.test(lines[each - 1] ?? "") &&
+        ((headLine.test(line) || headLabelOnly.test(line)) &&
+          !(
+            headLine.test(lines[each - 1] ?? "") ||
+            headLabelOnly.test(lines[each - 1] ?? "")
+          ) &&
           hasMailHead(lines, each)) ||
         (lines[each - 1]?.trim() === "" && greeting.test(line)))
   );
@@ -555,10 +590,7 @@ export const pastedIn = (text: string): { own: string; mail: string } => {
     .slice(first, at)
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  if (
-    more.length > 0 ||
-    (shown && !own.endsWith(":") && !onlyAsksAnswer(own))
-  ) {
+  if (more.length > 0 || (shown && !own.endsWith(":") && !isDirection(own))) {
     return whole;
   }
   return isOwnNote(own, shown || hasMailHead(lines, at))
@@ -650,23 +682,19 @@ const newestIn = (text: string): string => {
   const lines = linesOf(pastedIn(text).mail);
   // Its own head, Gmail's subject/label over its own sender, or whatever introduces it, is the first thing there.
   const ownShown = shownHeaderAt(lines);
+  const topHead = ownShown === -1 ? headSpanIn(lines) : { head: [], end: 0 };
+  const topHeadEnd = topHead.head.length > 0 ? topHead.end : 0;
   let begun = false;
-  let italianHead = false;
   const end = lines.findIndex((line, at) => {
-    const isTopHead = !begun && isBlockHeaderLine(line, italianHead);
+    if (at < topHeadEnd) {
+      return false;
+    }
     const older = startsOlderIn(lines, at, ownShown, begun);
     if (begun && older) {
       return true;
     }
-    if (isTopHead) {
-      italianHead ||= italianAnchor.test(line);
-    }
     begun ||=
-      at > ownShown &&
-      line.trim() !== "" &&
-      !isTopHead &&
-      !headLine.test(line) &&
-      !older;
+      at > ownShown && line.trim() !== "" && !headLine.test(line) && !older;
     return false;
   });
   return (end === -1 ? lines : lines.slice(0, end)).join("\n");
@@ -1744,6 +1772,36 @@ export const addressIn = (
   return more.length === 0 ? one : undefined;
 };
 
+/** A message with a sender must identify the target unambiguously.
+ * Without a sender, naming a third party does not prove they wrote it. */
+export const onlyNames = (text: string, address: string): boolean => {
+  const target = address.trim().toLowerCase();
+  const newest = newestIn(text);
+  const sender = senderIn(newest);
+  if (sender !== undefined) {
+    return sender !== target;
+  }
+  return (
+    headIn(newest.split(/\r?\n/u)).some((line) => fromLine.test(line)) ||
+    addressesOf(text).includes(target)
+  );
+};
+
+/** A sent message can still quote somebody else after its thread was cut. */
+export const quotesAnother = (text: string, own: ReadonlySet<string>) =>
+  holdsMail(text) || addressesOf(text).some((each) => !own.has(each));
+
+/** `words` as one short line. */
+const shortened = (words: string): string => {
+  const line = words.replaceAll(/\s+/gu, " ").trim();
+  if (line.length <= subjectMax) {
+    return line;
+  }
+  const cut = line.slice(0, subjectMax);
+  const end = cut.lastIndexOf(" ");
+  return `${(end > 20 ? cut.slice(0, end) : cut).trimEnd()}…`;
+};
+
 /** What the newest message is about, in one short line. */
 export const subjectFrom = (text: string): string => {
   const newest = newestIn(text);
@@ -1752,26 +1810,41 @@ export const subjectFrom = (text: string): string => {
   // Who wrote it, when, and to whom, as Gmail shows it, is not what it is about.
   const opened = lines.findIndex((_, at) => isScreenOpener(lines, at));
   const under = lines.findIndex((line, at) => at > opened && line === "");
+  const { head, end } = headSpanIn(lines);
+  const headEnd = isRealMailHead(head) ? end : 0;
   const said = lines.filter(
     (line, at) =>
       line !== "" &&
+      at >= headEnd &&
       !introduces(lines, at) &&
       (opened === -1 || at < opened || at > under)
   );
-  const first = (
+  return shortened(
     named ??
-    said.find((line) => !greeting.test(line) || !/,\s*$/u.test(line)) ??
-    said[0] ??
-    ""
-  )
-    .replaceAll(/\s+/gu, " ")
-    .trim();
-  if (first.length <= subjectMax) {
-    return first;
+      said.find((line) => !greeting.test(line) || !/,\s*$/u.test(line)) ??
+      said[0] ??
+      ""
+  );
+};
+
+/**
+ * The subject the newest mail in `text` names where its program puts it, in
+ * the head it begins with or over who wrote it on a screen, for its reply to
+ * go out under. Null for any other: a line further down, or the first words,
+ * may be what a colleague said of it, which is not its writer's to read.
+ */
+export const mailSubjectIn = (text: string): string | null => {
+  const lines = linesOf(newestIn(text));
+  const first = lines.findIndex((line) => line.trim() !== "");
+  if (shownHeaderAt(lines) > first) {
+    return shortened(lines[first] ?? "");
   }
-  const cut = first.slice(0, subjectMax);
-  const end = cut.lastIndexOf(" ");
-  return `${(end > 20 ? cut.slice(0, end) : cut).trimEnd()}…`;
+  const head = headIn(lines);
+  const line = isRealMailHead(head)
+    ? head.find((each) => subjectLine.test(each))
+    : undefined;
+  const about = subjectLine.exec(line ?? "")?.groups?.about;
+  return about === undefined ? null : shortened(about);
 };
 
 /**

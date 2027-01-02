@@ -6,7 +6,7 @@ import type { TriggerBlock } from "./overview.ts";
 
 // Why a live workflow starts nothing, in one sentence, on its row and its
 // page: its trigger waits for an admin to allow it (by what it is), gets no
-// email, doesn't fill in what a run asks for, or can't start it at all
+// email (and waits for an admin too), doesn't fill in what a run asks for, or can't start it at all
 // (refused, stopped, its source deleted).
 
 const waitingWords: Readonly<Record<TriggerKind, MessageDescriptor>> = {
@@ -20,6 +20,7 @@ const blockWords: Readonly<
   Record<Exclude<TriggerBlock["why"], "waiting">, MessageDescriptor>
 > = {
   inboxless: msg`Incoming email isn’t set up, so no email reaches it`,
+  inboxlessWaiting: msg`Incoming email isn’t set up, and its email trigger awaits approval`,
   unmet: msg`Its trigger doesn’t fit what it starts with`,
   refused: msg`Its trigger can't start it`,
 };

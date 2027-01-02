@@ -108,6 +108,6 @@ export const typedInstead = (
   const words =
     typeof one === "number"
       ? numberText(one, locale)
-      : (unfinishedIn(one) ?? wordsOf(one, data));
+      : (unfinishedIn(one) ?? wordsOf(one, own ?? data));
   return changes.length !== 1 || words?.trim() === "" ? undefined : words;
 };

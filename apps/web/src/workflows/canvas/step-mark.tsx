@@ -12,7 +12,7 @@ import {
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { radius, size } from "@grasp-os/ui/lib/tokens.stylex";
+import { size } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import {
   CalculatorIcon,
@@ -22,6 +22,7 @@ import {
 import * as stylex from "@stylexjs/stylex";
 
 import { SoulIcon } from "../../souls/soul-icon.ts";
+import { corners } from "../corners.stylex.ts";
 import { StepMark } from "./step-app.tsx";
 import type { StepApp } from "./step-app.tsx";
 import { stepTones } from "./step-tones.styles.ts";
@@ -32,7 +33,8 @@ import { stepTones } from "./step-tones.styles.ts";
 
 const styles = stylex.create({
   // With a plain round corner wherever it stands, as everything on the
-  // canvas has.
+  // canvas has: a field's, as it stands 16px inside a panel's corner and
+  // 8px inside a card's.
   mark: {
     [iconVars.size]: "18px",
     [iconVars.stroke]: size.iconStroke,
@@ -41,7 +43,7 @@ const styles = stylex.create({
     flexShrink: 0,
     width: size.controlXs,
     height: size.controlXs,
-    borderRadius: radius.sm,
+    borderRadius: corners.field,
     cornerShape: "round",
   },
 });

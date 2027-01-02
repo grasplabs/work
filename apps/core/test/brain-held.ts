@@ -64,6 +64,7 @@ export const runningClockTasks: ReadonlySet<string> = new Set([
   "channels.links",
   "channels.signals",
   "channels.requests",
+  "teammates.old_drafts",
   "workflows.run_details",
   "workflows.held_start_inputs",
   "pages.frames",

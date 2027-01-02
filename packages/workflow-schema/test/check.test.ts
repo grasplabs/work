@@ -444,6 +444,64 @@ describe("checking a workflow", () => {
     });
   });
 
+  it("collects each item's results after its steps and exposes only the list outside", () => {
+    const loop = {
+      id: "invoices",
+      type: "forEach",
+      items: { $expr: "args.pages" },
+      do: [
+        { id: "owner", type: "value", value: { $expr: "item.owner" } },
+        {
+          id: "marks",
+          type: "forEach",
+          items: { $expr: "item.marks" },
+          do: [],
+          collect: { $expr: "item" },
+        },
+      ],
+    };
+    const collecting = (collect: unknown) =>
+      codesAt(followedBy({ ...loop, collect }));
+    const useList = mailing("summary", { $expr: "invoices.length" });
+    expect({
+      after: codesAt(
+        followedBy(
+          {
+            ...loop,
+            collect: {
+              name: { $expr: "owner" },
+              open: { $expr: "item.open" },
+              marks: { $expr: "marks" },
+              line: { $expr: "greet.line" },
+            },
+          },
+          useList
+        )
+      ),
+      plain: codesAt(followedBy(loop, useList)),
+      self: collecting({ $expr: "invoices" }),
+      tooSoon: codesAt(followedBy({ ...loop, while: { $expr: "owner" } })),
+      outside: codesAt(
+        followedBy(
+          { ...loop, collect: null },
+          mailing("summary", { $expr: "marks" })
+        )
+      ),
+      sensitive: collecting({ $expr: "params.token" }),
+      fits: collecting(nested(30)),
+      tooDeep: collecting(nested(31)),
+    }).toStrictEqual({
+      after: "ok",
+      plain: { "/steps/6/args/subject/$expr": "workflow.unreadable" },
+      self: { "/steps/5/collect/$expr": "workflow.unreadable" },
+      tooSoon: { "/steps/5/while/$expr": "workflow.unreadable" },
+      outside: { "/steps/6/args/subject/$expr": "workflow.unreadable" },
+      sensitive: { "/steps/5/collect/$expr": "workflow.sensitive" },
+      fits: "ok",
+      tooDeep: { "/steps/5/collect": "workflow.arguments_too_deep" },
+    });
+  });
+
   it("lets `error` be read only in a catch, and `item` only in a loop", () => {
     expect(codesAt(reading("error.code"))).toStrictEqual({
       "/steps/5/args/subject/$expr": "expression.global",
@@ -623,7 +681,7 @@ describe("checking a workflow", () => {
     ).toStrictEqual({ "/steps/5/error/code": "workflow.invalid_name" });
   });
 
-  it("refuses a raise whose error `AppError` can't build, at the part that can't be", () => {
+  it("refuses a raise whose error `KnownError` can't build, at the part that can't be", () => {
     expect({
       // 250 emoji: 250 characters the schema counts, 500 code units.
       longest: raising({ message: "\u{1F600}".repeat(250) }),
@@ -1075,7 +1133,9 @@ describe("expressions reaching past the run's data", () => {
     '"constructor" in args',
     "args instanceof args",
     "args.who.__lookupGetter__",
-    "Object.keys(args)",
+    "Object.getPrototypeOf(args)",
+    "Date.now()",
+    "Math.random()",
     "globalThis",
     "this",
     "(() => args)()",

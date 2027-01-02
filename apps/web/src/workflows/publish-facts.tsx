@@ -11,6 +11,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Item,
@@ -20,33 +21,29 @@ import {
   ItemSeparator,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import {
-  ChevronRightIcon,
-  Icon,
-  KeyIcon,
-  ZapIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Text } from "@grasp-os/ui/components/text";
+import { Icon, KeyIcon, ZapIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import type { ReactNode } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { formatList } from "../format.ts";
+import { humanized } from "../humanized.ts";
+import { GroupLine, SettingsGroup } from "../settings/section.tsx";
 import { followingSteps } from "./after-approval.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
-import {
-  diagramApart,
-  everyTask,
-  humanized,
-  stepName,
-} from "./canvas/step-words.ts";
+import { diagramApart, everyTask, stepName } from "./canvas/step-words.ts";
 import { documentOf, stepWithId } from "./draft-document.ts";
 import { rowTriggersOf, workflowBlock } from "./overview.ts";
 import type { StartsWith } from "./overview.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
+import { sectionLabels } from "./settings-sections.ts";
 import { approvalContract } from "./step-bindings.ts";
 import { fieldReaders, referencingSteps } from "./step-readers.ts";
 import { triggerBlockText } from "./trigger-block.ts";
@@ -58,7 +55,7 @@ import { startsWords } from "./workflow-rows.tsx";
 
 // What a workflow's Publish says of it before it goes live, besides who can
 // open it and how its check stands (drafts/publish-popover.tsx): what starts
-// it and what its steps work with, each leading to its settings; the fields
+// it and what its steps work with, each opening its settings in the panel; the fields
 // its steps still need; which answers people give change nothing, or don't
 // hold back what follows; which triggers won't fit what it now asks for; and
 // what an admin has to approve, once it is published, before it can run.
@@ -66,30 +63,55 @@ import { startsWords } from "./workflow-rows.tsx";
 const styles = stylex.create({
   // A sentence each, one under the other.
   note: { display: "block" },
+  // Before the words it is about, as Settings has it.
+  asks: { display: "inline-flex", marginInlineEnd: space["1"] },
 });
 
-const Fact = ({
+/** A section of a workflow's settings that Publish opens in its own panel. */
+export type PublishPart = Extract<
+  WorkflowSettingsSection,
+  "triggers" | "files" | "sharing"
+>;
+
+/** What each part is called, in its row and over it once it is open: as Settings calls it. */
+export const usePartTitles = (): Readonly<Record<PublishPart, string>> => {
+  const { i18n } = useLingui();
+  return {
+    triggers: i18n._(sectionLabels.triggers),
+    files: i18n._(sectionLabels.files),
+    sharing: i18n._(sectionLabels.sharing),
+  };
+};
+
+/**
+ * A row of Publish that opens part `part` in its panel. Its press names the
+ * part (`data-publish-part`), which is how focus finds it again on the way
+ * back, whatever the page's language calls it.
+ */
+export const PartRow = ({
+  part,
   icon,
   title,
-  says,
   onOpen,
+  children,
 }: {
+  part: PublishPart;
   icon: IconData;
   title: string;
-  says: string;
   onOpen: () => void;
+  /** What it says of the part, under its title. */
+  children: ReactNode;
 }) => (
-  <Item onClick={onOpen} size="xs">
-    <ItemMedia>
-      <Icon icon={icon} />
-    </ItemMedia>
-    <ItemContent>
-      <ItemTitle>{title}</ItemTitle>
-      <ItemDescription>{says}</ItemDescription>
-    </ItemContent>
-    <ItemMedia align="center">
-      <Icon icon={ChevronRightIcon} />
-    </ItemMedia>
+  <Item asChild size="xs">
+    <button data-publish-part={part} onClick={onOpen} type="button">
+      <ItemMedia>
+        <Icon icon={icon} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{title}</ItemTitle>
+        <ItemDescription>{children}</ItemDescription>
+      </ItemContent>
+    </button>
   </Item>
 );
 
@@ -103,19 +125,27 @@ const StartsFact = ({
   startsWith: StartsWith;
   onOpen: () => void;
 }) => {
-  const { t, i18n } = useLingui();
+  const { i18n } = useLingui();
+  const titles = usePartTitles();
   const blocked = workflowBlock(triggers, startsWith);
   return (
-    <Fact
+    <PartRow
       icon={ZapIcon}
       onOpen={onOpen}
-      says={
-        blocked === null
-          ? startsWords(rowTriggersOf(triggers, startsWith), i18n)
-          : triggerBlockText(blocked, i18n)
-      }
-      title={t`What starts it`}
-    />
+      part="triggers"
+      title={titles.triggers}
+    >
+      {blocked === null ? (
+        startsWords(rowTriggersOf(triggers, startsWith), i18n)
+      ) : (
+        <>
+          <span aria-hidden {...stylex.props(styles.asks)}>
+            <Badge dot variant="warning" />
+          </span>
+          {triggerBlockText(blocked, i18n)}
+        </>
+      )}
+    </PartRow>
   );
 };
 
@@ -202,8 +232,12 @@ export interface PublishedWorkflow {
   /** What its live version asks of them. */
   startsWith: StartsWith;
   catalog: StepCatalog;
-  /** Opens a section of its settings. */
-  onOpen: (section: WorkflowSettingsSection) => void;
+  /** A section of its settings, as its page sets it. */
+  renderPart: (part: PublishPart) => ReactNode;
+  /** Opens a section of its settings in Publish's own panel. */
+  onOpen: (part: PublishPart) => void;
+  /** Told once a part open in Publish's panel was left, which may have changed it. */
+  onPartLeft: (part: PublishPart) => void;
   /** Goes to its canvas, where its steps' fields are filled in. */
   onFill: () => void;
   /** Goes to its canvas with a step open, by ID. */
@@ -218,21 +252,61 @@ const leadCaps = (text: string): string => {
     : `${first.toLocaleUpperCase()}${text.slice(first.length)}`;
 };
 
-/** The rows Publish shows of the workflow, each opening its settings. */
+/** What the steps of what is published work with, as a line of its own; empty for steps that stay in the workflow. */
+const useUsesText = ({
+  draft,
+  catalog,
+}: Pick<PublishedWorkflow, "draft" | "catalog">): string =>
+  formatList(
+    useUses(draft?.diagram, catalog).map(({ label, ownWord }, index) =>
+      index === 0 && ownWord ? leadCaps(label) : label
+    )
+  );
+
+/**
+ * What it may use, open in Publish: what the version about to be published
+ * works with, then what its live version may use, which doesn't know of the
+ * former until it is live. Before a first version there is none: a line says
+ * what shows once there is, and nothing of a live version is read.
+ */
+export const PublishUses = ({
+  workflow,
+  live,
+}: {
+  workflow: PublishedWorkflow;
+  /** Its live version; null before the first. */
+  live: number | null;
+}) => {
+  const { t } = useLingui();
+  const usesText = useUsesText(workflow);
+  return (
+    <>
+      {usesText === "" ? null : (
+        <SettingsGroup flush headOnEdge title={t`Used by this version`}>
+          <GroupLine>{usesText}</GroupLine>
+        </SettingsGroup>
+      )}
+      {live === null ? (
+        <Text color="muted" size="sm">
+          {t`Permissions, apps, and run files show once published.`}
+        </Text>
+      ) : (
+        workflow.renderPart("files")
+      )}
+    </>
+  );
+};
+
+/** The rows Publish shows of the workflow, each opening its settings in the panel. */
 export const PublishFacts = ({
   workflow: { draft, triggers, startsWith, catalog, onOpen },
 }: {
   workflow: PublishedWorkflow;
 }) => {
-  const { t } = useLingui();
-  const uses = useUses(draft?.diagram, catalog);
+  const titles = usePartTitles();
+  const usesText = useUsesText({ draft, catalog });
   const hasStarts = triggers?.state === "ready";
-  const hasUses = uses.length > 0;
-  const usesText = formatList(
-    uses.map(({ label, ownWord }, index) =>
-      index === 0 && ownWord ? leadCaps(label) : label
-    )
-  );
+  const hasUses = usesText !== "";
   return (
     <>
       {hasStarts ? (
@@ -246,14 +320,16 @@ export const PublishFacts = ({
       ) : null}
       {hasStarts && hasUses ? <ItemSeparator /> : null}
       {hasUses ? (
-        <Fact
+        <PartRow
           icon={KeyIcon}
           onOpen={() => {
             onOpen("files");
           }}
-          says={usesText}
-          title={t`What it uses`}
-        />
+          part="files"
+          title={titles.files}
+        >
+          {usesText}
+        </PartRow>
       ) : null}
     </>
   );
@@ -329,7 +405,7 @@ export const PublishStarts = ({
           size="xs"
           variant="outline"
         >
-          {t`See what starts it`}
+          {t`See when it runs`}
         </Button>
       </AlertAction>
     </Alert>

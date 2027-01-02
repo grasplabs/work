@@ -27,7 +27,9 @@ import { routineDecidedText } from "../assistant/agent.ts";
 import { heldCallOf, heldReadOf } from "../assistant/connections.ts";
 import type { HeldRead } from "../assistant/connections.ts";
 import {
+  nothingNewName,
   proposeSoulName,
+  reactName,
   teammateWriteName,
   writeAppPlanName,
 } from "../assistant/messages.ts";
@@ -510,7 +512,9 @@ const endsTurn: ReadonlySet<string> = new Set([
   "askQuestions",
   "proposePlan",
   "requestSecret",
+  nothingNewName,
   proposeSoulName,
+  reactName,
   teammateWriteName,
   writeAppPlanName,
 ]);

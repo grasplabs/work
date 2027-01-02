@@ -33,6 +33,7 @@ import {
   sentText,
   settled,
   startChat,
+  voiceOf,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { inboxHeld } from "./held-in-connect.ts";
@@ -147,6 +148,14 @@ const toldIn = (body: unknown) => {
     ].map(({ groups }) => groups?.name),
   };
 };
+
+/** What the chat of `requests` may show its person to connect an app, and whether it is told how. */
+const connectsIn = (requests: SentRequest[] = []) => ({
+  by: offered(requests[0]).filter((name) =>
+    ["proposeAddMcp", "proposeConnectApp"].includes(name)
+  ),
+  told: sentText(requests).includes("Connecting apps:"),
+});
 
 /** The chats `person` has with Soul `id`. */
 const chatsWith = async (person: Person, id: TeammateKey["teammateId"]) =>
@@ -291,28 +300,70 @@ describe("a part of the work another Soul does", slow, () => {
     ).toStrictEqual([false, true]);
     // Each Soul reads how it works itself; who asks reads none of it.
     // These answers go to the asking chat, with nobody there to reply.
-    for (const { body } of parts) {
-      expect(JSON.stringify(toldIn(body).start.system)).toContain(
-        "sharp colleague"
-      );
-    }
+    const unattended = {
+      voice: "sharp",
+      honest: true,
+      talks: false,
+      starts: "question",
+    };
     const helped = new Set(parts.flatMap(offered));
     expect({
       wentOn,
+      asking: voiceOf(lead[0]),
+      asked: parts.map(voiceOf),
       offered: offered(lead[0]).includes("askSoul"),
       asksOn: helped.has("askSoul") || helped.has("askQuestions"),
+      // A file it made would stay in its own chat, where nobody looks.
+      makesFiles: [
+        offered(lead[0]).includes("writeDocument"),
+        [...helped].some((name) => /Document$|Sheet$/u.test(name)),
+        sentText(lead).includes("<documents>"),
+        sentText(parts).includes("<documents>"),
+      ],
       unread: toFinn.unread,
       itsOwn: sentText(parts).includes(finn.playbook),
       others: sentText(lead).includes("Playbook-"),
       hidden: sentText(parts).includes(String.raw`Name the day\\u{E0041}`),
     }).toStrictEqual({
       wentOn: 0,
+      asking: {
+        voice: "sharp",
+        honest: true,
+        talks: true,
+        starts: "message",
+      },
+      asked: [unattended, unattended],
       offered: true,
       asksOn: false,
+      makesFiles: [true, false, true, false],
       unread: false,
       itsOwn: true,
       others: false,
       hidden: true,
+    });
+  });
+
+  it("offers what connects an app where its person asks, and never where nobody sees its card", async () => {
+    const admin = await signedInApi(idp, "admin");
+    await soulOf(admin, "Finn");
+    const provider = await working(
+      [
+        asks("Finn", "Read my mail"),
+        says("Finn can't read your mail yet: it isn't connected."),
+      ],
+      { "Read my mail": [says("I can't read it: no mail is connected.")] }
+    );
+    const { chats } = admin.api;
+    const chatId = await startChat(chats, "Have Finn read my mail");
+    await answered(await openTab(chats, chatId), "Have Finn read my mail");
+    const [lead, part] = [false, true].map((isPart) =>
+      provider.requests.filter(
+        (request) => bodyOf(request).includes(askedLeadText) === isPart
+      )
+    );
+    expect({ lead: connectsIn(lead), part: connectsIn(part) }).toStrictEqual({
+      lead: { by: ["proposeConnectApp", "proposeAddMcp"], told: true },
+      part: { by: [], told: false },
     });
   });
 

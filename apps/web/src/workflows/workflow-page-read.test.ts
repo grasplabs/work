@@ -6,6 +6,7 @@ import { CoreConnection } from "../core/core-connection.ts";
 import { hasNotLoaded } from "../core/load-from-core.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
 import { coreStandIn } from "../testing/test-core.ts";
+import { pageOf } from "./test-waiting.ts";
 
 // A workflow's page, its route's loader read through the tab's real
 // connection: every read leaves at once, those of its builders and admins
@@ -71,7 +72,8 @@ const live = {
  */
 const coreFor = (
   open: Promise<boolean>,
-  waiting: () => Promise<unknown[]> = async () => await Promise.resolve([])
+  waiting: () => Promise<unknown> = async () =>
+    await Promise.resolve(pageOf([]))
 ) => {
   const asked: string[] = [];
   const answer =

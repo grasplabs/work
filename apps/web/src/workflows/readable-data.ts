@@ -1,4 +1,5 @@
 import { isRecord } from "@grasp-os/shared/json";
+import { stepHasResult } from "@grasp-os/workflow-schema/format";
 
 import { documentOf, listPathsOf } from "./draft-document.ts";
 
@@ -11,19 +12,9 @@ import { documentOf, listPathsOf } from "./draft-document.ts";
 // format's check takes it (check.ts in @grasp-os/workflow-schema): a step
 // sees the steps of its own list before it and of the lists around it
 // before those, never one nested in an earlier step's lists, which may not
-// have run; only a call, generate, decide, waitForEvent or value step has a
-// result. Pure: it reads the draft's text and changes nothing.
+// have run. Pure: it reads the draft's text and changes nothing.
 
 type JsonRecord = Record<string, unknown>;
-
-/** The steps that give a result, as the format's `resultStepTypes`. */
-const resultTypes: ReadonlySet<string> = new Set([
-  "call",
-  "generate",
-  "decide",
-  "waitForEvent",
-  "value",
-]);
 
 /** A name an expression reads with a dot; any other with brackets. */
 const identifier = /^[A-Za-z_$][\w$]*$/u;
@@ -108,7 +99,7 @@ const placeOf = (
         return found;
       }
     }
-    if (typeof step.type === "string" && resultTypes.has(step.type)) {
+    if (stepHasResult(step)) {
       ran.push(step);
     }
   }
@@ -122,7 +113,7 @@ export const preparedNames = (value: unknown): string[] | undefined =>
     : undefined;
 
 /** What a step that ran gives: a generate step's named fields and a prepared step's details one by one, else its whole result. */
-const stepReadables = (step: JsonRecord): Readable[] => {
+export const stepReadables = (step: JsonRecord): Readable[] => {
   const { id, title } = step;
   if (typeof id !== "string") {
     return [];
@@ -156,7 +147,7 @@ const stepReadables = (step: JsonRecord): Readable[] => {
     {
       source,
       name: undefined,
-      kind: step.type === "generate" ? kindOf(step.returns) : undefined,
+      kind: step.type === "forEach" ? "array" : kindOf(step.returns),
       expression: id,
     },
   ];
@@ -227,10 +218,7 @@ export const readablesAt = (
       ? {
           ...start,
           ran: steps.filter(
-            (step): step is JsonRecord =>
-              isRecord(step) &&
-              typeof step.type === "string" &&
-              resultTypes.has(step.type)
+            (step): step is JsonRecord => isRecord(step) && stepHasResult(step)
           ),
         }
       : placeOf(steps, stepId, start);

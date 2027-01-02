@@ -434,10 +434,6 @@ const seedApp = async (
     console.warn(`${app.name} is archived: the seed leaves it as it is.`);
     return 0;
   }
-  // The process it serves, unless someone set one already.
-  if (app.process === null) {
-    await owner.api.apps.update(app.id, { process: seed.process });
-  }
   // What a builder's chat about it starts with: its instruction file, as
   // App settings saves it, written only while it was never written.
   const told = { scope: "app", appId: app.id } as const;

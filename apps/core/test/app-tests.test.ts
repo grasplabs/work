@@ -55,7 +55,7 @@ const appFiles: TestApp = testApp(
     bindings: ['binding.brain({ operations: ["recall"] })'],
   },
   {
-    "server/notes.ts": `import { AppError, v } from "@grasp-os/sdk/app";
+    "server/notes.ts": `import { KnownError, v } from "@grasp-os/sdk/app";
 import { action, internalQuery, mutation, query } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 
@@ -78,7 +78,7 @@ export const find = query({
   handler: async (ctx, args) => {
     const note = await ctx.db.get("notes", args.id);
     if (!note) {
-      throw new AppError("note.not_found", "No such note.");
+      throw new KnownError("note.not_found", "No such note.");
     }
     return note.title;
   },

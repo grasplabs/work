@@ -140,7 +140,7 @@ const links = () =>
 /** The way to draft `n` on its teammate's own page. */
 const wayTo = (n: number) => [
   "Open Ada",
-  `/teammates?item=${draftOf(n).teammateId}&draft=draft-${n}`,
+  `/souls?item=${draftOf(n).teammateId}&draft=draft-${n}`,
 ];
 
 /** The Send button once it can be pressed: while the mailbox is read it is there, held as `aria-disabled` alone. */

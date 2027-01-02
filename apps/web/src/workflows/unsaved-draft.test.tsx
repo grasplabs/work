@@ -30,6 +30,7 @@ import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { documentOf, stepRecordAt } from "./draft-document.ts";
 import { loadExpressionParser } from "./expression-reads.ts";
+import { TestControl, useTestLink } from "./run-control.tsx";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 import { useCanvasDraft } from "./use-workflow-draft.ts";
 import { DraftFlow } from "./workflow-flow.tsx";
@@ -148,11 +149,16 @@ const act$ = async (run: () => void): Promise<void> => {
 };
 
 /** Core's one draft of the workflow, at revision 4, and what was asked of it. */
-const fakeCore = (steps: readonly unknown[] = [summarize]) => {
+const fakeCore = (
+  steps: readonly unknown[] = [summarize],
+  /** What the workflow returns, and End's result, where it does. */
+  top: Readonly<Record<string, unknown>> = {}
+) => {
   let revision = 4;
   let source = JSON.stringify({
     $schema: "https://joingrasp.app/schemas/workflow.v1.json",
     args: { kind: "object", fields: { total: { kind: "number" } } },
+    ...top,
     steps,
   });
   /** The revision each save the page asked for was over. */
@@ -268,6 +274,8 @@ const fakeCore = (steps: readonly unknown[] = [summarize]) => {
     /** The draft as core holds it, and its first step. */
     drawn,
     step: () => stepRecordAt(source, "/steps/0"),
+    /** The workflow as core holds it. */
+    workflow: () => documentOf(source),
     /** Its steps by ID, those under a branch's Yes in it. */
     order: () =>
       drawnOf(documentOf(source).steps).map(({ id, scopes }) => [
@@ -311,6 +319,7 @@ type Fake = ReturnType<typeof fakeCore>;
 /** The bar and the canvas as the workflow's page has them, its draft as the page loaded it (`loaded`). */
 const Page = ({ loaded }: { loaded: Loaded<WorkflowDraft> }) => {
   const core = useCore();
+  const test = useTestLink();
   const { draft, unread, reread, wrote } = useDraft(subject, noChatWork);
   const canvas = useCanvasDraft(subject.id, loaded, draft?.revision, () => {
     // The canvas shows already.
@@ -323,6 +332,18 @@ const Page = ({ loaded }: { loaded: Loaded<WorkflowDraft> }) => {
   };
   return (
     <>
+      <TestControl
+        blocked={undefined}
+        link={test}
+        live={null}
+        name="Invoices"
+        onTest={() => {
+          test.toggle.current?.();
+        }}
+        paused={false}
+        shown
+        workflow={subject.id}
+      />
       <ShareWithTeam
         draft={draft}
         unread={unread}
@@ -362,6 +383,7 @@ const Page = ({ loaded }: { loaded: Loaded<WorkflowDraft> }) => {
               )
             ),
         }}
+        test={test}
         trigger={null}
         workflow={subject.id}
       />
@@ -727,10 +749,12 @@ const goneUntold = async (fake: Fake) => {
 const fieldName = (): HTMLInputElement | null =>
   document.querySelector("input[aria-label='Field name']");
 
-/** What the popover open says of the draft, and whether what it does can be pressed. */
+/** What Publish's popover, or Test's window, says of the draft open, and whether what it does can be pressed. */
 const says = (does: string) => {
   const text =
-    document.querySelector('[data-slot="popover-content"]')?.textContent ?? "";
+    document.querySelector(
+      '[data-slot="popover-content"], [data-slot="test-window"]'
+    )?.textContent ?? "";
   return {
     words: [
       "Saving…",
@@ -804,6 +828,54 @@ const leftOnTheWay = async (refused: boolean) => {
   closed();
   return came;
 };
+
+/** End's card on the canvas, if it is drawn. */
+const endCard = (): HTMLElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      "[data-slot='workflow-canvas-step']"
+    ),
+  ].find(({ textContent }) => textContent.startsWith("End"));
+
+/** What End returns as a formula, in its open panel. */
+const formula = (): HTMLTextAreaElement | null =>
+  document.querySelector("[aria-label='End'] textarea");
+
+/** A Finish step and End giving back a `reason` each, the workflow returning it. */
+const finishing = (end = "Late", finish = "Too late") =>
+  fakeCore([{ id: "finish", type: "end", result: { reason: finish } }], {
+    returns: answerIn("reason"),
+    result: { reason: end },
+  });
+
+/** What End and the Finish step give back, and what the workflow returns. */
+const givenBack = (fake: Fake) => ({
+  returns: fake.workflow().returns,
+  end: fake.workflow().result,
+  finish: fake.step()?.result,
+});
+
+/** Leaves `field`, as a pointer pressing elsewhere does. */
+const leftField = async (field: HTMLElement | null): Promise<void> => {
+  await act$(() => {
+    field?.blur();
+  });
+};
+
+/** Presses Enter in `field`, which keeps focus. */
+const entered = async (field: HTMLElement | null): Promise<void> => {
+  await act$(() => {
+    field?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    );
+  });
+};
+
+/** Whether the page says anything of a save that went wrong. */
+const saidWrong = (): boolean =>
+  ["Not saved yet", "Try again", "changed while you were typing"].some(
+    (words) => document.body.textContent.includes(words)
+  );
 
 describe("a step changed on the way to Publish or Test", () => {
   beforeAll(async () => {
@@ -1128,7 +1200,7 @@ describe("a step changed on the way to Publish or Test", () => {
     }).toStrictEqual({
       theirs: {
         said: [
-          "“Goes to Yes when” changed while you were typing | You typed “800”.",
+          "“Takes the Yes path when” changed while you were typing | You typed “800”.",
         ],
         shown: "750",
         held: limit(750),
@@ -1188,7 +1260,7 @@ describe("a step changed on the way to Publish or Test", () => {
     }).toStrictEqual({
       afterRefused: {
         said: [
-          "“Goes to Yes when” changed while you were typing | You typed “800”.",
+          "“Takes the Yes path when” changed while you were typing | You typed “800”.",
         ],
         held: limit(750),
       },
@@ -1381,7 +1453,7 @@ describe("a step changed on the way to Publish or Test", () => {
         await typeInto(over(), "1750");
       },
       theirs: limit(900),
-      said: "“Goes to Yes when” changed while you were typing | You typed “1,750”.",
+      said: "“Takes the Yes path when” changed while you were typing | You typed “1,750”.",
     },
     {
       field: "no number",
@@ -1391,7 +1463,7 @@ describe("a step changed on the way to Publish or Test", () => {
         await typeInto(over(), "1,5");
       },
       theirs: limit(900),
-      said: "“Goes to Yes when” changed while you were typing | You typed “1,5”.",
+      said: "“Takes the Yes path when” changed while you were typing | You typed “1,5”.",
     },
     {
       field: "another rule",
@@ -1401,7 +1473,7 @@ describe("a step changed on the way to Publish or Test", () => {
         await typeInto(over(), "750");
       },
       theirs: { condition: { $expr: "args.total < 900" } },
-      said: `“Goes to Yes when” changed while you were typing | ${newest}`,
+      said: `“Takes the Yes path when” changed while you were typing | ${newest}`,
     },
     {
       field: "words",
@@ -1604,7 +1676,7 @@ describe("a step changed on the way to Publish or Test", () => {
     await openStep("Limit");
     const inWhole = over() !== null;
     fake.allow();
-    await chooseIn("More for Limit", "Duplicate the whole choice");
+    await chooseIn("More for Limit", "Duplicate the whole branch");
     const whole = over()?.value;
     await press("Close");
     await chooseIn("More for Large", "Move down");
@@ -1731,13 +1803,17 @@ describe("a step changed on the way to Publish or Test", () => {
   });
 
   it("publishes and tests nothing while a field can't be saved as it is, leads back to it from a closed panel, and does once it is put right", async () => {
+    // Laid out wide, as happy-dom doesn't: Test docks beside the canvas's frame.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: 1280, height: 800 })
+    );
     const fake = fakeCore();
     await opened(fake);
     await openStep();
     await typeInto(fieldName(), "");
     await press("Close");
     await press("Test");
-    const test = says("Run example");
+    const test = says("Run test");
     await press("Show me");
     const inline = document
       .querySelector("[aria-label='Step']")
@@ -1750,7 +1826,7 @@ describe("a step changed on the way to Publish or Test", () => {
     const after = says("Publish");
     await press("Close");
     await press("Test");
-    await press("Run example");
+    await press("Run test");
 
     expect({
       test,
@@ -1884,6 +1960,169 @@ describe("a step changed on the way to Publish or Test", () => {
       refused: { ...notSaved, order: [["approve"], ["log"]] },
       prompt: "Can we send it?",
       order: [["approve"], ["approved", "log"]],
+    });
+  });
+
+  it("saves a Finish step's value that didn't go through with a field added to what it returns, in one change of the draft", async () => {
+    const fake = finishing();
+    await opened(fake);
+    await openStep("Finish");
+    await typeInto(detail("Reason"), "Much too late");
+    fake.refuse("saves", draftErrors.create("draft.invalid"));
+    await leftField(detail("Reason"));
+    const refused = document.body.textContent.includes("Not saved yet");
+    fake.allow();
+    await press("Edit fields");
+    await press("Add field");
+
+    expect({
+      refused,
+      asked: fake.asked,
+      ...givenBack(fake),
+      wrong: saidWrong(),
+    }).toStrictEqual({
+      refused: true,
+      // The refused one, then both in one.
+      asked: [4, 4],
+      returns: {
+        kind: "object",
+        fields: { reason: { kind: "string" }, field: { kind: "string" } },
+      },
+      end: { reason: "Late", field: "" },
+      finish: { reason: "Much too late", field: "" },
+      wrong: false,
+    });
+  });
+
+  it("renames a field on from the name just saved while that is on its way, keeping what End and a Finish step give back", async () => {
+    const fake = finishing();
+    await opened(fake);
+    await openStep("Finish");
+    await press("Edit fields");
+    await typeInto(fieldName(), "why");
+    fake.hold();
+    await entered(fieldName());
+    await typeInto(fieldName(), "whyever");
+    await fake.letGo();
+    await leftField(fieldName());
+
+    expect({
+      asked: fake.asked,
+      ...givenBack(fake),
+      wrong: saidWrong(),
+    }).toStrictEqual({
+      asked: [4, 5],
+      returns: answerIn("whyever"),
+      end: { whyever: "Late" },
+      finish: { whyever: "Too late" },
+      wrong: false,
+    });
+  });
+
+  it("returns nothing from fields that can't be saved as they are, and closes them", async () => {
+    const fake = finishing();
+    await opened(fake);
+    await openStep("Finish");
+    await press("Edit fields");
+    await typeInto(fieldName(), "");
+    await leftField(fieldName());
+    const named = document.body.textContent.includes("Give each field a name.");
+    await press("Return nothing");
+
+    expect({
+      named,
+      ...givenBack(fake),
+      editing: fieldName() !== null,
+      calm: document.body.textContent.includes(
+        "This step finishes the workflow without returning data."
+      ),
+      wrong: saidWrong(),
+    }).toStrictEqual({
+      named: true,
+      returns: undefined,
+      end: undefined,
+      finish: undefined,
+      editing: false,
+      calm: true,
+      wrong: false,
+    });
+  });
+
+  it("returns nothing from End's menu through what is typed in its panel, though what it returns as typed isn't JSON", async () => {
+    const fake = fakeCore([log], {
+      returns: { kind: "string" },
+      result: "Done",
+    });
+    await opened(fake);
+    await act$(() => {
+      endCard()?.click();
+    });
+    await chooseIn("More actions", "Edit “What it returns” as a formula");
+    await typeInto(formula(), '"Done');
+    await leftField(formula());
+    const invalid = document.body.textContent.includes(
+      "This isn't valid JSON."
+    );
+    await chooseIn("More actions", "Return nothing");
+
+    expect({
+      invalid,
+      asked: fake.asked,
+      returns: fake.workflow().returns,
+      result: fake.workflow().result,
+      calm: document.body.textContent.includes(
+        "The workflow finishes here without returning data."
+      ),
+      wrong: saidWrong(),
+    }).toStrictEqual({
+      invalid: true,
+      asked: [4],
+      returns: undefined,
+      result: undefined,
+      calm: true,
+      wrong: false,
+    });
+  });
+
+  it("leads back to what couldn't be saved in End once someone else's Finish step hides it, and publishes once that is discarded", async () => {
+    const fake = fakeCore([log], {
+      returns: { kind: "string" },
+      result: "Done",
+    });
+    await opened(fake);
+    await act$(() => {
+      endCard()?.click();
+    });
+    await chooseIn("More actions", "Edit “What it returns” as a formula");
+    await typeInto(formula(), '"Done');
+    await leftField(formula());
+    await press("Close");
+    await act$(() => {
+      fake.write([log, { id: "finish", type: "end", result: "Early" }]);
+    });
+    const hidden = { card: endCard() !== undefined, panel: formula() !== null };
+    await press("Publish");
+    const refused = says("Publish");
+    await press("Show me");
+    const shown = document.querySelector("[aria-label='End']")?.textContent;
+    await press("Discard");
+    const discarded = document.querySelector("[aria-label='End']") !== null;
+    await press("Publish");
+
+    expect({
+      hidden,
+      refused,
+      shown: shown?.includes("This isn't valid JSON."),
+      discarded,
+      after: says("Publish"),
+      result: fake.workflow().result,
+    }).toStrictEqual({
+      hidden: { card: false, panel: false },
+      refused: notSaved,
+      shown: true,
+      discarded: false,
+      after: passed,
+      result: "Done",
     });
   });
 

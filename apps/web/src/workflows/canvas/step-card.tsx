@@ -196,8 +196,7 @@ const Grip = ({ drawn, task }: { drawn: Drawn; task: DiagramTask }) => {
  * What a step's card says under its name: its `status` where it has one,
  * else what the step says of itself, or `plain`, what its kind does. A choice
  * says that its paths go in order, as each says its own rule; a branch whose
- * rule is on its Yes, nothing more; an outcome, only
- * what it gives back, as where it stands says the rest.
+ * rule is on its Yes, nothing more; an outcome, as any card of its kind.
  */
 const wordsOn = (
   { deciders, summaries }: Drawn,
@@ -210,8 +209,9 @@ const wordsOn = (
     const line = status ?? (isOnYes ? undefined : plain);
     return { line, tall: tall && typeof line === "string" };
   }
-  const line =
-    status ?? summaries?.get(task.id) ?? (isOutcome ? undefined : plain);
+  // An outcome says what it does as any card of its kind does: every
+  // Finish card "Finishes the run", wherever it stands.
+  const line = status ?? summaries?.get(task.id) ?? plain;
   return {
     line,
     under: isOutcome ? undefined : deciders?.get(task.id),

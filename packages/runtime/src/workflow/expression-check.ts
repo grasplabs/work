@@ -8,7 +8,11 @@ import type {
 
 import { isIdentifier } from "../common/code-print.ts";
 import {
-  jsonCallOf,
+  acceptsCallback,
+  builtinOf,
+  callbackMethods,
+} from "../common/expression-calls.ts";
+import {
   literalKey,
   literalValue,
   lowerExpression,
@@ -16,13 +20,9 @@ import {
 import type {
   ExpressionNode,
   ExpressionRead,
-  JsonMethod,
   RuntimeName,
 } from "../common/expression-lowering.ts";
-import {
-  allowedMethods,
-  callbackMethods,
-} from "../common/expression-runtime.ts";
+import { allowedMethods } from "../common/expression-runtime.ts";
 import { parseExpression } from "../common/oxc-parse.ts";
 
 export { runtimeNames } from "../common/expression-lowering.ts";
@@ -62,14 +62,16 @@ export { allowedMethods } from "../common/expression-runtime.ts";
  *   name (`{ at: [].forEach }.at(…)`) or handing one to an implicit
  *   conversion (`${{ toString: list.reverse }}`). The only functions an
  *   expression writes are the arrows it passes to a callback method; it
- *   calls only `allowedMethods`, by name, in call position; and a field
+ *   calls only allowed methods and built-ins, directly by name; and a field
  *   whose name a built-in prototype has as a function is read through
  *   `own` (expression-runtime.ts), which gives only an own field. JSON
  *   holds no function, so no read gives one.
  * - Replay giving another value. An expression reads only its roots
  *   (journaled values and the run's frozen args, parameters and state)
- *   and callback parameters: no global, so no clock, randomness or
- *   environment. Evaluated again on replay, it gives the same value.
+ *   and callback parameters. Built-ins are pure, unshadowed and only
+ *   callable directly. Object enumeration sees only own enumerable data,
+ *   never inherited methods. Date parsing requires UTC or a stated offset.
+ *   No clock, randomness or environment. Evaluated again on replay, it gives the same value.
  *
  * Two lines of defence, then: the check, which parses an expression by
  * oxc (oxc-parse.ts), as JavaScript in a module, and holds its syntax
@@ -78,10 +80,8 @@ export { allowedMethods } from "../common/expression-runtime.ts";
  * allowed here); and the code, printed from the checked tree
  * (`Lowering`), never from its source, over data with no prototype.
  *
- * Work is bounded by the isolate, not here: with no loops and no
- * function that can call itself, an expression's work is at most
- * polynomial in its data (a `map` inside a `map`), and the isolate's CPU
- * limit stops it.
+ * The isolate bounds CPU and memory, including growing accumulators
+ * and text expansion in replacements and padding.
  */
 
 /** The workflow's values an expression may start from, by default. */
@@ -187,7 +187,7 @@ const fixes: Record<ExpressionErrorCode, string> = {
     "Write the key as a string or number literal, or read the field by name.",
   "expression.method": `Call one of: ${[...allowedMethods].join(", ")}.`,
   "expression.callback":
-    "Pass one arrow function with plain parameters and an expression body, e.g. (line) => line.total, as the only argument of map, filter, some, every, find or findIndex.",
+    "Pass a plain arrow with an expression body as the first argument, e.g. (line) => line.total.",
   "expression.operator":
     "Use arithmetic, comparison, logical or conditional operators; read fields with ?. instead of `in`.",
 };
@@ -294,9 +294,7 @@ class Checker {
 
   private call(node: CallExpression, scope: ReadonlySet<string>): void {
     const { callee } = node;
-    const json = jsonCallOf(node, scope);
-    if (json !== undefined) {
-      this.jsonCall(node, json, scope);
+    if (this.builtinCall(node, scope)) {
       return;
     }
     if (
@@ -336,17 +334,21 @@ class Checker {
       );
       return;
     }
-    if (callbackMethods.has(method)) {
-      const [callback] = node.arguments;
+    const rule = callbackMethods.get(method);
+    if (rule !== undefined) {
+      const [callback, ...values] = node.arguments;
+      if (callback === undefined && acceptsCallback(rule, 0)) {
+        return;
+      }
       if (
-        node.arguments.length !== 1 ||
         callback === undefined ||
-        !isCallbackArrow(callback)
+        !isCallbackArrow(callback) ||
+        !acceptsCallback(rule, node.arguments.length, callback.params.length)
       ) {
         this.fail(
           node,
           "expression.callback",
-          `\`${method}\` takes one arrow function, written in the call.`
+          `Write \`${method}(${rule.example})\`.`
         );
         return;
       }
@@ -357,6 +359,7 @@ class Checker {
         }
       }
       this.visit(callback.body, inner);
+      this.values(values, scope);
       return;
     }
     if (!allowedMethods.has(method)) {
@@ -370,43 +373,62 @@ class Checker {
     this.values(node.arguments, scope);
   }
 
-  /**
-   * `JSON.stringify(value)` or `JSON.parse(text)`: called directly, never
-   * optionally or from parentheses, on one value, with no reviver,
-   * replacer or indent, so no function of an expression's own runs in it.
-   */
-  private jsonCall(
+  /** Recognize only a direct conversion or a single named member of a global. */
+  private builtinCall(
     node: CallExpression,
-    method: JsonMethod,
     scope: ReadonlySet<string>
-  ): void {
-    const [argument, ...more] = node.arguments;
+  ): boolean {
     const { callee } = node;
+    const member = callee.type === "MemberExpression" ? callee : undefined;
+    const root = member?.object ?? callee;
+    if (root.type !== "Identifier" || scope.has(root.name)) {
+      return false;
+    }
+    let { name } = root;
+    if (member !== undefined) {
+      if (member.computed || member.property.type !== "Identifier") {
+        return false;
+      }
+      name += `.${member.property.name}`;
+    }
+    if (name === "Date.now") {
+      this.fail(
+        node,
+        "expression.global",
+        "Expressions must be deterministic. Use run.startedAt instead of Date.now()."
+      );
+      return true;
+    }
+    const builtin = builtinOf(name);
+    if (builtin === undefined) {
+      return false;
+    }
     if (
       this.parenthesized.has(callee) ||
+      this.parenthesized.has(root) ||
       node.optional ||
-      (callee.type === "MemberExpression" && callee.optional)
+      member?.optional === true
     ) {
       this.fail(
         node,
         "expression.syntax",
-        `Call \`JSON.${method}\` directly, as \`JSON.${method}(value)\`.`
+        `Call \`${name}\` directly, without parentheses around its name or optional chaining.`
       );
-      return;
-    }
-    if (
-      argument === undefined ||
-      more.length > 0 ||
-      argument.type === "SpreadElement"
+    } else if (
+      node.arguments.length < builtin.min ||
+      node.arguments.length > builtin.max
     ) {
-      this.fail(
-        node,
-        "expression.syntax",
-        `\`JSON.${method}\` takes one value, and nothing else.`
-      );
-      return;
+      let count = "one value";
+      if (builtin.max === Infinity) {
+        count = "at least one value";
+      } else if (builtin.max !== 1) {
+        count = `${builtin.min} to ${builtin.max} values`;
+      }
+      this.fail(node, "expression.syntax", `\`${name}\` takes ${count}.`);
+    } else {
+      this.values(node.arguments, scope);
     }
-    this.visit(argument, scope);
+    return true;
   }
 
   /** A call's arguments, each a value: no spread into a call. */
@@ -566,7 +588,7 @@ class Checker {
         this.fail(
           node,
           "expression.callback",
-          "A function can only be written as the callback of map, filter, some, every, find or findIndex."
+          "A function can only be written where a list method takes a callback."
         );
         break;
       }

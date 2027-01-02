@@ -95,6 +95,129 @@ describe("what a call answers, detail by detail", () => {
     await loadExpressionParser();
   });
 
+  it("offers each completed item's results to collect, then the typed list to later steps", () => {
+    const extract = {
+      id: "extract",
+      type: "generate",
+      returns: { kind: "object", fields: { total: { kind: "number" } } },
+    };
+    const loop = {
+      id: "invoices",
+      type: "forEach",
+      items: { $expr: "args.rows" },
+      if: { $expr: "true" },
+      do: [
+        extract,
+        { id: "copy", type: "value", value: { $expr: "extract.total" } },
+        {
+          id: "notes",
+          type: "forEach",
+          items: { $expr: "item.notes" },
+          do: [],
+          collect: { $expr: "item" },
+        },
+      ],
+      collect: {
+        invoice: { $expr: "item.id" },
+        total: { $expr: "copy" },
+        notes: { $expr: "notes" },
+      },
+    };
+    const notes = { kind: "array", item: { kind: "string" } };
+    const document = {
+      args: {
+        kind: "object",
+        fields: {
+          rows: {
+            kind: "array",
+            item: { kind: "object", fields: { id: { kind: "string" }, notes } },
+          },
+        },
+      },
+      steps: [loop],
+    };
+    const reads = (inside: true | "collect") =>
+      stepDataAt(document, loop.id, inside).map(({ expression }) => expression);
+    const start = ["args.rows", "item.id", "item.notes", "item"];
+    expect(reads(true)).toStrictEqual(start);
+    expect(reads("collect")).toStrictEqual([
+      ...start,
+      "extract.total",
+      "copy",
+      "notes",
+    ]);
+    expect(stepDataAt(document, null).at(-1)).toMatchObject({
+      expression: "invoices",
+      maybe: true,
+      type: {
+        kind: "array",
+        item: {
+          kind: "object",
+          fields: {
+            invoice: { kind: "string" },
+            total: { kind: "number" },
+            notes,
+          },
+        },
+      },
+    });
+    const whole = {
+      ...document,
+      steps: [{ ...loop, collect: { $expr: "extract" } }],
+    };
+    expect(stepDataAt(whole, null).at(-1)?.type).toStrictEqual({
+      kind: "array",
+      item: extract.returns,
+    });
+  });
+
+  it("keeps the whole guarded result nullable and its required fields required", () => {
+    const fields = {
+      total: { kind: "number" },
+      note: { kind: "string", optional: true },
+    };
+    const extract = {
+      id: "extract",
+      type: "generate",
+      if: { $expr: "item > 0" },
+      returns: { kind: "object", fields },
+    };
+    const document = {
+      steps: [
+        {
+          id: "invoices",
+          type: "forEach",
+          items: { $expr: "[0, 1]" },
+          do: [extract],
+          collect: { $expr: "extract" },
+        },
+        {
+          id: "later",
+          type: "forEach",
+          items: { $expr: "invoices" },
+          do: [],
+        },
+        {
+          id: "prepared",
+          type: "value",
+          if: { $expr: "true" },
+          value: { total: 1, note: { $expr: "args.note" } },
+        },
+        { id: "copied", type: "value", value: { $expr: "prepared" } },
+      ],
+      args: { kind: "object", fields: { note: fields.note } },
+    };
+    const later = stepDataAt(document, "later", true);
+    expect(dataOf(later, "item")?.type).toStrictEqual({
+      ...extract.returns,
+      nullable: true,
+    });
+    expect(dataOf(later, "item.total")?.expression).toBe("item?.total");
+    const copied = dataOf(stepDataAt(document, null), "copied");
+    expect(copied?.maybe).toBeTruthy();
+    expect(copied?.type).toStrictEqual(extract.returns);
+  });
+
   it("offers each detail its action says it answers, read past one that may be missing, then the whole", () => {
     expect(readsAt(draft(), "last", answer(order))).toStrictEqual([
       ["id", "find.id", "string", false],

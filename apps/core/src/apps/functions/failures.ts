@@ -1,12 +1,12 @@
-import { AppError } from "@grasp-os/runtime/app";
+import { KnownError } from "@grasp-os/runtime/app";
 import type { JsonValue } from "@grasp-os/runtime/app";
-import { appErrorDetailsOf } from "@grasp-os/runtime/host";
+import { knownErrorDetailsOf } from "@grasp-os/runtime/host";
 import type { ErrorCategory } from "@grasp-os/shared/error-categories";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import {
-  appErrorDetailsMaxBytes,
-  appErrorMessageMaxLength,
-  isAppErrorCode,
+  knownErrorDetailsMaxBytes,
+  knownErrorMessageMaxLength,
+  isKnownErrorCode,
 } from "@grasp-os/shared/function-limits";
 import {
   categoryOf,
@@ -214,7 +214,7 @@ export const tellerOf = (run: Run): Teller | undefined => {
 
 /**
  * What App code's failure `thrown` becomes, decided by the host (host.ts's
- * threat model): a domain failure the host rebuilt from a valid `AppError`, an
+ * threat model): a domain failure the host rebuilt from a valid `KnownError`, an
  * expected error `open`'s channel raised, `contract.invalid_query` for
  * the SDK's own refusals, or `internal.unexpected`.
  */
@@ -249,22 +249,26 @@ export const failureOf = (
     return Object.assign(new Error("Unexpected failure"), { unexpected: true });
   }
   const { code, message, name } = failure;
-  if (name === "AppError" && isAppErrorCode(code) && !isPlatformCode(code)) {
+  if (
+    name === "KnownError" &&
+    isKnownErrorCode(code) &&
+    !isPlatformCode(code)
+  ) {
     const details = fromApp(() =>
       failure.details === undefined
         ? undefined
-        : appErrorDetailsOf(failure.details)
+        : knownErrorDetailsOf(failure.details)
     );
     if (
       typeof message !== "string" ||
       message.length === 0 ||
-      message.length > appErrorMessageMaxLength ||
+      message.length > knownErrorMessageMaxLength ||
       (failure.details !== undefined && details === undefined)
     ) {
       return hostError(
         functionErrors.create("contract.invalid_error", {
-          maxMessageLength: appErrorMessageMaxLength,
-          maxDetailsBytes: appErrorDetailsMaxBytes,
+          maxMessageLength: knownErrorMessageMaxLength,
+          maxDetailsBytes: knownErrorDetailsMaxBytes,
         })
       );
     }
@@ -380,7 +384,7 @@ const safeDetails = (details: unknown): Json | undefined => {
   }
   // The generations a read depended on are the host's own.
   const rest = entriesOf(json, (key) => key !== "generations");
-  return bytesOf(rest) <= appErrorDetailsMaxBytes ? rest : undefined;
+  return bytesOf(rest) <= knownErrorDetailsMaxBytes ? rest : undefined;
 };
 
 /**
@@ -450,7 +454,7 @@ export const payloadOf = (
 
 /**
  * What a failure becomes for App code that called the failing function:
- * a domain failure the `AppError` it was (App code may handle it or throw
+ * a domain failure the `KnownError` it was (App code may handle it or throw
  * it on), an expected platform error as it is, anything else
  * `internal.unexpected`, its cause logged already.
  */
@@ -458,15 +462,15 @@ export const forCaller = (error: unknown, run: Run): Error => {
   const { requestId } = run.invocation;
   const domain = error instanceof Error ? domainFailures.get(error) : undefined;
   if (error instanceof Error && domain !== undefined) {
-    // A fresh `AppError` each time, of the SDK's own class (what App code
+    // A fresh `KnownError` each time, of the SDK's own class (what App code
     // catches with `instanceof` when it runs in this isolate; across one,
     // the SDK's runner rebuilds it): nothing the host keeps, so nothing
     // App code does to it reaches a caller.
     // SAFETY: details a domain failure carries are JSON, as
-    // `appErrorDetailsOf` copied them.
+    // `knownErrorDetailsOf` copied them.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const details = structuredClone(domain.details) as JsonValue | undefined;
-    return new AppError(domain.code, error.message, details);
+    return new KnownError(domain.code, error.message, details);
   }
   // What a draft's nested function threw, kept by a token App code is
   // handed with it: told only if it throws on this very failure. Read

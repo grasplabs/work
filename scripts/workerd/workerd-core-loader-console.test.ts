@@ -484,7 +484,7 @@ describe("isolates core loads itself off Cloudflare, on a workerd served --verbo
   );
 
   // An App error's details cross whole as long as core keeps them
-  // (\`appErrorDetailsBytes\`, 16 KiB); past that, the error crosses without.
+  // (\`knownErrorDetailsMaxBytes\`, 16 KiB); past that, the error crosses without.
   it.each([
     ["detailed", 12_000],
     ["overDetailed", null],

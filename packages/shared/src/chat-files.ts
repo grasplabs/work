@@ -17,6 +17,7 @@ export const chatFileTypes = {
   pdf: uploadTypes.pdf,
   docx: uploadTypes.docx,
   xlsx: uploadTypes.xlsx,
+  pptx: uploadTypes.pptx,
   md: "text/markdown",
   txt: "text/plain",
   csv: "text/csv",

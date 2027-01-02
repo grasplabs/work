@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { appPicturePath } from "@grasp-os/shared/apps";
-import type { App, AppOverview, AppReach } from "@grasp-os/shared/apps";
+import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
@@ -47,11 +47,9 @@ const overview = (
     role = "builder",
     owner = "user-1",
     picture = null,
-    process = null,
     reach = "mine",
   }: {
     archived?: boolean;
-    process?: App["process"];
     role?: "user" | "builder";
     owner?: string;
     picture?: string | null;
@@ -65,7 +63,6 @@ const overview = (
     owner,
     responsible: owner,
     audience: null,
-    process,
     blueprint: null,
     currentVersion: pages ? 1 : null,
     liveLabel: pages ? "26.11.1" : null,
@@ -349,9 +346,7 @@ describe(AppsOverview, () => {
   });
 
   it("shows each App once, the newest first, each opening the App", async () => {
-    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
-      process: "p2p",
-    });
+    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true);
     const holidays = overview("Holidays", "2026-10-20T08:00:00.000Z", false);
     const old = overview("Old desk", "2026-09-01T08:00:00.000Z", true, {
       archived: true,

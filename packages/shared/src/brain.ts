@@ -17,9 +17,6 @@ import { defineErrorFamily } from "./errors.ts";
 import { minTeamShown } from "./onboarding.ts";
 import type { WorkKnowledge } from "./work-knowledge.ts";
 
-/** The standard business processes a workflow belongs to. */
-export type ProcessId = "o2c" | "i2r" | "p2p" | "r2c" | "r2r" | "h2r";
-
 export type WorkflowStatus = "drawn" | "designed" | "testing" | "running";
 
 /**
@@ -403,7 +400,6 @@ export interface Workflow {
   teamId?: string;
   /** The board goal it serves. */
   goalId?: string;
-  processId?: ProcessId;
   status: WorkflowStatus;
   baseline: Version;
   target?: Version;

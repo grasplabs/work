@@ -17,7 +17,6 @@ import {
   webUrlMaxLength,
 } from "@grasp-os/shared/capability";
 import { withinTime } from "@grasp-os/shared/deadline";
-import { goalOf } from "@grasp-os/shared/routines";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import {
   webSourceExcerptMaxLength,
@@ -168,21 +167,19 @@ const readMatches = async (
 };
 
 /**
- * Whether a new routine's brief holds, past what its card shows at once, a
- * name or an identifier the chat read and its person didn't type (`typed`).
- * Its runs may search the web for each word of it.
+ * Whether a routine's brief holds a name or an identifier the chat read that
+ * its person neither typed nor sees as they say yes to it (`theirs`). Its
+ * runs may search the web for each word of it.
  */
 export const hidesRead = async (
   conversation: Conversation,
   request: TurnRequest,
   brief: string,
-  typed: string
+  theirs: string
 ): Promise<boolean> => {
   // On one line: the guard takes a line's end for an unseen character.
   const line = brief.replaceAll("\n", " ");
-  const copies = copyGuard(line, `${typed}\n${goalOf(brief)}`, {
-    phrases: false,
-  });
+  const copies = copyGuard(line, theirs, { phrases: false });
   return (
     copies === "refuse" ||
     (copies !== "allow" &&

@@ -34,7 +34,7 @@ export const noteFields = {
   body: v.string().max(100_000).default(""),
 };
 `,
-  "server/notes.ts": `import { AppError, paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk/app";
+  "server/notes.ts": `import { KnownError, paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk/app";
 import { action, doc, mutation, query } from "@server/_generated/server";
 import { noteFields } from "../values.ts";
 
@@ -68,7 +68,7 @@ export const update = mutation({
     await ctx.db.patch("notes", args.id, { title: args.title, body: args.body });
     const updated = await ctx.db.get("notes", args.id);
     if (!updated) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     return updated;
   },

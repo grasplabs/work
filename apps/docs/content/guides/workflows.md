@@ -282,7 +282,7 @@ A `workflow/1` document declares `$schema` as `https://joingrasp.app/schemas/wor
 From the validated JSON document, Grasp generates two outputs at build time. One is a sealed execution table that the host enforces on every step, and the other is readable TypeScript targeting `@grasp-os/sdk/workflow` (what runs and what exports produce). You inspect the generated TypeScript rather than editing it by hand.
 
 ```ts invoice-workflow.ts
-import { AppError, defineWorkflow, v } from "@grasp-os/sdk/workflow";
+import { KnownError, defineWorkflow, v } from "@grasp-os/sdk/workflow";
 
 export default defineWorkflow({
   args: v.object({ mailbox: v.string(), email: v.string(), total: v.number() }),
@@ -290,7 +290,10 @@ export default defineWorkflow({
   bindings: { connectors: { mail: { sendMail: "users.sendMail" } } },
   handler: async (ctx, args) => {
     if (args.total > 1000) {
-      throw new AppError("billing.too_large", "The invoice is over the limit.");
+      throw new KnownError(
+        "billing.too_large",
+        "The invoice is over the limit."
+      );
     }
     await ctx.connections.mail.sendMail(
       {
@@ -421,18 +424,64 @@ This workflow reads a list of messages, has the model pick out what each asks fo
 
 - **`generate`** asks the workflow's model for a value of the shape `returns`. It needs `bindings.model`.
 - **`decide`** asks 1 to 16 `recipients`, each `person:<user ID>`, `team:<team ID>` or `role:admin`, `role:builder` or `role:user`, and the first answer decides. Its result is `{ timedOut: false, approved, by, payload }`, or `{ timedOut: true }` once `timeout` passes, which is never an approval. The person a run acts for can't answer its decision.
-- **`forEach`** runs `do` for each item in order, with `item` in scope. Only later steps for the same item can read a step inside it. An optional `while` stops the loop once it no longer holds.
+- **`forEach`** runs `do` for each item in order, with `item` in scope. An optional `while` checks each item before its steps run and stops at the first false result. Use `collect` to keep one value per completed item.
 - **`try`** runs its steps, and `catch` takes a failure with the error code `code`, or any failure if it names none, while its `when` holds. `retry` makes the call that failed again, up to `attempts` times in all (1 to 5), with a `constant`, `linear` or `exponential` backoff. `do` lists the steps to run once the attempts are over, with `error` in scope. Without it the run goes on past the failure. At most one `try` with a `retry` can stand around a step.
 - **`wait`** takes `for`, such as `"3 days"`, or `until`, an expression in epoch milliseconds.
 - **`if`** takes `condition`, `then` and an optional `else`.
 - **`raise`** takes `error`, with a `code` in a namespace of the workflow's own, such as `invoice.rejected`, a `message` and optional `details`.
+
+### Collect results from a loop
+
+After each `do`, `collect` can read `item`, earlier results outside the loop and the results of top-level steps in `do`. Give it a single value such as `{ "$expr": "extract" }` or build an object. Later steps read the ordered list by the loop's ID. The steps inside stay local to that item.
+
+For example, with a model binding and a list of invoices in `args.invoices`, these steps extract the total from each invoice and add the totals together.
+
+```json
+[
+  {
+    "id": "invoices",
+    "type": "forEach",
+    "items": { "$expr": "args.invoices" },
+    "do": [
+      {
+        "id": "extract",
+        "type": "generate",
+        "instructions": "Read the invoice total in cents.",
+        "input": { "$expr": "item.text" },
+        "returns": {
+          "kind": "object",
+          "fields": { "total": { "kind": "number" } }
+        }
+      }
+    ],
+    "collect": {
+      "id": { "$expr": "item.id" },
+      "total": { "$expr": "extract.total" }
+    }
+  },
+  {
+    "id": "summary",
+    "type": "value",
+    "value": {
+      "$expr": "invoices.reduce((sum, invoice) => sum + invoice.total, 0)"
+    }
+  }
+]
+```
+
+An empty list or a `while` that stops immediately gives `[]`. If the loop's `if` skips it, its result is `null`. Without `collect`, the loop has no result.
 
 ### Expressions and execution limits
 
 Any value passed by a step can be a JavaScript expression wrapped as `{ "$expr": "invoice.total > params.limit" }`.
 
 - **Readable roots.** Expressions read `args`, `params`, `state`, `run` (`run.id` and `run.startedAt` in epoch milliseconds so scheduled runs compute dates deterministically without a clock), `inbox.<events>` (reply-to address for an inbound email event binding), earlier step results by step ID, `item` inside `forEach`, `error` inside `catch`, and `output` inside a step's `state` write.
-- **Allowed operations.** Expressions are strictly read-only. They cannot access prototypes (`constructor`, `prototype`, `__proto__`), use computed bracket keys like `lines[index]`, or call functions outside the allowed string, number and array methods plus `JSON.stringify(value)` and `JSON.parse(text)`.
+- **Allowed operations.** Expressions are read-only. They cannot access prototypes (`constructor`, `prototype`, `__proto__`), use computed bracket keys like `lines[index]`, or keep a function as a value. Call built-ins directly by name. You cannot spread arguments into a call.
+- **Lists.** Use `map`, `filter`, `some`, `every`, `find`, `findIndex` or `flatMap` with an expression like `(line, index) => line.total`. The callback receives the item, its index and the whole list. Omit any trailing parameters you don’t need. `flat()` removes one level of nesting and `flatMap` flattens the mapped results by one level. `toSorted()` sorts a copy as text. For numbers use `toSorted((a, b) => a - b)`. `toReversed()` reverses a copy. Use `reduce` with an initial value, as in `args.lines.reduce((sum, line) => sum + line.amount, 0)`. An empty list gives the initial value. After the accumulator and item, the callback can also take the index and the whole list.
+- **Text.** Use `replace` for the first match and `replaceAll` for every match, with a search string and replacement text. Use `String(args.invoiceNumber).padStart(6, "0")` for leading zeros or `padEnd` for trailing padding. Both text and lists support `slice`, `indexOf` and `lastIndexOf`.
+- **Numbers.** Use `Math.round`, `Math.floor`, `Math.ceil`, `Math.abs` and `Math.trunc` on one number, or `Math.min` and `Math.max` on one or more numbers. For example, `Math.round(args.subtotalCents * 0.21)` gives tax in whole cents.
+- **Values.** `Number(value)`, `String(value)` and `Boolean(value)` convert a value. Workflow data objects have no prototype, so `String(obj)`, `Number(obj)` and sorting objects as text with `toSorted()` can throw. Use `JSON.stringify(obj)` for text or supply a comparator such as `toSorted((a, b) => a.amount - b.amount)`. `JSON.stringify(value)` and `JSON.parse(text)` each take one argument. `Array.isArray(value)` tests for a list. `Object.keys`, `Object.values` and `Object.entries` list an object's own enumerable names, values or name-value pairs. Passing `null` or `undefined` to these three calls fails the expression.
+- **Dates.** For `wait.until`, use epoch milliseconds. Use `run.startedAt` instead of `Date.now()` so replay gives the same answer. `Date.UTC(year, month, day?, hour?, minute?, second?, ms?)` uses zero-based months. `Date.parse(text)` accepts ISO 8601 dates such as `2026-01-02` at UTC midnight, or times with an explicit zone such as `2026-01-02T14:30Z` or `2026-01-02T14:30:00.123+01:00`. Fractional seconds take one to nine digits, truncated to milliseconds. Invalid dates and times without a zone give `NaN`. For example, `Date.parse(args.dueDate) - 86_400_000` schedules a reminder one day before the due date.
 - **Loop and step limits.** Visits count across all loops, nested ones included (see [Limits](#limits)). Checking a `while` condition counts as a visit even if the loop stops there, and skipping every step in the body also counts. Step retries add no visits, and replay counts each visit once. Exceeding the loop budget stops the run with `workflow.loop_limit` even inside a `try`. Past the step limit it stops with `workflow.too_many_steps`. Split larger workloads across multiple runs.
 
 ### Reading the Brain from a workflow
@@ -586,7 +635,7 @@ Until a result is recorded, a step can execute more than once. Grasp retries aut
 
 For [SDK connectors](/guides/connectors), Grasp passes the same idempotency key on every attempt, which the connector handler reads from `ctx.call.key` to deduplicate writes or look up prior effects with `find`. Other servers receive no key, so Grasp never retries a write whose outcome is unknown.
 
-Step failures carry a `code` (such as `connect.rate_limited`), a `message` and optional `details`. A `try` step's `catch` branches on `code` for recoverable failures. A failed `waitForEvent` (for example, after permission is revoked or the runner becomes inactive), `workflow.loop_limit` and `workflow.failed_after_effect` end the run even inside a `try`. An event timeout returns `{ timedOut: true }`. A `raise` step fails the run with a workflow-owned `AppError` code in the workflow's own namespace (such as `billing.too_large`), never a platform namespace.
+Step failures carry a `code` (such as `connect.rate_limited`), a `message` and optional `details`. A `try` step's `catch` branches on `code` for recoverable failures. A failed `waitForEvent` (for example, after permission is revoked or the runner becomes inactive), `workflow.loop_limit` and `workflow.failed_after_effect` end the run even inside a `try`. An event timeout returns `{ timedOut: true }`. A `raise` step fails the run with a workflow-owned `KnownError` code in the workflow's own namespace (such as `billing.too_large`), never a platform namespace.
 
 ### Calling an App's functions
 

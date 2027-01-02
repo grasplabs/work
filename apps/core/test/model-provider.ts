@@ -412,6 +412,31 @@ const isTitle = (body: unknown): boolean =>
 /** No title: the chat keeps its seed (src/chat/titles.ts). */
 const noTitle: ProviderReply = { text: "", inputTokens: 10, outputTokens: 1 };
 
+/** How the question whether a message gives a new Soul its work begins its instructions. */
+const workCheckOpening = "You decide whether one message gives ";
+
+/** Whether a request's body asks that (src/chat/teammate-work.ts). */
+const isWorkCheck = (body: unknown): boolean =>
+  (JSON.stringify(body) ?? "").includes(workCheckOpening);
+
+/** What is seen in a message to a Soul without work: in most, none for it. */
+export const decides = (
+  seen: Partial<
+    Record<"beside" | "role" | "starter" | "theirs" | "work", unknown>
+  > = {}
+): ProviderReply => ({
+  text: JSON.stringify({
+    theirs: true,
+    work: false,
+    beside: "",
+    role: "",
+    starter: "answers",
+    ...seen,
+  }),
+  inputTokens: 10,
+  outputTokens: 5,
+});
+
 /** A provider the tests answer for, and what reached it. */
 export interface FakeProvider {
   /** The key the organization connected it with. */
@@ -438,6 +463,14 @@ export interface FakeProvider {
   titleReplies: ProviderReply[];
   /** Every request for a chat's title that reached it, oldest first. */
   titles: SentRequest[];
+  /**
+   * Its decisions on what a Soul without work is for, one for each message
+   * to it (src/chat/teammate-work.ts), in the order a test queues them, apart
+   * from its script; once none is left, a message gives it none.
+   */
+  workCheckReplies: (ProviderReply | (() => Promise<ProviderReply>))[];
+  /** Every request for such a decision that reached it, oldest first. */
+  workChecks: SentRequest[];
   /**
    * The requests it answered in full, rather than refused, by the ID the
    * gateway sent each under (`x-request-id`; none where a request came
@@ -501,6 +534,8 @@ export const answeringProvider = async (
   const analyses: SentRequest[] = [];
   const titleReplies: ProviderReply[] = [];
   const titles: SentRequest[] = [];
+  const workCheckReplies: FakeProvider["workCheckReplies"] = [];
+  const workChecks: SentRequest[] = [];
   const cutOff = new Map<string, AbortController>();
   // Cancelled before its answer began, as one look can report a request
   // both new and gone: its controller is aborted as it is made.
@@ -538,6 +573,23 @@ export const answeringProvider = async (
         new Headers(taken.headers).get("x-request-id") ?? undefined
       );
     }
+  };
+  /** The answer to what core asks beside a turn's script; undefined for the script's own. */
+  const answeredApart = async (
+    sent: SentRequest
+  ): Promise<ProviderReply | undefined> => {
+    // A new chat's title, as it is asked for beside the turn.
+    if (isTitle(sent.body)) {
+      titles.push(sent);
+      return titleReplies.shift() ?? noTitle;
+    }
+    // What a Soul without work is for, decided before its model is asked.
+    if (isWorkCheck(sent.body)) {
+      workChecks.push(sent);
+      const queued = workCheckReplies.shift() ?? decides();
+      return typeof queued === "function" ? await queued() : queued;
+    }
+    return undefined;
   };
   const answer = async (taken: BridgedRequest): Promise<void> => {
     let body: unknown;
@@ -591,23 +643,18 @@ export const answeringProvider = async (
       );
       return;
     }
-    // A new chat's title too, as it is asked for beside the turn.
-    if (isTitle(body)) {
-      titles.push({
-        url: `https://${taken.host}${taken.path}`,
-        headers: new Headers(taken.headers),
-        body,
-        signal: controller.signal,
-      });
-      await answerWith(taken, titleReplies.shift() ?? noTitle, model);
-      return;
-    }
-    requests.push({
+    const sent = {
       url: `https://${taken.host}${taken.path}`,
       headers: new Headers(taken.headers),
       body,
       signal: controller.signal,
-    });
+    };
+    const apart = await answeredApart(sent);
+    if (apart !== undefined) {
+      await answerWith(taken, apart, model);
+      return;
+    }
+    requests.push(sent);
     const reply = await relabelled(await respond(requests), body);
     if (reply === undefined) {
       unscriptedRequests.push(`https://${taken.host}${taken.path}`);
@@ -667,6 +714,8 @@ export const answeringProvider = async (
     analyses,
     titleReplies,
     titles,
+    workCheckReplies,
+    workChecks,
     answered: () => [...answered],
   };
   return latest;

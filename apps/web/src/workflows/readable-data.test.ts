@@ -73,6 +73,31 @@ const expressions = (id: string | null): string[] =>
 const run = ["args.customer", 'args["e-mail"]', "params.region", "state.seen"];
 
 describe("what a step's fields may read", () => {
+  it("offers a loop's whole list after the loop, even when it collects null", () => {
+    const loop = {
+      id: "each",
+      type: "forEach",
+      items: { $expr: "[1]" },
+      do: [],
+    };
+    const document = {
+      steps: [
+        loop,
+        { ...loop, id: "kept", collect: null },
+        { id: "last", type: "wait" },
+      ],
+    };
+    for (const id of ["last", null]) {
+      expect(readablesAt(document, id)).toMatchObject([
+        {
+          source: { kind: "step", id: "kept" },
+          expression: "kept",
+          kind: "array",
+        },
+      ]);
+    }
+  });
+
   it("reads the run's own values, its sensitive settings left out, and each named field of an Ask AI step before it", () => {
     expect({
       first: expressions("summarize"),

@@ -124,7 +124,9 @@ export const requireSameTarget = (
   if (
     id !== null &&
     (fields === undefined ||
-      fields.some((key) => key === "returns" || key === "value"))
+      fields.some(
+        (key) => key === "returns" || key === "value" || key === "collect"
+      ))
   ) {
     const seen = new Set(referencingSteps(original, id));
     if (referencingSteps(source, id).some((reader) => !seen.has(reader))) {

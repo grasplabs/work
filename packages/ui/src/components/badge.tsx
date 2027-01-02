@@ -339,11 +339,15 @@ const styles = stylex.create({
   },
 });
 
-// The dot: how serious, beside words that stay in the text's colour.
+// The dot: how serious, beside words that stay in the text's colour, level with their first line,
+// so a status that wraps keeps it on the line it starts. Alone, it is its own box.
+const BESIDE = ":not(:only-child)";
+const FIRST_LINE = `calc((${font.textXsLine} - ${sizes.severityDot}) / 2)`;
+const FIRST_LINE_DASH = `calc((${font.textXsLine} - 2px) / 2)`;
 const dotStyles = stylex.create({
   mark: {
     display: "inline-flex",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: space["2"],
     minWidth: 0,
     fontFamily: font.sans,
@@ -356,6 +360,7 @@ const dotStyles = stylex.create({
     boxSizing: "border-box",
     width: sizes.severityDot,
     height: sizes.severityDot,
+    marginBlockStart: { default: null, [BESIDE]: FIRST_LINE },
     borderRadius: radius.circle,
     forcedColorAdjust: "none",
   },
@@ -377,6 +382,10 @@ const dotStyles = stylex.create({
       [FORCED]: "CanvasText",
     },
     height: { default: sizes.severityDot, [FORCED]: "2px" },
+    marginBlockStart: {
+      default: null,
+      [BESIDE]: { default: FIRST_LINE, [FORCED]: FIRST_LINE_DASH },
+    },
     borderRadius: { default: radius.circle, [FORCED]: 0 },
   },
   words: { minWidth: 0, overflowWrap: "anywhere" },

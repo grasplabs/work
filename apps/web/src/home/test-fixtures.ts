@@ -217,6 +217,7 @@ export const cardOf = (
   slots: [],
   notes: [],
   timesUntil: null,
+  mailsRead: [],
   actions: [],
   updatedAt: at,
   requestedAt: at,

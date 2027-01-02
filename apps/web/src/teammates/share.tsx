@@ -125,7 +125,8 @@ export const Share = ({
   const { teammateId, generation, name, role, state, management } = teammate;
   const key = { teammateId, generation };
   const blueprint = management?.blueprintId ?? null;
-  if (blueprint === null && !(owns && state === "active")) {
+  // One with no set work yet is nothing to share.
+  if (blueprint === null && !(owns && state === "active" && role !== "")) {
     return null;
   }
   const read = async () => {

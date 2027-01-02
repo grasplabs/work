@@ -360,7 +360,6 @@ export default defineConfig({
           "apps/web/src/routes/setup*",
           "apps/web/src/frame/onboarding-frame.tsx",
           "apps/web/src/teammates/creator.tsx",
-          "apps/web/src/teammates/go-up.ts",
           "apps/web/src/teammates/soul-arrival.tsx",
         ],
         rules: { "grasp/no-slow-motion": "off" },

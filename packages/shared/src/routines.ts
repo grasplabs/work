@@ -69,7 +69,7 @@ export const routineInputs = {
   delete: z.strictObject({ id: idSchema }),
 };
 
-/** What a person's yes can be asked for, in a chat of theirs. */
+/** What a Soul does with a person's routines in a chat of theirs, at once or on their yes. */
 export const routineActs = [
   "make",
   "change",
@@ -101,8 +101,9 @@ export const routineAskSchema = z.strictObject({
 });
 export type RoutineAsk = z.infer<typeof routineAskSchema>;
 
-/** What its person said to it. */
+/** What became of it. */
 export const routineAnswerSchema = routineAskSchema.extend({
+  /** Whether it is done: on its person's yes, or at once as they asked for it. */
   yes: z.boolean(),
 });
 export type RoutineAnswer = z.infer<typeof routineAnswerSchema>;

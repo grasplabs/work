@@ -26,6 +26,7 @@ import {
   requestErrors,
 } from "@grasp-os/shared/errors";
 import { modelErrors } from "@grasp-os/shared/models";
+import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
@@ -44,7 +45,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, useEffect, useLayoutEffect } from "react";
+import { act, StrictMode, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -281,7 +282,10 @@ const opened = async (
   /** Overrides for the models offered and reading the Soul the chat is with. */
   more?: {
     models?: readonly string[];
+    efforts?: Record<string, ModelEfforts>;
     soul?: () => Promise<Soul>;
+    /** Shown as React does while the page is built: every effect twice. */
+    strict?: true;
   }
 ) => {
   const asked: string[] = [];
@@ -303,7 +307,7 @@ const opened = async (
     offered: async () =>
       await Promise.resolve({
         models: more?.models ?? ["openai/gpt-5", "openai/gpt-5-mini"],
-        efforts: {},
+        efforts: more?.efforts ?? {},
       }),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       pushList = onUpdate;
@@ -360,7 +364,9 @@ const opened = async (
       chatId: string,
       model: Pick<ChatQuestion, "model" | "effort">
     ) => {
-      asked.push(`continueTurn ${chatId} ${model.model}`);
+      asked.push(
+        `continueTurn ${chatId} ${model.model}${model.effort === undefined ? "" : ` ${model.effort}`}`
+      );
       await Promise.resolve();
     },
     setMode: async (chatId: string, mode: string) => {
@@ -452,11 +458,14 @@ const opened = async (
   document.body.append(host);
   await act(async () => {
     root = createRoot(host);
-    root.render(
+    const shown = (
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
         <Toaster />
       </I18nProvider>
+    );
+    root.render(
+      more?.strict === true ? <StrictMode>{shown}</StrictMode> : shown
     );
     await router.load();
   });
@@ -508,6 +517,12 @@ const opened = async (
     removed,
   };
 };
+
+/** How often the page says that a sign-in didn't finish at the service. */
+const unfinished = (): number =>
+  document.body.textContent.split(
+    "This didn't finish at the service, so nothing changed."
+  ).length - 1;
 
 /** The box to ask in, if the page has one. */
 const box = (): HTMLElement | null =>
@@ -600,6 +615,12 @@ const buttonNamed = (name: string): HTMLButtonElement | undefined =>
     (each) => wordsOf(each) === name
   );
 
+/** The box's model selector button, while it is shown. */
+const modelButton = (): HTMLButtonElement | undefined =>
+  [...(box()?.closest("form")?.querySelectorAll("button") ?? [])].find((each) =>
+    (each.getAttribute("aria-label") ?? "").startsWith("Model: ")
+  );
+
 /**
  * A watch that sends the chat as an answer is written, a question queued
  * behind it, then holds.
@@ -650,6 +671,32 @@ const answering = (queued: ChatQueued[]): ChatUpdate => ({
   waiting: null,
   worked: [],
   provenance: { sources: [] },
+});
+
+/** A step of a routine's run: its words, and what it called. */
+const runStep = (id: number, text: string, tools: string[]) => ({
+  id,
+  role: "assistant" as const,
+  text,
+  code: [],
+  tools: tools.map((tool) => ({
+    callId: `${tool}-${id}`,
+    tool,
+    codeBefore: 0,
+    input: { reason: "No mail since yesterday." },
+  })),
+  end: "done" as const,
+  at: "2026-11-01T08:00:01.000Z",
+});
+
+/** What call `callId` of one gave. */
+const runResult = (id: number, callId: string, isFailed = false) => ({
+  id,
+  role: "result" as const,
+  callId,
+  text: "Done.",
+  failed: isFailed,
+  at: "2026-11-01T08:00:02.000Z",
 });
 
 const answeringWithQueued = async (
@@ -2236,6 +2283,39 @@ describe("a chat's own page", () => {
     }).toStrictEqual({ box: true, named: true });
   });
 
+  it("says why a sign-in from a card came back without connecting, once, until it is closed or they leave the chat, and not again on a reload", async () => {
+    const { router } = await opened(
+      "chat-a?connectionError=connection.provider_refused&connectionRelease=26.11.900",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { strict: true }
+    );
+    await settled();
+    const here = {
+      said: unfinished(),
+      closes: [...document.querySelectorAll("button")].filter(
+        (each) => each.getAttribute("aria-label") === "Close"
+      ).length,
+      at: router.state.location.href,
+      box: box() !== null,
+    };
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "chat-b" },
+      });
+    });
+    await settled();
+
+    expect({ here, inAnother: unfinished() }).toStrictEqual({
+      here: { said: 1, closes: 1, at: "/chats/chat-a", box: true },
+      inAnother: 0,
+    });
+  });
+
   it.each([
     { chat: "Grasp", binding: undefined },
     { chat: "a Soul", binding: withAda },
@@ -2468,7 +2548,10 @@ describe("a chat's own page", () => {
       { open: true, thread: true },
     ]);
     await chat.answer();
-    expect(threadLog().textContent).toContain("Answer 4");
+    // It was waited for: its words come one after the other.
+    await vi.waitFor(() => {
+      expect(threadLog().textContent).toContain("Answer 4");
+    });
     expect(chat.markRead).toHaveBeenLastCalledWith("early", 4);
   });
 
@@ -2758,7 +2841,7 @@ describe("a chat's own page", () => {
       [...(box()?.closest("form")?.querySelectorAll("button") ?? [])].map(
         (each) => wordsOf(each) || each.getAttribute("aria-label")
       )
-    ).toStrictEqual(["Add", "GPT-5", "Dictate", "Send"]);
+    ).toStrictEqual(["Add", "Dictate", "Send"]);
   });
 
   it("shows an App's chat its mode and its plan to approve on the chat's own page too, and reviews the plan on the App's, beside the same chat", async () => {
@@ -3567,6 +3650,55 @@ describe("a chat's own page", () => {
     }
   );
 
+  it.each([
+    { ended: "with nothing new", notes: ["Nothing new this time"] },
+    { ended: "on an answer it still owes", failed: true },
+    { ended: "after words of an earlier step", said: "Prices went up." },
+    { ended: "beside a call it has yet to read", beside: "answerBefore" },
+    { ended: "in none, as it still writes", writes: true },
+  ])(
+    "says in one line that a routine's run has no answer, and nothing where it has one: one that ended $ended",
+    async ({
+      notes = [],
+      failed = false,
+      said = "",
+      beside,
+      writes = false,
+    }) => {
+      await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        const asked = answering([]);
+        onUpdate({
+          ...asked,
+          messages: [
+            ...asked.messages,
+            runStep(2, said, ["readSkill"]),
+            runResult(3, "readSkill-2"),
+            runStep(4, "", [
+              ...(beside === undefined ? [] : [beside]),
+              "nothingNew",
+            ]),
+            ...(beside === undefined ? [] : [runResult(5, `${beside}-4`)]),
+            runResult(6, "nothingNew-4", failed),
+          ],
+          partial: writes ? asked.partial : null,
+          running: writes,
+        });
+        return await Promise.withResolvers<never>().promise;
+      });
+      await settled();
+
+      expect(
+        Array.from(
+          document.querySelectorAll('[data-slot="chat-note"]'),
+          wordsOf
+        )
+      ).toStrictEqual(notes);
+      // Why it ended is its own, for no one to read as an answer.
+      expect(document.body.textContent).not.toContain("No mail since");
+    }
+  );
+
   it("shows of a change to a routine only what becomes different, and keeps the card where the yes is refused, until a no", async () => {
     const was = {
       id: "routine-1",
@@ -3736,6 +3868,144 @@ describe("a chat's own page", () => {
     expect({ shown, asked }).toStrictEqual({
       shown: { said: ["The answer was cut off."], ways: ["Continue"] },
       asked: ["continueTurn chat-a openai/gpt-5"],
+    });
+  });
+
+  it("keeps the model picker in an empty box after a failed model or a cut-off answer that thought, and hides it otherwise", async () => {
+    const efforts: Record<string, ModelEfforts> = {
+      "openai/gpt-5": { levels: ["low", "medium", "high"], default: "high" },
+    };
+    const unmount = async () => {
+      act(() => {
+        root?.unmount();
+      });
+      await settled();
+      document.body.replaceChildren();
+      localStorage.clear();
+    };
+
+    // Normal finished answer: the empty box stays calm without the picker.
+    await opened(
+      "chat-done",
+      undefined,
+      endedAs({ text: "Paris.", end: "done" }, false),
+      undefined,
+      [],
+      undefined,
+      { efforts }
+    );
+    await endingShown();
+    const afterDone = modelButton()?.getAttribute("aria-label") ?? null;
+    await unmount();
+
+    // Failed answer: the empty box keeps the picker so another model can be picked.
+    const failedRun = await opened(
+      "chat-failed",
+      undefined,
+      endedAs({ end: "failed", failure: "model.failed" }, true),
+      undefined,
+      [],
+      undefined,
+      { efforts }
+    );
+    await endingShown();
+    const afterFailed = modelButton()?.getAttribute("aria-label") ?? null;
+    await act(async () => {
+      modelButton()?.click();
+      await Promise.resolve();
+    });
+    const mini = [...document.querySelectorAll('[role="menuitemradio"]')].find(
+      (each) => each.textContent?.startsWith("GPT-5-mini")
+    );
+    await act(async () => {
+      if (mini instanceof HTMLElement) {
+        mini.click();
+      }
+      await Promise.resolve();
+    });
+    act(() => {
+      buttonNamed("Continue")?.click();
+    });
+    await settled();
+    await unmount();
+
+    // Cut-off answer without thinking: no thinking level to lower, box stays calm.
+    await opened(
+      "chat-plain-cutoff",
+      undefined,
+      endedAs({ text: "Half", end: "cut_off" }, true),
+      undefined,
+      [],
+      undefined,
+      { efforts }
+    );
+    await endingShown();
+    const afterPlainCutOff = modelButton()?.getAttribute("aria-label") ?? null;
+    await unmount();
+
+    // Cut-off answer that thought: the empty box keeps the picker so thinking
+    // can be lowered before Continue.
+    const cutOffRun = await opened(
+      "chat-thought-cutoff",
+      undefined,
+      endedAs(
+        {
+          text: "Half",
+          end: "cut_off",
+          reasoning: { text: "Thought hard.", ms: 6000 },
+        },
+        true
+      ),
+      undefined,
+      [],
+      undefined,
+      { efforts }
+    );
+    await endingShown();
+    const afterThoughtCutOff =
+      modelButton()?.getAttribute("aria-label") ?? null;
+    await act(async () => {
+      modelButton()?.click();
+      await Promise.resolve();
+    });
+    const gpt5 = [
+      ...document.querySelectorAll('[data-slot="dropdown-menu-sub-trigger"]'),
+    ].find((each) => each.textContent?.startsWith("GPT-5"));
+    await act(async () => {
+      if (gpt5 instanceof HTMLElement) {
+        gpt5.click();
+      }
+      await Promise.resolve();
+    });
+    const low = [...document.querySelectorAll('[role="menuitemradio"]')].find(
+      (each) => each.textContent?.startsWith("Low")
+    );
+    await act(async () => {
+      if (low instanceof HTMLElement) {
+        low.click();
+      }
+      await Promise.resolve();
+    });
+    act(() => {
+      buttonNamed("Continue")?.click();
+    });
+    await settled();
+
+    expect({
+      afterDone,
+      afterFailed,
+      failedAsked: failedRun.asked,
+      afterPlainCutOff,
+      afterThoughtCutOff,
+      cutOffAsked: cutOffRun.asked,
+    }).toStrictEqual({
+      afterDone: null,
+      afterFailed: "Model: GPT-5, thinking high. Change model or thinking",
+      failedAsked: ["continueTurn chat-failed openai/gpt-5-mini"],
+      afterPlainCutOff: null,
+      afterThoughtCutOff:
+        "Model: GPT-5, thinking high. Change model or thinking",
+      cutOffAsked: ["continueTurn chat-thought-cutoff openai/gpt-5 low"],
     });
   });
 
@@ -4010,6 +4280,7 @@ const talk = async (
   core?: {
     taking?: () => Promise<void>;
     models?: readonly string[];
+    efforts?: Record<string, ModelEfforts>;
     soul?: () => Promise<Soul>;
   }
 ) => {
@@ -5066,5 +5337,132 @@ describe("a chat with a Soul", () => {
       times[4],
     ]);
     expect(wordsOf(shown.at(-1) ?? document.body)).toBe("Today 12:01 AM");
+  });
+
+  it("keeps the model picker hidden in a healthy Soul chat, but offers it in an empty box after a cut-off answer that thought", async () => {
+    const efforts: Record<string, ModelEfforts> = {
+      "openai/gpt-5": { levels: ["low", "medium", "high"], default: "high" },
+    };
+
+    // Healthy Soul chat: hidden at rest and while typing.
+    await talk("soul-healthy", twoTurns.slice(0, 2), {}, { efforts });
+    const healthyEmpty = modelButton()?.getAttribute("aria-label") ?? null;
+    await act(async () => {
+      const editor = box();
+      if (editor !== null) {
+        typeInPrompt(editor, "Drafting");
+      }
+      await Promise.resolve();
+    });
+    const healthyTyped = modelButton()?.getAttribute("aria-label") ?? null;
+    await leaves();
+
+    // Cut-off Soul answer without thinking: no thinking hint, picker stays hidden.
+    await talk(
+      "soul-plain-cutoff",
+      [
+        message(1, "user"),
+        {
+          id: 2,
+          role: "assistant",
+          text: "Half",
+          code: [],
+          tools: [],
+          end: "cut_off",
+          at: "2026-11-01T08:01:00.000Z",
+        },
+      ],
+      { cutOff: true },
+      { efforts }
+    );
+    const plainCutOffWords = wordsOf(threadLog());
+    const plainCutOffPicker = modelButton()?.getAttribute("aria-label") ?? null;
+    await leaves();
+
+    // Cut-off Soul answer that thought: shows the lower-thinking hint and keeps
+    // the picker available in the empty box so thinking can be lowered before Continue.
+    const cutOff = await talk(
+      "soul-thought-cutoff",
+      [
+        message(1, "user"),
+        {
+          id: 2,
+          role: "assistant",
+          text: "Half",
+          code: [],
+          tools: [],
+          end: "cut_off",
+          reasoning: { text: "Thought hard.", ms: 6000 },
+          at: "2026-11-01T08:01:00.000Z",
+        },
+      ],
+      { cutOff: true },
+      { efforts }
+    );
+    const thoughtCutOffWords = wordsOf(threadLog());
+    const thoughtCutOffPicker =
+      modelButton()?.getAttribute("aria-label") ?? null;
+    await act(async () => {
+      modelButton()?.click();
+      await Promise.resolve();
+    });
+    const gpt5 = [
+      ...document.querySelectorAll('[data-slot="dropdown-menu-sub-trigger"]'),
+    ].find((each) => each.textContent?.startsWith("GPT-5"));
+    await act(async () => {
+      if (gpt5 instanceof HTMLElement) {
+        gpt5.click();
+      }
+      await Promise.resolve();
+    });
+    const low = [...document.querySelectorAll('[role="menuitemradio"]')].find(
+      (each) => each.textContent?.startsWith("Low")
+    );
+    await act(async () => {
+      if (low instanceof HTMLElement) {
+        low.click();
+      }
+      await Promise.resolve();
+    });
+    act(() => {
+      buttonNamed("Continue")?.click();
+    });
+    await settled();
+
+    // Once the follow-up finishes cleanly, the Soul chat hides the picker again.
+    act(() => {
+      cutOff.push({
+        ...answering([]),
+        partial: null,
+        running: false,
+        binding: withAda,
+        waits: { at: 1, waiting: [], more: {}, refused: [] },
+        messages: [message(3, "assistant")],
+        cutOff: false,
+      });
+    });
+    await settled();
+    const afterRecovered = modelButton()?.getAttribute("aria-label") ?? null;
+
+    expect({
+      healthyEmpty,
+      healthyTyped,
+      plainCutOffHint: plainCutOffWords.includes("lower thinking"),
+      plainCutOffPicker,
+      thoughtCutOffHint: thoughtCutOffWords.includes("lower thinking"),
+      thoughtCutOffPicker,
+      asked: cutOff.asked,
+      afterRecovered,
+    }).toStrictEqual({
+      healthyEmpty: null,
+      healthyTyped: null,
+      plainCutOffHint: false,
+      plainCutOffPicker: null,
+      thoughtCutOffHint: true,
+      thoughtCutOffPicker:
+        "Model: GPT-5, thinking high. Change model or thinking",
+      asked: ["continueTurn soul-thought-cutoff openai/gpt-5 low"],
+      afterRecovered: null,
+    });
   });
 });

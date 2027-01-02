@@ -135,6 +135,30 @@ export interface DecisionView {
   };
 }
 
+/** The most decisions one page of those waiting holds: the latest. */
+export const listedDecisions = 50;
+
+/**
+ * Where a page of waiting decisions goes on: when its last one was opened,
+ * in milliseconds, and its ID. The next page holds those opened before it.
+ */
+export const decisionCursorSchema = z
+  .string()
+  .regex(/^\d{1,15}\.[\w-]{1,128}$/u);
+
+/**
+ * A page of the decisions waiting for a person: each shows what it asks
+ * about, up to tens of KB, so no answer of core's ever holds them all.
+ */
+export interface DecisionPage {
+  /** At most {@link listedDecisions}, latest first. */
+  items: DecisionView[];
+  /** Where the next page goes on; null at the last. */
+  next: string | null;
+  /** How many wait in all, on every page. */
+  total: number;
+}
+
 /** What a person answers. */
 export interface DecisionAnswerInput {
   approved: boolean;
@@ -175,12 +199,17 @@ export interface DecisionConfirmation {
  */
 export interface DecisionsApi {
   /**
-   * The open decisions the person may answer now, latest first: what waits
-   * for their answer (their inbox), an App's workflow's or an independent
-   * one's. Given `workflow`, only its, or its `run`'s, for someone with a
-   * role in it: anyone else is refused as for the workflow itself.
+   * A page of the open decisions the person may answer now, latest first:
+   * what waits for their answer (their inbox), an App's workflow's or an
+   * independent one's. Given `workflow`, only its, or its `run`'s, for
+   * someone with a role in it: anyone else is refused as for the workflow
+   * itself. `cursor` is the last page's `next`.
    */
-  waiting: (workflow?: string, run?: string) => Promise<DecisionView[]>;
+  waiting: (
+    workflow?: string,
+    run?: string,
+    cursor?: string
+  ) => Promise<DecisionPage>;
   /** A decision the person may answer. */
   get: (decision: string) => Promise<DecisionView>;
   /** What the person confirms before `answer` takes it. */

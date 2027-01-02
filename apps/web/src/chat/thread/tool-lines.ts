@@ -73,8 +73,10 @@ const toolKinds: Readonly<Record<LineToolName, StepKind>> = {
   teammateWrite: "write",
   listRoutines: "read",
   answerBefore: "read",
+  nothingNew: "read",
   proposeRoutine: "write",
   proposeNote: "write",
+  proposeName: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
@@ -203,6 +205,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       done ? t`Saved to memory` : t`Saving to memory`,
     proposeNote: (_input, done) =>
       done ? t`Asked what to keep` : t`Asking what to keep`,
+    proposeName: (_input, done) =>
+      done ? t`Asked about the new name` : t`Asking about the new name`,
     connectionsList: (_input, done) =>
       done ? t`Checked connected apps` : t`Checking connected apps`,
     connectionsSearch: (_input, done) =>
@@ -222,6 +226,10 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
         : t`Preparing custom MCP ${name}`;
     },
     proposeConnectApp: (input, done) => {
+      // They named none: it looks for their mail, calendar or files in any.
+      if (input.app === null) {
+        return done ? t`Checked connected apps` : t`Checking connected apps`;
+      }
       const app = fieldOf(input, "app");
       return done
         ? t`Checked ${app} in the catalog`
@@ -241,8 +249,10 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       done ? t`Checked routines` : t`Checking routines`,
     answerBefore: (_input, done) =>
       done ? t`Read the last answer` : t`Reading the last answer`,
+    nothingNew: (_input, done) =>
+      done ? t`Found nothing new` : t`Wrapping up`,
     proposeRoutine: (_input, done) =>
-      done ? t`Proposed a routine` : t`Proposing a routine`,
+      done ? t`Prepared a routine` : t`Preparing a routine`,
   };
 
   return ({ tool, input }, done) => {

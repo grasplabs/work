@@ -92,11 +92,8 @@ test("a builder publishes the draft a chat built from the App's workspace, which
 
     const page = await pageOf(builder);
     await page.goto(`/apps/${app.id}`);
-    // The changes only its builder sees, under the bar: Publish makes
-    // them the App's next version, for everyone it is shared with.
-    await expect(page.getByText(/^\d+ unpublished changes?$/u)).toBeVisible({
-      timeout: 20_000,
-    });
+    // The changes only its builder sees: Publish makes them the App's next
+    // version, for everyone it is shared with.
     await page
       .getByRole("button", { name: "Publish", exact: true })
       .filter({ visible: true })

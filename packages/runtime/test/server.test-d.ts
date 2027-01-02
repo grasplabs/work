@@ -7,7 +7,7 @@
 import { expectTypeOf } from "vite-plus/test";
 
 import type { Callable } from "../src/app/functions/function-references.ts";
-import { AppError, defineApp, binding } from "../src/app/index.ts";
+import { KnownError, defineApp, binding } from "../src/app/index.ts";
 import { defineSchema } from "../src/app/schema/define-schema.ts";
 import { defineTable } from "../src/app/schema/define-table.ts";
 import { serverModule } from "../src/app/server.ts";
@@ -120,7 +120,7 @@ const _update = mutation({
   handler: async (ctx, args) => {
     const previous = await ctx.db.get("notes", args.id);
     if (!previous) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     await ctx.db.patch("notes", args.id, {
       title: args.title,
@@ -128,7 +128,7 @@ const _update = mutation({
     });
     const updated = await ctx.db.get("notes", args.id);
     if (!updated) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     return updated;
   },

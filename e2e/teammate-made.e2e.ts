@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 
 import { test } from "./csp.ts";
 import { maySend, ownMailbox } from "./home-mail.ts";
+import { modelScripts, workTaken } from "./model-scripts.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 
@@ -33,11 +34,11 @@ const on = (page: Page) => {
   };
 };
 
-/** A teammate of `owner`’s own, asked to answer each of `customers`: where its work is. */
+/** A teammate of `owner`’s own, asked to answer each of `customers`: its ID and where its work is. */
 const teammateFor = async (
   owner: Person,
   customers: readonly { to: string; subject: string }[]
-): Promise<string> => {
+): Promise<{ id: string; work: string }> => {
   const { core, api } = apiOf(owner);
   try {
     const { teammateId, generation } = await api.teammates.create({
@@ -63,7 +64,7 @@ const teammateFor = async (
         key: randomUUID(),
       });
     }
-    return `/teammates?view=work&item=${teammateId}`;
+    return { id: teammateId, work: `/souls?view=work&item=${teammateId}` };
   } finally {
     core[Symbol.dispose]();
   }
@@ -106,62 +107,75 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   const page = await pageOf(member);
   const { main, press, field } = on(page);
 
-  // How a Soul comes into being is a film, which this run's machine draws too
-  // slowly: there are still pictures instead, from the first page on.
+  // Stephen moves on the first page, which this run's machine draws too
+  // slowly: there are still pictures instead.
   await page.emulateMedia({ reducedMotion: "reduce" });
   // Nobody yet but Stephen.
-  await page.goto("/teammates");
+  await page.goto("/souls");
   const line = main.getByRole("list", { name: "My Souls" });
   await main
     .getByRole("link", { name: "New Soul", exact: true })
     .first()
     .click();
-  // Only a name, and three answers in their own words.
-  await field("What shall we call your new Soul?").fill("Ada");
-  await page.keyboard.press("Enter");
-  const what = field("Ada it is. What should Ada do for you?");
-  await what.fill("Answers customer questions");
-  await what.press("Enter");
-  // On a phone with its keyboard open, what is asked can still be read.
+  // A name and a look are all it needs, on a phone as well.
   const window = page.viewportSize() ?? { width: 1280, height: 720 };
-  await page.setViewportSize({ width: 390, height: 500 });
-  const asked = main.locator("[data-said]").last();
-  await expect(asked).toBeInViewport({ ratio: 1 });
-  await expect(asked).toHaveCSS("opacity", "1");
-  await page.setViewportSize(window);
-  const how = field(
-    "How do you do that today? Tell it as you would to a new colleague."
-  );
-  await how.fill("Short and friendly");
-  await how.press("Enter");
-  const last = field("One last thing. When should Ada ask you first?");
-  await expect(last).toBeVisible();
-  await last.fill("When a date is asked for");
-  await last.press("Enter");
-  await expect(
-    main.getByText("Hi, I’m Ada. I answer customer questions.").first()
-  ).toBeVisible({ timeout: 30_000 });
-  await page.emulateMedia({ reducedMotion: null });
-  // It goes on in Ada's own chat, and what was said to make it is gone.
+  await page.setViewportSize({ width: 390, height: 700 });
+  const dialog = page.getByRole("dialog", { name: "New Soul" });
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Ada");
+  await dialog.getByRole("radio", { name: "Cloud" }).check();
+  const create = dialog.getByRole("button", { name: "Create", exact: true });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await create.click();
+  // Its own chat opens, where it says hello and asks what to help with.
   await expect(page).toHaveURL(/chats\//u, { timeout: 30_000 });
-  await expect(field("Message Ada…")).toBeVisible();
-  await expect(main.getByText("Short and friendly")).toBeHidden();
-  // What to begin with is what its own playbook is for.
+  await page.setViewportSize(window);
+  await page.emulateMedia({ reducedMotion: null });
+  await expect(main.getByText(/I’m Ada 👋$/u)).toBeVisible();
   await expect(
-    main.getByRole("button", {
-      name: "Show me what you’d write when somebody wants to change their subscription",
-    })
+    main.getByText("What would you like me to help with most?")
   ).toBeVisible();
+  const answer = main.getByRole("radio", {
+    name: modelScripts.takesWork.opener,
+  });
+  await expect(answer).toBeEnabled();
+  // The box takes any other answer.
+  const message = field("Message Ada…");
+  await message.fill("Can you help with a subscription transfer?");
+  await expect(message).toHaveText(
+    "Can you help with a subscription transfer?"
+  );
+  await message.fill("");
+  await expect(message).toHaveText("");
+  // One press is its work from then on, and it starts on it at once.
+  await answer.click();
+  await expect(main.getByText(workTaken.said)).toBeVisible({ timeout: 30_000 });
+  // In that same answer, each app that connects its mail, by core's catalog.
+  const connect = (name: string) =>
+    main.getByRole("button", { name: `Connect ${name}`, exact: true });
+  const google = connect("Google Workspace");
+  await expect(connect("Microsoft 365")).toBeVisible();
+  await expect(google).toBeVisible();
+  // A press signs them in from here. Google can't be here, as this company has
+  // none: its card says so, in a chat they never left.
+  await google.click();
+  await expect(
+    main.getByText("Grasp can't connect or change this service right now.")
+  ).toBeVisible();
+  await expect(google).toBeEnabled();
+  await expect(page).toHaveURL(/chats\//u);
   // Behind its name: what it does, how it works, and the way to its own page.
   await press("About Ada");
-  await expect(page.getByText("When a date is asked for").last()).toBeVisible();
   await page.getByRole("link", { name: "Open Ada’s page" }).click();
-  await expect(page).toHaveURL(/teammates\?item=tm_/u);
-  // Its playbook is a whole one, written from those answers.
-  await expect(main.getByText("Meanwhile answer the rest")).toBeVisible();
-  // It is given work in its chat, by a press on it anywhere.
+  await expect(page).toHaveURL(/souls\?item=tm_/u);
+  await expect(main.getByText(workTaken.role).first()).toBeVisible();
+  // Its chat opens by a press on it anywhere, as it was.
   await main.getByRole("button", { name: "Chat with Ada" }).click();
   await expect(page).toHaveURL(/chats\//u);
+  await page.reload();
+  await expect(
+    main.getByText("What would you like me to help with most?")
+  ).toBeVisible();
+  await expect(main.getByText(workTaken.said)).toBeVisible();
   await main.getByRole("link", { name: "Back to Souls" }).click();
   await expect(line.getByRole("link", { name: /^Ada/u })).toBeVisible();
 
@@ -170,22 +184,23 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     to: "buyer@example.com",
     subject: "Subscription transfer",
   });
-  const ada = `/teammates?view=work&item=${item}`;
+  const ada = `/souls?view=work&item=${item}`;
   // Everyone sees everyone's, and another may be called Ada: a try before this one's.
-  const hers = page.locator(`a[href*="${item}"]`);
+  const hers = line.locator(`a[href*="${item}"]`);
   await page.goto(ada);
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
   // It names itself in the address, for a bookmark to find it again.
   await expect(page).toHaveURL(/draft=tmdraft_/u);
+  // A link from before the page moved leads on to the same work.
+  await page.goto(ada.replace("/souls", "/teammates"));
+  await expect(field("The reply")).toHaveValue(reply);
+  await expect(page).toHaveURL(new RegExp(`/souls\\?.*${item}`, "u"));
 
   // Home has the same draft, by its customer and subject. What is written
   // in it there is what is copied.
-  await page.goto("/teammates");
+  await page.goto("/souls");
   await expect(
-    line.getByRole("link", { name: "Ada, 1 ready for you" })
-  ).toBeVisible();
-  await expect(
-    main.getByRole("link", { name: "Subscription transfer", exact: true })
+    line.getByRole("link", { name: "Ada, 1 ready for you" }).and(hers)
   ).toBeVisible();
   await page.goto("/inbox");
   await main.getByRole("link", { name: "Subscription transfer" }).click();
@@ -239,22 +254,19 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
   await press("Dismiss");
   await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
-  await page.goto("/teammates");
-  await expect(line.getByRole("link", { name: /^Ada/u })).toBeVisible();
+  await page.goto("/souls");
+  await expect(hers).toBeVisible();
   // Where the window is too low for the whole page, it scrolls.
   await page.setViewportSize({ width: 390, height: 400 });
-  const name = main
-    .getByRole("heading", { name: "Ada", exact: true })
-    .filter({ has: hers });
-  await name.scrollIntoViewIfNeeded();
-  await expect(name).toBeInViewport({ ratio: 1 });
+  await hers.scrollIntoViewIfNeeded();
+  await expect(hers).toBeInViewport({ ratio: 1 });
 });
 
 test("an owner sends a reply from their own mailbox and takes it back, and a link to a customer who is gone shows no one else's", async ({
   pageOf,
 }) => {
   const { sender } = peopleIn("teammateMade");
-  const bea = await teammateFor(sender, [
+  const { id: beaId, work: bea } = await teammateFor(sender, [
     { to: "buyer@example.com", subject: "Subscription transfer" },
     { to: "other@example.com", subject: "Another customer" },
   ]);
@@ -262,16 +274,29 @@ test("an owner sends a reply from their own mailbox and takes it back, and a lin
   const { main, press, field } = on(page);
 
   // Both replies are ready to check. The links to the first: its teammate's, and Home's.
-  await page.goto("/teammates");
-  const first = main.getByRole("link", {
+  const line = main.getByRole("list", { name: "My Souls" });
+  await page.goto("/souls");
+  await expect(
+    line
+      .getByRole("link", { name: "Bea, 2 ready for you" })
+      .and(line.locator(`a[href*="${beaId}"]`))
+  ).toBeVisible({ timeout: 30_000 });
+  await page.goto(bea);
+  await expect(page).toHaveURL(/draft=tmdraft_/u);
+  const transfer = main.getByRole("button", {
+    name: /Subscription transfer/u,
+  });
+  const heading = main.getByRole("heading", {
     name: "Subscription transfer",
     exact: true,
   });
-  await expect(first).toBeVisible({ timeout: 30_000 });
-  await expect(
-    main.getByRole("link", { name: "Another customer", exact: true })
-  ).toBeVisible({ timeout: 30_000 });
-  const theirs = await first.evaluate((link: HTMLAnchorElement) => link.href);
+  await expect(transfer.or(heading)).toBeVisible();
+  if (await transfer.isVisible()) {
+    await transfer.click();
+  }
+  await expect(heading).toBeVisible();
+  await expect(page).toHaveURL(/draft=tmdraft_/u);
+  const theirs = page.url();
   await page.goto("/inbox");
   await main.getByRole("link", { name: "Subscription transfer" }).click();
   await expect(page).toHaveURL(/inbox\?item=/u);

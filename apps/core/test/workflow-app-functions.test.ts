@@ -872,14 +872,14 @@ export const list = query({
 
   it("fails as the host refused it, an attempt gone mid-call included, and as the App failed otherwise", async () => {
     const source = withFiles(notes(), {
-      "server/failing.ts": `import { AppError, v } from "@grasp-os/sdk/app";
+      "server/failing.ts": `import { KnownError, v } from "@grasp-os/sdk/app";
 import { mutation } from "@server/_generated/server";
 
 export const fail = mutation({
   args: {},
   returns: v.null(),
   handler: async () => {
-    throw new AppError("note.refused", "No notes today.");
+    throw new KnownError("note.refused", "No notes today.");
   },
 });
 `,

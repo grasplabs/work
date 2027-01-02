@@ -19,7 +19,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
+import { announce, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { motionVars, ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { SmilePlusIcon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
@@ -34,7 +34,8 @@ import { rated } from "../chat-watch.ts";
 // rating (`chats.rate`). The button among the answer's actions opens the
 // six at hand; More puts every emoji in their place. The one chosen stands
 // beside the actions, or on the corner of the bubble of a Soul's answer
-// (talk-bubble.tsx), and a press on it takes it back.
+// (talk-bubble.tsx), and a press on it takes it back. What a Soul puts on what
+// the person wrote stands on that bubble's corner the same way, and only shows.
 
 /** Every emoji in `locale`, and the grid that shows them. */
 const loadEmoji = async (locale: string) => {
@@ -105,6 +106,8 @@ const styles = stylex.create({
     insetInlineStart: `calc(100% - ${bubbleCorner.inside} - ${cornerHalf})`,
     marginInlineStart: 0,
   },
+  // Under files sent without a word, which have no bubble: at their end.
+  under: { alignSelf: "flex-end" },
   // Where it only shows: as large as its button, with nothing to press.
   kept: {
     position: "relative",
@@ -345,6 +348,60 @@ export const ReactionPicker = ({
   );
 };
 
+/** A reaction that only shows, `said` to those who hear the page. */
+const Kept = ({
+  corner,
+  emoji,
+  said,
+}: {
+  corner: boolean;
+  emoji: string;
+  said: string;
+}) => (
+  <span {...stylex.props(styles.kept, corner && styles.keptCorner)}>
+    <Glyph emoji={emoji} small />
+    <span {...stylex.props(visuallyHidden)}>{said}</span>
+  </span>
+);
+
+/**
+ * The emoji the Soul `name` put on what the person wrote: on its bubble's
+ * corner, or under its files. Said as it comes, as the log says no answer came
+ * that is only this; never as an earlier chat is opened, whose rows may go by
+ * the IDs of the last one's: key it by its chat.
+ */
+export const SoulReaction = ({
+  corner = false,
+  name,
+  value,
+}: {
+  /** Whether it stands on its bubble's corner. */
+  corner?: boolean;
+  name: string | undefined;
+  /** None until it puts one there. */
+  value: string | undefined;
+}) => {
+  const { t } = useLingui();
+  const names = useReactionNames();
+  const soul = name ?? "Grasp";
+  const reaction = names[value ?? ""] ?? value;
+  const said = t`${soul} reacted with ${reaction}`;
+  const last = useRef(value);
+  useEffect(() => {
+    if (last.current !== value) {
+      last.current = value;
+      if (value !== undefined) {
+        announce(said);
+      }
+    }
+  }, [said, value]);
+  return value === undefined ? null : (
+    <span {...stylex.props(styles.own, corner ? styles.corner : styles.under)}>
+      <Kept corner={corner} emoji={value} said={said} />
+    </span>
+  );
+};
+
 /**
  * The person's own reaction, beside an answer's actions: a press takes it
  * back, or it only shows, where nothing can (no `onRemove`).
@@ -387,12 +444,7 @@ export const OwnReaction = ({
       )}
     >
       {onRemove === undefined ? (
-        <span {...stylex.props(styles.kept, corner && styles.keptCorner)}>
-          <Glyph emoji={shown} small />
-          <span {...stylex.props(visuallyHidden)}>
-            {t`Your reaction, ${name}`}
-          </span>
-        </span>
+        <Kept corner={corner} emoji={shown} said={t`Your reaction, ${name}`} />
       ) : (
         <Button
           aria-label={t`Remove your reaction, ${name}`}

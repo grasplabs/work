@@ -49,8 +49,9 @@ export const readAloneName = "readAlone" satisfies DedicatedToolName;
  */
 export const listRoutinesName = "listRoutines" satisfies DedicatedToolName;
 export const proposeRoutineName = "proposeRoutine" satisfies DedicatedToolName;
-/** And the tool of a routine's own turn, for what it answered the time before. */
+/** And the tools of a routine's own turn: for what it answered the time before, and to end without an answer. */
 export const answerBeforeName = "answerBefore" satisfies DedicatedToolName;
+export const nothingNewName = "nothingNew" satisfies DedicatedToolName;
 
 /**
  * The tool that asks another Soul of the person's for a part of the work
@@ -62,6 +63,8 @@ export const askSoulName = "askSoul" satisfies DedicatedToolName;
  * (chat/teammate-notes.ts).
  */
 export const proposeNoteName = "proposeNote" satisfies DedicatedToolName;
+/** The tool by which a Soul proposes another name for itself (chat/teammate-name.ts). */
+export const proposeNameName = "proposeName" satisfies DedicatedToolName;
 
 /**
  * The tool by which a turn in Plan mode writes its plan of a change to an
@@ -70,18 +73,41 @@ export const proposeNoteName = "proposeNote" satisfies DedicatedToolName;
  */
 export const writeAppPlanName = "writeAppPlan";
 
-/**
- * The tools of work that takes a while (task.ts): the steps it
- * shows as it does them, and the document it ends in.
- */
+/** The tool of work that takes a while (task.ts): the steps it shows as it does them. */
 export const showStepsName = "showSteps";
+
+/**
+ * The tools of what the agent writes for its person to keep or pass on
+ * (documents.ts): a document or slides, a spreadsheet, a change to one, and
+ * reading one again.
+ */
 export const writeDocumentName = "writeDocument";
+export const writeSheetName = "writeSheet";
+export const changeDocumentName = "changeDocument";
+export const readDocumentName = "readDocument";
+
+/** The entry that withholds results from the model (chat-agent.ts `withhold`): pi's edits alone, nothing shown. */
+export const withheldKind = "grasp.withheld";
+
+/** The tools whose call is work for the person to see: words beside one are a progress note. */
+export const taskToolNames: ReadonlySet<string> = new Set([
+  showStepsName,
+  writeDocumentName,
+  writeSheetName,
+  changeDocumentName,
+]);
 
 /**
  * The tool that proposes a Soul (propose-soul.ts): the chat shows its
  * call as a card with a yes, never as a line.
  */
 export const proposeSoulName = "proposeSoul";
+
+/**
+ * The tool by which a Soul puts an emoji on what its person wrote
+ * (react.ts): the chat shows it there, never as a line.
+ */
+export const reactName = "react";
 
 /** Has a Soul answer a mail pasted in its chat (chat/teammate-tools.ts). */
 export const teammateWriteName = "teammateWrite" satisfies DedicatedToolName;

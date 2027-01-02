@@ -48,6 +48,7 @@ import { useMinute } from "../hooks/use-minute.ts";
 import { useRequestStands, useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { GetSoul, WhiteButton } from "./get-soul.tsx";
+import { useRoleWords } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
@@ -264,18 +265,14 @@ const useAbilities = (
   const jobFoot = earlier ? (
     <Link
       search={{ item: teammateId, view: "work" }}
-      to="/teammates"
+      to="/souls"
       {...stylex.props(look.small, styles.plainLink, focusRingText)}
     >
       <Trans>See earlier work</Trans>
     </Link>
   ) : undefined;
   const lines: Line[] = [
-    {
-      id: "job",
-      ...job,
-      foot: jobFoot,
-    },
+    ...(role === "" ? [] : [{ id: "job", ...job, foot: jobFoot }]),
     {
       id: "chat",
       name: t`Think along in a chat`,
@@ -405,7 +402,7 @@ const Working = ({
               <Link
                 aria-label={t`Open ${subject}`}
                 search={{ item: teammateId, draft: draftId }}
-                to="/teammates"
+                to="/souls"
               >
                 <Trans>Open</Trans>
               </Link>
@@ -431,7 +428,7 @@ const Working = ({
     } else if (moreThreads) {
       more = (
         <Button asChild size="sm" style={styles.start} variant="outline">
-          <Link search={{ item: teammateId, view: "work" }} to="/teammates">
+          <Link search={{ item: teammateId, view: "work" }} to="/souls">
             <Trans>See all work</Trans>
           </Link>
         </Button>
@@ -540,7 +537,7 @@ const Now = ({
     <p {...stylex.props(styles.none, styles.note)}>
       <Link
         search={{ item: teammateId, draft: first.draftId }}
-        to="/teammates"
+        to="/souls"
         {...stylex.props(styles.plainLink, styles.onStage, focusRingText)}
       >
         {more ? (
@@ -595,6 +592,7 @@ export const SoulPage = ({
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
   const does = useDoes(teammate);
+  const roleWords = useRoleWords();
   const knows = useKnows(teammate, playbook, playbookUnread);
   const abilities = useAbilities(teammate, earlier, playbook);
   const routines = useRoutines(teammate);
@@ -607,7 +605,7 @@ export const SoulPage = ({
   );
   const talks = canBeAsked(teammate);
   const seesWork = rights.includes("threads");
-  const about = shared?.description ?? role;
+  const about = shared?.description ?? roleWords(role);
   return (
     <div {...stylex.props(styles.whole)}>
       <SoulStage
@@ -620,7 +618,7 @@ export const SoulPage = ({
                   aria-label={t`Back to Souls`}
                   // Whoever sees its work has it among their own.
                   search={seesWork ? {} : { view: "company" }}
-                  to="/teammates"
+                  to="/souls"
                 >
                   {words}
                 </Link>

@@ -12,8 +12,7 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // An App's settings besides its code: its name and description, who answers
-// for it, whom it is made for, the business process it serves, and the
-// connectors added to it by hand. What could go wrong: someone without the
+// for it, whom it is made for, and the connectors added to it by hand. What could go wrong: someone without the
 // right changes them (a user of the App, someone it isn't shared with);
 // someone answers for it who can't open it, or isn't in the organization;
 // it is made for a team or person who isn't the organization's; naming who
@@ -502,66 +501,6 @@ describe("whom an App is made for", slow, () => {
     expect({ refused, audience }).toStrictEqual({
       refused: "app.conflict",
       audience: null,
-    });
-  });
-});
-
-describe("the business process an App serves", slow, () => {
-  it("is set and cleared by its builders, shown to everyone who opens it, audited, and only one of the list", async () => {
-    const [owner, builder, user] = await Promise.all([
-      personApi("builder"),
-      personApi("builder"),
-      personApi("user"),
-    ]);
-    const app = await newApp(owner);
-    await share(owner, app, builder, "builder");
-    await share(owner, app, user, "user");
-
-    const before = await user.api.apps.get(app);
-    const set = await auditedDuring(
-      async () => await builder.api.apps.update(app, { process: "o2c" })
-    );
-    const listed = await user.api.apps.list();
-    const unchanged = await auditedDuring(
-      async () => await owner.api.apps.update(app, { process: "o2c" })
-    );
-    const refused = {
-      user: await outcome(user.api.apps.update(app, { process: "p2p" })),
-      unknown: await outcome(
-        // @ts-expect-error: a process the list doesn't hold, as a client could ask
-        owner.api.apps.update(app, { process: "x2y" })
-      ),
-    };
-    const cleared = await auditedDuring(
-      async () => await owner.api.apps.update(app, { process: null })
-    );
-    const after = await user.api.apps.get(app);
-
-    expect({
-      before: before.process,
-      listed: listed.find(({ id }) => id === app)?.process,
-      audited: said([...set, ...cleared]),
-      unchanged: unchanged.length,
-      refused,
-      after: after.process,
-    }).toStrictEqual({
-      before: null,
-      listed: "o2c",
-      audited: [
-        {
-          action: "app.updated",
-          actor: { type: "person", userId: builder.userId },
-          detail: { process: "o2c", previousProcess: null },
-        },
-        {
-          action: "app.updated",
-          actor: { type: "person", userId: owner.userId },
-          detail: { process: null, previousProcess: "o2c" },
-        },
-      ],
-      unchanged: 0,
-      refused: { user: "role.forbidden", unknown: "app.invalid" },
-      after: null,
     });
   });
 });

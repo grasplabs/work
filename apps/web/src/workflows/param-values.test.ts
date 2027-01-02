@@ -221,19 +221,28 @@ describe("a workflow parameter's field", () => {
     });
   });
 
-  it("takes a newer revision as it may without overwriting another's change", () => {
-    const base = { text: "4", checked: false, revision: 1 };
-    const sameValue = { text: "4", checked: false, revision: 2 };
-    const otherValue = { text: "7", checked: false, revision: 2 };
+  it("takes a newer revision, or another default at the same one, as it may without overwriting another's change or what is typed", () => {
+    const base = { text: "4", checked: false, set: false, revision: 1 };
+    const sameValue = { ...base, revision: 2 };
+    const otherValue = { ...base, text: "7", set: true, revision: 2 };
+    const otherDefault = { ...base, text: "7" };
+    // A switch on by default, and that same value saved.
+    const onByDefault = { text: "true", checked: true, set: false };
+    const savedOn = { ...onByDefault, set: true };
     expect({
-      sameRevision: nextFieldBase(
+      same: nextFieldBase(
         base,
-        { ...otherValue, revision: 1 },
-        {
-          edited: false,
-          sensitive: false,
-        }
+        { ...base },
+        { edited: false, sensitive: false }
       ),
+      untouchedDefault: nextFieldBase(base, otherDefault, {
+        edited: false,
+        sensitive: false,
+      }),
+      editedDefault: nextFieldBase(base, otherDefault, {
+        edited: true,
+        sensitive: false,
+      }),
       untouched: nextFieldBase(base, otherValue, {
         edited: false,
         sensitive: false,
@@ -250,8 +259,21 @@ describe("a workflow parameter's field", () => {
         edited: true,
         sensitive: true,
       }),
+      editedPinned: nextFieldBase(
+        { ...onByDefault, revision: 1 },
+        { ...savedOn, revision: 2 },
+        { edited: true, sensitive: false }
+      ),
+      editedReset: nextFieldBase(
+        { ...savedOn, revision: 1 },
+        { ...onByDefault, revision: 2 },
+        { edited: true, sensitive: false }
+      ),
     }).toStrictEqual({
-      sameRevision: { base, refill: false },
+      same: { base, refill: false },
+      // A version published since has another default: shown where untouched.
+      untouchedDefault: { base: otherDefault, refill: true },
+      editedDefault: { base: otherDefault, refill: false },
       // Shows the new value, at its revision.
       untouched: { base: otherValue, refill: true },
       // Keeps what is typed, at the newer revision: nothing changed it.
@@ -259,6 +281,9 @@ describe("a workflow parameter's field", () => {
       // Keeps the revision it read: its save is refused as a conflict.
       editedChanged: { base, refill: false },
       editedSensitive: { base, refill: false },
+      // Saving the value a default shows is a change, as is taking it back.
+      editedPinned: { base: { ...onByDefault, revision: 1 }, refill: false },
+      editedReset: { base: { ...savedOn, revision: 1 }, refill: false },
     });
   });
 });

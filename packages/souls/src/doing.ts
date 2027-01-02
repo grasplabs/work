@@ -18,8 +18,27 @@ const clasp: Run = (t, p) => {
   p.squash = (p.squash ?? 0) - 0.01 * on;
 };
 acts.clasp ??= { long: 2.9, feeling: "shy", run: clasp };
+// The least it does, for one of many: it blinks, or something beside it catches its eye.
+acts.blink ??= {
+  long: 0.2,
+  run: (_, __, me) => {
+    me.at(0, me.blink);
+  },
+};
+const glance: Run = (t, p, me) => {
+  const eyes = span(t, 0, 0.06, 1.2, 1.26);
+  const head = span(t, 0.05, 0.42, 1.24, 1.8);
+  p.gazeX = (p.gazeX ?? 0) + 0.34 * me.side * eyes;
+  p.yaw = (p.yaw ?? 0) + 0.32 * me.side * head;
+  p.roll = (p.roll ?? 0) - 0.05 * me.side * head;
+  me.at(0, me.blink);
+  me.at(1.22, me.blink);
+};
+acts.glance ??= { long: 1.8, run: glance };
 export type ActName =
+  | "blink"
   | "clasp"
+  | "glance"
   | "look"
   | "nod"
   | "show"

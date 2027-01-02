@@ -612,7 +612,6 @@ export const createFromBlueprint = async (
     responsibleId: null,
     audienceType: null,
     audienceId: null,
-    process: null,
     blueprint: blueprint.id,
     // Not live, as any new App, until its builders publish it.
     currentVersion: null,
@@ -661,7 +660,6 @@ export const createFromBlueprint = async (
       responsibleId: sql<string | null>`NULL`.as("responsible_id"),
       audienceType: sql<"person" | "team" | null>`NULL`.as("audience_type"),
       audienceId: sql<string | null>`NULL`.as("audience_id"),
-      process: sql<string | null>`NULL`.as("process"),
       blueprint: sql<string | null>`${appRow.blueprint}`.as("blueprint"),
       currentVersion: sql<number | null>`${appRow.currentVersion}`.as(
         "current_version"

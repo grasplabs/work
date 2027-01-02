@@ -71,7 +71,7 @@ export const noteFields = {
 };
 `,
       "server/notes.ts": `import {
-  AppError,
+  KnownError,
   paginationOptionsValidator,
   paginationResultValidator,
   v,
@@ -109,7 +109,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const previous = await ctx.db.get("notes", args.id);
     if (!previous) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     await ctx.db.patch(
       "notes",
@@ -118,7 +118,7 @@ export const update = mutation({
     );
     const updated = await ctx.db.get("notes", args.id);
     if (!updated) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     return updated;
   },
@@ -191,7 +191,7 @@ export const closed = query({
   args: {},
   returns: v.null(),
   handler: () => {
-    throw new AppError("notes.closed", "Notes are closed.", { reason: "maintenance" });
+    throw new KnownError("notes.closed", "Notes are closed.", { reason: "maintenance" });
   },
 });
 
@@ -290,7 +290,7 @@ export const recover = action({
       await ctx.runQuery(closed, {});
       return "open";
     } catch (error) {
-      if (error instanceof AppError) {
+      if (error instanceof KnownError) {
         return \`recovered from \${error.code}\`;
       }
       throw error;
@@ -507,7 +507,7 @@ describe("an App's functions", { timeout: 120_000 }, () => {
     expect(
       valueOf(await call(notes, notes.owner, "notes.tryBadCursor", {}))
     ).toBe("refused");
-    // A nested domain failure, caught as the SDK's own AppError.
+    // A nested domain failure, caught as the SDK's own KnownError.
     expect(valueOf(await call(notes, notes.owner, "notes.recover", {}))).toBe(
       "recovered from notes.closed"
     );
@@ -1003,7 +1003,7 @@ const diceFiles: TestApp = testApp(
     },
   },
   {
-    "server/dice.ts": `import { AppError, v } from "@grasp-os/sdk/app";
+    "server/dice.ts": `import { KnownError, v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 const heldRandom = Math.random;
@@ -1206,7 +1206,7 @@ export const roll = mutation({
   handler: async (ctx) => {
     await ctx.db.query("rolls").take(1);
     const read = await twice();
-    throw new AppError("dice.rolled", "Rolled.", {
+    throw new KnownError("dice.rolled", "Rolled.", {
       ...read,
       nested: [await ctx.runQuery(sample, {}), await ctx.runQuery(sample, {})],
       unseeded: await unseeded(),
@@ -1500,7 +1500,7 @@ const titlesFiles: TestApp = testApp(
     },
   },
   {
-    "server/titles.ts": `import { AppError, v } from "@grasp-os/sdk/app";
+    "server/titles.ts": `import { KnownError, v } from "@grasp-os/sdk/app";
 import { internalQuery, mutation, query } from "@server/_generated/server";
 
 export const tally = internalQuery({
@@ -1518,7 +1518,7 @@ export const addCounted = mutation({
     const held = await ctx.db.query("titles").take(100);
     await ctx.runQuery(tally, {});
     if (held.some((row) => row.title === args.title)) {
-      throw new AppError("title.taken", "That title is taken.");
+      throw new KnownError("title.taken", "That title is taken.");
     }
     return await ctx.db.insert("titles", args);
   },
@@ -1530,7 +1530,7 @@ export const add = mutation({
   handler: async (ctx, args) => {
     const held = await ctx.db.query("titles").take(100);
     if (held.some((row) => row.title === args.title)) {
-      throw new AppError("title.taken", "That title is taken.");
+      throw new KnownError("title.taken", "That title is taken.");
     }
     return await ctx.db.insert("titles", args);
   },

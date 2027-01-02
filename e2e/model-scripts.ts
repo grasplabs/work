@@ -290,6 +290,12 @@ export const reviewTask = {
 /** What the agent says once both were declined (`plansReview`). */
 export const reviewDeclined = "Neither was added.";
 
+/** What a new Soul makes of the work it is given, and says of it. */
+export const workTaken = {
+  role: "Email helper",
+  said: "Connect your mail here, then I can pick out what needs an answer today.",
+} as const;
+
 /** An answer with each kind of block Markdown draws beyond words (`answersInBlocks`). */
 const inBlocks = [
   "Here is the quarter at a glance.",
@@ -335,7 +341,116 @@ const request = await tools.buildResolveDependencies({ app: ${JSON.stringify(rea
   ],
 });
 
+/** What the agent writes for its person (`writesDocuments`): each title, and the change to the first. */
+export const documentsWritten = {
+  plan: "Opening the Utrecht office",
+  budget: "Utrecht office budget",
+  slides: "Utrecht office for the team",
+  changed: "The opening is a week later, on 12 March",
+};
+
+const officePlan = `# Opening the Utrecht office
+
+We open on **5 March 2027** with twelve desks. The lease is signed, and the network is the one thing that can still hold us up.
+
+## What happens when
+
+| Week | What | Who |
+| --- | --- | --- |
+| 1 | Walls and floor | Kantoorbouw |
+| 2 | Network and meeting room | IT |
+| 3 | Desks, plants, signs | Facilities |
+
+## What we still decide
+
+1. Who gets a fixed desk.
+2. Whether visitors may park in the garage.
+
+> The network needs three weeks' notice, so it is ordered first.
+
+## Costs
+
+The whole move comes to [amount from the budget], about half of it for the network.`;
+
+const officeSlides = `# We open in Utrecht on 5 March
+
+- Twelve desks and one meeting room
+- Two minutes from the station
+
+Notes:
+Start with the date: it is what everybody asks.
+
+---
+
+# The network decides the date
+
+| Week | What |
+| --- | --- |
+| 1 | Walls and floor |
+| 2 | Network |
+| 3 | Desks |
+
+---
+
+# Tell us what you need
+
+- A fixed desk, or a place for the day
+- A parking space`;
+
 export const modelScripts = {
+  /** The agent writes a document, a spreadsheet and slides, then changes the first. */
+  writesDocuments: {
+    opener: "Write up our move to Utrecht, with a budget and slides.",
+    replies: [
+      calls("write-1", "writeDocument", {
+        title: documentsWritten.plan,
+        markdown: officePlan,
+        format: "word",
+        language: "en",
+      }),
+      calls("write-2", "writeSheet", {
+        title: documentsWritten.budget,
+        tabs: [
+          {
+            name: "Budget",
+            columns: [
+              { name: "What" },
+              { name: "Pieces", type: "number" },
+              { name: "Each", type: "money", currency: "EUR" },
+              { name: "Total", type: "money", currency: "EUR" },
+            ],
+            rows: [
+              ["Desks", 12, 420, { formula: "B2*C2" }],
+              ["Network", 1, 5200, { formula: "B3*C3" }],
+              ["Signs", 3, 180, { formula: "B4*C4" }],
+              ["Total", null, null, { formula: "SUM(D2:D4)" }],
+            ],
+            total: true,
+          },
+          {
+            name: "Suppliers",
+            columns: [{ name: "Who" }, { name: "For" }],
+            rows: [["Kantoorbouw", "Walls and floor"]],
+          },
+        ],
+      }),
+      calls("write-3", "writeDocument", {
+        title: documentsWritten.slides,
+        markdown: officeSlides,
+        format: "powerpoint",
+        language: "en",
+      }),
+      says(
+        "The plan, the budget and three slides are ready. The move comes to €10,780, about half of it for the network. Check who gets a fixed desk, and fill in the amount under Costs."
+      ),
+      calls("write-4", "changeDocument", {
+        title: documentsWritten.plan,
+        changed: documentsWritten.changed,
+        edits: [{ find: "5 March 2027", replace: "12 March 2027" }],
+      }),
+      says("The opening is now on 12 March. Nothing else changed."),
+    ],
+  },
   /**
    * A long answer, given while the person was away: taller than the
    * window, so the reader opens at the question and reads down.
@@ -683,6 +798,17 @@ const workflow = ${JSON.stringify(readIn(said, besideWorkflow))};
       says(orderCheckSaid.changed),
     ],
   },
+  /**
+   * A new Soul told what it is for, by a press on the first answer it offers:
+   * it keeps that as its work. Which cards show with it is core's to say.
+   */
+  takesWork: {
+    opener: "Keep up with my email",
+    replies: [
+      calls("takeswork", "proposeConnectApp", { service: "email", app: null }),
+      says(workTaken.said),
+    ],
+  },
 } as const satisfies Record<string, ModelScript>;
 
 const textPartSchema = z.object({ type: z.literal("text"), text: z.string() });
@@ -766,6 +892,28 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
     : undefined;
 
 /**
+ * How core's decision on what a new Soul is for begins its instructions
+ * (core's chat/teammate-work.ts).
+ */
+const workCheckOpening = "You decide whether one message gives ";
+
+/** That decision: only what opens `takesWork` gives it any. */
+export const workCheck = (body: unknown): Answer | undefined => {
+  const asked = JSON.stringify(body) ?? "";
+  return asked.includes(workCheckOpening)
+    ? says(
+        JSON.stringify({
+          theirs: true,
+          work: asked.includes(modelScripts.takesWork.opener),
+          beside: "",
+          role: workTaken.role,
+          starter: "answers",
+        })
+      )
+    : undefined;
+};
+
+/**
  * The scripted answer to a provider request's `body`: the next of the
  * replies of the script its chat opened with, by the words its person
  * opened it with alone. Only an agent's turn has
@@ -789,24 +937,6 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
         lines: [],
         uncounted: [],
         noReplyReason: null,
-      })
-    );
-  }
-
-  if (JSON.stringify(body)?.includes("You set up a new Soul")) {
-    return says(
-      JSON.stringify({
-        role: "Customer questions",
-        starter: "answers",
-        playbook: [
-          "I answer customer questions. Quotes I leave to others.",
-          "- Write short and friendly.",
-          "- Ask me first when a date is asked for. Meanwhile answer the rest.",
-          "## Use when somebody wants to change their subscription",
-          "1. Ask which subscription it is.",
-          "## Good to know",
-          "- Which subscriptions there are:",
-        ].join("\n"),
       })
     );
   }

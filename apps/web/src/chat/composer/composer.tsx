@@ -42,7 +42,7 @@ import {
   WrenchIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -52,16 +52,19 @@ import type { TokenInputController } from "@ui-sdk/react/token-input";
 import { createTriggerMenuController } from "@ui-sdk/react/trigger-menu";
 import type { TriggerMenuController } from "@ui-sdk/react/trigger-menu";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useAdmin } from "../../hooks/use-admin.ts";
-import { useNarrow } from "../../hooks/use-narrow.ts";
 import { loadVoiceHill } from "../../voice/voice-hill-load.ts";
 import { askedWords, fileMediaType, TrayFiles } from "../chat-files.tsx";
 import type { CardFile } from "../chat-files.tsx";
+import { ownSide } from "../chat-soul.stylex.ts";
 import { promptStatusOf } from "../chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "../chat-states.ts";
 import { ConnectAiProvider } from "../connect-ai-provider.tsx";
+import { AboutInBox } from "../documents/about-file.tsx";
+import type { AboutFile } from "../documents/about-file.tsx";
+import { takesPointer } from "../over-log.tsx";
 import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
 import { choiceLines } from "./choice-lines-styles.ts";
@@ -86,11 +89,11 @@ import { quoteOf, withQuote } from "./quote.ts";
 import { QuotedInBox } from "./quoted.tsx";
 
 // Where a question is written, on Damsko's PromptInput: a capsule, one
-// 48px row, that opens into a card once the words take more than their
+// 44px row, that opens into a card once the words take more than their
 // line (or Shift+Enter), and closes to the row again once they fit. At its
 // start the + menu (files or photos, also pasted or dropped; a mention); at
-// its end the model that answers, by its short name, quiet, whose menu
-// lists the models, each that thinks with how hard in a submenu beside it
+// its end, once something is typed, the model that answers, by its short
+// name, quiet, whose menu lists the models, each that thinks with how hard in a submenu beside it
 // (model-picker.tsx); then the microphone, a quiet round button that
 // dictates (dictation.ts), there in every state, out of use with why where
 // the box can't; then one circle: Send, pale green while nothing is typed
@@ -98,14 +101,11 @@ import { QuotedInBox } from "./quoted.tsx";
 // (its status from the chat: chat/chat-states.ts), and what the page adds. Each
 // keeps its place whatever the state: nothing at the end moves. While a
 // dictation runs, Damsko's bar takes the row, its microphone (mute) where
-// the microphone stood and Done in the circle's place. Docked beside a
-// page the words have the width to themselves and the controls a row under
-// them, all together at its start, with Send alone at its end. While Grasp
-// answers the box still takes a question, which core queues for it
+// the microphone stood and Done in the circle's place. It is the same box
+// wherever it stands, docked beside a page too. While Grasp answers the box still takes a question, which core queues for it
 // (`ChatsApi.send`): once something is typed or attached, Send takes
 // Stop's place and sends it; stopping waits until the box is empty again,
-// as no key stops an answer. On a phone the model shows only once something is typed, so
-// the placeholder keeps its room, as on #2503. `/` invokes skills and `@` adds
+// as no key stops an answer. `/` invokes skills and `@` adds
 // context, each from a panel that rises out of the box (mention-panel.tsx). The text is the page's (use-ask.ts):
 // the box follows it, and tells it each change. Files are the page's too:
 // whatever is picked, pasted or dropped is handed to it, which checks each
@@ -123,16 +123,51 @@ const styles = stylex.create({
   },
   modeLabel: { fontSize: font.textXs },
   chevron: { width: space["3"], height: space["3"] },
-  // Docked, the tools take the room Send leaves, and the model's name is
-  // what gives way in it.
-  footerStart: { flexBasis: 0, flexGrow: 1 },
-  // Send with nothing to send, in the green of the person's own bubble: the
-  // names Damsko draws its pale blue with, for Send alone.
+  // The box's filled button, Send or a dictation's Done: green, and in a chat
+  // with a Soul the colour of the person's own bubbles there. Set on the row
+  // they stand in alone: the dialogs the box opens keep the page's own.
+  foot: {
+    display: "contents",
+    "--damsko-primary": ownSide.fill,
+    "--damsko-primary-hover": ownSide.hover,
+    "--damsko-primary-active": ownSide.press,
+    "--damsko-primary-foreground": ownSide.ink,
+    "--damsko-primary-disabled": ownSide.off,
+    "--damsko-primary-foreground-disabled": ownSide.offInk,
+    "--damsko-primary-light": ownSide.light,
+    "--damsko-primary-light-hover": ownSide.lightHover,
+    "--damsko-primary-light-press": ownSide.lightPress,
+    "--damsko-bevel-ink": ownSide.edge,
+    "--damsko-bevel-ink-hover": ownSide.edgeHover,
+    "--damsko-bevel-ink-press": ownSide.edgePress,
+  },
+  // Send with nothing to send, pale in that colour: the names Damsko draws
+  // its pale blue with, for Send alone.
   send: {
     display: "contents",
     "--damsko-info-subtle": colors.bubbleTinted,
-    "--damsko-info": colors.mintDeep,
+    "--damsko-info": ownSide.quietInk,
   },
+  // Over an open document: a card from the start, its words on a line of
+  // their own, in the same round as what it stands in, its lines as close as
+  // the capsule's. It lies flat in that card, with a line lighter than the
+  // card's own, also while someone writes in it.
+  card: {
+    display: "contents",
+    pointerEvents: "auto",
+    "--damsko-prompt-input-radius": "16px",
+    "--damsko-shadow-color-soft": "transparent",
+    "--damsko-bevel-muted-border": colors.borderStrongColor,
+    "--damsko-prompt-input-border-focus": colors.border,
+    "--damsko-control-sm": size.controlXs,
+  },
+  cardAbout: {
+    marginBlockStart: `calc(-1 * ${space["1"]})`,
+    marginInline: `calc(-1 * ${space["1"]})`,
+    marginBlockEnd: `calc(-1 * ${space["2"]})`,
+  },
+  cardBody: { marginInline: `calc(-1 * ${space["1"]})` },
+  cardFoot: { marginBlockStart: space["2"] },
   planIcon: { display: "inline-flex", color: colors.mint },
 });
 
@@ -374,12 +409,10 @@ const Microphone = ({
 };
 
 /**
- * The capsule's tools: at the start the + menu; at the end what answers,
- * the microphone, then Send (or Stop) and what the page adds. In one row
- * the text stands between the two; on a phone what answers shows only
- * once something is typed, as #2503's bar has it. In a row of their own
- * under the text, what answers and the microphone follow the + menu, and
- * the end is Send's.
+ * The capsule's tools: at the start the + menu; at the end what answers
+ * (only once something is typed or the model or thinking level needs changing,
+ * so the box is calm at rest and its placeholder keeps its room), the
+ * microphone, then Send (or Stop) and what the page adds.
  */
 const BoxTools = ({
   before,
@@ -387,8 +420,8 @@ const BoxTools = ({
   onMention,
   plan,
   modeDisabled,
-  compact,
   typed,
+  showModel = false,
   answerer,
   speech,
   unavailable,
@@ -404,9 +437,8 @@ const BoxTools = ({
   /** Plan mode, in an App's chat. */
   plan: BoxPlan | undefined;
   modeDisabled: boolean;
-  compact: boolean;
-  /** Something is typed: in one row on a phone, what answers shows only then. */
   typed: boolean;
+  showModel: boolean | undefined;
   answerer: ReactNode;
   speech: PromptInputSpeechButtonProps | undefined;
   /** Why the box can't dictate now. */
@@ -418,47 +450,33 @@ const BoxTools = ({
    */
   status: PromptStatus;
   children: ReactNode;
-}) => {
-  // In one row on a phone, what answers folds away at rest, so the
-  // placeholder keeps its room, as #2503's row does.
-  const phone = useNarrow();
-  const folded = compact && phone && !typed;
-  const microphone = <Microphone speech={speech} unavailable={unavailable} />;
-  return (
-    <>
-      <PromptInputTools
-        style={
-          !compact && before === undefined ? styles.footerStart : undefined
-        }
-      >
-        {attaches || onMention !== undefined ? (
-          <AddMenu attaches={attaches} onMention={onMention} />
-        ) : null}
-        {plan === undefined ? null : (
-          <ModeMenu plan={plan} disabled={modeDisabled || plan.disabled} />
-        )}
-        {compact ? null : answerer}
-        {compact ? null : microphone}
-      </PromptInputTools>
-      <PromptInputTools align="end">
-        {before}
-        {compact && !folded ? answerer : null}
-        {compact ? microphone : null}
-        <span {...stylex.props(styles.send)}>
-          <PromptInputSubmit
-            status={status}
-            {...(stop === undefined ? {} : { onStop: stop })}
-          />
-        </span>
-        {children}
-      </PromptInputTools>
-    </>
-  );
-};
+}) => (
+  <>
+    <PromptInputTools>
+      {attaches || onMention !== undefined ? (
+        <AddMenu attaches={attaches} onMention={onMention} />
+      ) : null}
+      {plan === undefined ? null : (
+        <ModeMenu plan={plan} disabled={modeDisabled || plan.disabled} />
+      )}
+    </PromptInputTools>
+    <PromptInputTools align="end">
+      {before}
+      {typed || showModel ? answerer : null}
+      <Microphone speech={speech} unavailable={unavailable} />
+      <span {...stylex.props(styles.send)}>
+        <PromptInputSubmit
+          status={status}
+          {...(stop === undefined ? {} : { onStop: stop })}
+        />
+      </span>
+      {children}
+    </PromptInputTools>
+  </>
+);
 
 /** The model to answer with, to pick. */
 const modelPicker = ({
-  inFooter,
   plan,
   before,
   models,
@@ -472,7 +490,6 @@ const modelPicker = ({
   effort,
   onEffort,
 }: {
-  inFooter: boolean;
   plan: BoxPlan | undefined;
   /** What the page puts in the row too. */
   before: ReactNode;
@@ -499,7 +516,6 @@ const modelPicker = ({
   model !== undefined &&
   onModel !== undefined ? (
     <ModelPicker
-      inFooter={inFooter}
       credential={credential}
       crowded={plan !== undefined || before !== undefined}
       effort={effort}
@@ -570,10 +586,11 @@ export const NoModelNotice = ({
   );
 
 /**
- * Over the words in the box: the words of an answer it asks about, then
+ * Over the words in the box: the document it is about, the words of an answer it asks about, then
  * the files; neither to be taken out while the question is on its way.
  */
 const overWords = ({
+  about,
   files,
   quote,
   busy,
@@ -581,6 +598,7 @@ const overWords = ({
   onRemoveQuote,
   toWords,
 }: {
+  about: AboutFile | undefined;
   files: readonly CardFile[];
   quote: string | undefined;
   busy: boolean;
@@ -589,8 +607,11 @@ const overWords = ({
   /** Puts the cursor in the words, once what held the focus is taken out. */
   toWords: () => void;
 }) =>
-  files.length === 0 && quote === undefined ? null : (
-    <PromptInputHeader>
+  files.length === 0 && quote === undefined && about === undefined ? null : (
+    <PromptInputHeader style={about !== undefined && styles.cardAbout}>
+      {about === undefined ? null : (
+        <AboutInBox about={about} onWords={toWords} />
+      )}
       {quote === undefined ? null : (
         <QuotedInBox
           onRemove={
@@ -999,6 +1020,31 @@ const statusesOf = ({
   };
 };
 
+/** The words' place in the box, and that of its tools. */
+const BoxWords = ({
+  card,
+  ...words
+}: { card: boolean | undefined } & ComponentProps<
+  typeof PromptInputTextarea
+>) => (
+  <PromptInputBody style={card === true && styles.cardBody}>
+    <PromptInputTextarea {...words} />
+  </PromptInputBody>
+);
+const BoxFoot = ({
+  card,
+  children,
+}: {
+  card: boolean | undefined;
+  children: ReactNode;
+}) => (
+  <div {...stylex.props(styles.foot)}>
+    <PromptInputFooter style={card === true && styles.cardFoot}>
+      {children}
+    </PromptInputFooter>
+  </div>
+);
+
 /** The box to ask in. Controlled: the page keeps the text and the model. */
 export const Composer = ({
   text: whole,
@@ -1014,6 +1060,7 @@ export const Composer = ({
   model,
   credential,
   onModel,
+  showModel,
   efforts = noEfforts,
   effort,
   onEffort,
@@ -1028,7 +1075,6 @@ export const Composer = ({
   reconnecting = false,
   onSend,
   onStop,
-  compact = true,
   dictates = true,
   label,
   placeholder,
@@ -1042,6 +1088,8 @@ export const Composer = ({
   onAttach,
   onRemoveFile,
   plan,
+  card,
+  about,
   style,
 }: {
   text: string;
@@ -1068,6 +1116,8 @@ export const Composer = ({
   model?: string;
   credential?: ChatQuestionCredential;
   onModel?: (model: string, credential?: ChatQuestionCredential) => void;
+  /** Show the model selector while nothing is typed: after a model failure, or a cut-off answer whose thinking level can be lowered. */
+  showModel?: boolean;
   /**
    * The efforts each of `models` takes (`chats.offered()`), the one the
    * question names, and what picks a model at an effort; none for a model
@@ -1101,12 +1151,6 @@ export const Composer = ({
   onSend: (question: string) => void;
   /** Stops the answer being written; only where one can be. */
   onStop?: () => void;
-  /**
-   * The capsule: one row, its tools, the text and Send side by side,
-   * opening into a card once the words take more than their line.
-   * Without it, the card at every length.
-   */
-  compact?: boolean;
   /** Whether it is in sight: it offers dictation then, and takes what is pasted beside it. */
   dictates?: boolean;
   /** What the box is called; "Your question" without it. */
@@ -1129,6 +1173,10 @@ export const Composer = ({
   onRemoveFile?: (id: string) => void;
   /** Plan mode: only in an App's chat, where the box turns it on and off. */
   plan?: BoxPlan;
+  /** A card from the start, its words over its tools: where it stands over an open document. */
+  card?: boolean;
+  /** The open document the question is about. */
+  about?: AboutFile | undefined;
   /** Layout only: where the box sits and how wide it is (Damsko's PromptInput's own width at most, by default). */
   style?: LayoutStyle;
 }) => {
@@ -1199,7 +1247,6 @@ export const Composer = ({
     failed: failed !== undefined,
   });
   const answerer = modelPicker({
-    inFooter: !compact,
     plan,
     before,
     credential,
@@ -1219,21 +1266,21 @@ export const Composer = ({
   // nothing else (no-provider-box.tsx).
   if (noProvider) {
     return (
-      <>
+      <div {...stylex.props(takesPointer)}>
         <NoProviderBox
           personal={personalUnavailable === true}
           canConnect={canConnect}
           {...layout}
         />
         {before}
-      </>
+      </div>
     );
   }
   return (
-    <>
+    <div {...stylex.props(takesPointer, card === true && styles.card)}>
       <PromptInput
         accent={light}
-        compact={compact}
+        compact={card !== true}
         controller={controller}
         codec={boxCodec}
         onFiles={(chosen, insert) => {
@@ -1267,6 +1314,7 @@ export const Composer = ({
       >
         {trayOver(subject, offer)}
         {overWords({
+          about,
           files,
           quote,
           busy,
@@ -1284,22 +1332,21 @@ export const Composer = ({
         {note === undefined ? null : (
           <PromptInputNote action={note.action}>{note.words}</PromptInputNote>
         )}
-        <PromptInputBody>
-          <PromptInputTextarea
-            aria-label={label ?? t`Your question`}
-            {...(placeholder === undefined ? {} : { placeholder })}
-          />
-        </PromptInputBody>
-        <PromptInputFooter>
+        <BoxWords
+          card={card}
+          aria-label={label ?? t`Your question`}
+          {...(placeholder === undefined ? {} : { placeholder })}
+        />
+        <BoxFoot card={card}>
           <BoxTools
             before={before}
             answerer={answerer}
             typed={typed}
+            showModel={showModel}
             onMention={mentionFrom(mentioning, controller, menu, words)}
             plan={plan}
             modeDisabled={!dictates || busy}
             attaches={onAttach !== undefined}
-            compact={compact}
             speech={dictation.speech}
             unavailable={dictation.unavailable}
             // Stop lets a held question go; else it stops the answer, where one can be.
@@ -1308,12 +1355,12 @@ export const Composer = ({
           >
             {children}
           </BoxTools>
-        </PromptInputFooter>
+        </BoxFoot>
       </PromptInput>
       {/* Beside the form, so nothing pressed in it sends the question. */}
       {mentioning ? (
         <MentionPanel chatId={chatId} controller={controller} menu={menu} />
       ) : null}
-    </>
+    </div>
   );
 };

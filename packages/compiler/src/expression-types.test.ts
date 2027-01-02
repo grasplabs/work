@@ -1,6 +1,8 @@
 /* oxlint-disable no-template-curly-in-string -- expressions are JavaScript source, template literals among them */
 
+import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import {
+  expressionTypeRequest,
   brainEntityType,
   brainMemoryType,
   brainTypes,
@@ -10,6 +12,7 @@ import {
   filesTypes,
   runFileType,
 } from "@grasp-os/workflow-schema/expression-scope";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { baselineKitTypes } from "../build-harness.ts";
@@ -72,6 +75,43 @@ const placesOf = (
   );
 
 describe("type-checking a workflow's expressions", () => {
+  it("checks collected fields in callbacks and requires a guard for a skipped loop", () => {
+    const checked = checkWorkflow({
+      $schema: workflowSchemaUrl,
+      steps: [
+        {
+          id: "invoices",
+          type: "forEach",
+          items: { $expr: "[1, 2]" },
+          if: { $expr: "true" },
+          do: [],
+          collect: { total: { $expr: "item" } },
+        },
+        {
+          id: "report",
+          type: "value",
+          value: {
+            valid: { $expr: "invoices?.map((x) => x.total)" },
+            typo: { $expr: "invoices?.map((x) => x.amount)" },
+            skipped: { $expr: "invoices.length" },
+          },
+        },
+      ],
+    });
+    if (!checked.ok) {
+      throw new Error(JSON.stringify(checked.problems));
+    }
+    const request = expressionTypeRequest(checked.workflow, () => {});
+    const { expressions } = typed(request.scope, request.expressions);
+    expect(expressions["/steps/1/value/valid"]).toStrictEqual([]);
+    expect(expressions["/steps/1/value/typo"]).toMatchObject([
+      { code: "TS2339" },
+    ]);
+    expect(expressions["/steps/1/value/skipped"]).toMatchObject([
+      { code: "TS18047" },
+    ]);
+  });
+
   it("checks each expression under every guard around it that passes the subset, however many expressions share them", () => {
     const guards = [
       "extract !== undefined",
@@ -106,6 +146,97 @@ describe("type-checking a workflow's expressions", () => {
       again: [],
       dropped: [{ code: "TS18048", line: 1, column: 1 }],
       wrong: [{ code: "TS2339", line: 1, column: 34 }],
+    });
+  });
+
+  it("infers the value returned by each built-in and list or text operation", () => {
+    const sources = [
+      'String(args.lines.length).padStart(4, "0").padEnd(6).replace("0", "1").replaceAll("1", "2").lastIndexOf("1").toFixed(0)',
+      'args.lines.flatMap((line, index) => line.tags.slice(index)).toSorted().toReversed().lastIndexOf("x").toFixed()',
+      "args.lines.map(line => line.tags).flat().map(tag => tag.trim())",
+      "args.lines.toSorted((a, b) => a.amount - b.amount).reduce((sum, line, index) => sum + line.amount * index, 0).toFixed(2)",
+      "Math.max(Math.min(Math.abs(-1), Math.trunc(3.2)), Math.ceil(2), Math.floor(3), Math.round(Number(args.customer))).toFixed()",
+      "Object.keys(args).map(key => key.trim())",
+      "Object.values({ count: 2 }).map(value => value.toFixed())",
+      'Object.entries({ name: "x" }).map(entry => entry[0].trim())',
+      "Array.isArray(args.lines) && Boolean(args.customer)",
+      "Date.parse(args.customer).toFixed() + Date.UTC(2026, 1, 2, 3, 4, 5, 6).toFixed()",
+    ];
+    const checks = Object.fromEntries(
+      sources.map((source) => [source, { source }])
+    );
+    const { request } = expressionTypeCheck(scope, checks);
+    if (request === undefined) {
+      throw new Error("No expressions to check.");
+    }
+    // Check both the plain and method-read forms before diagnostics are filtered.
+    expect(
+      typeCheck(tsrs, kitTypesOf({}, {}), request).diagnostics
+    ).toStrictEqual([]);
+    expect(check(checks).expressions).toStrictEqual(
+      Object.fromEntries(sources.map((source) => [source, []]))
+    );
+  });
+
+  it("keeps element and accumulator types on readonly workflow lists", () => {
+    const { expressions } = typed(
+      {
+        ...scope,
+        args: "{ groups: ReadonlyArray<readonly number[]>; amounts: readonly number[] }",
+      },
+      {
+        sorted: {
+          source:
+            "args.amounts.toSorted((a, b) => a - b).toReversed().map(n => n.toFixed())",
+        },
+        flattened: { source: "args.groups.flat().map(n => n.toFixed())" },
+        mapped: {
+          source:
+            "args.groups.flatMap(group => group).lastIndexOf(1).toFixed()",
+        },
+        total: {
+          source:
+            "args.amounts.reduce((sum, n, i, all) => sum + n / all.length, 0).toFixed()",
+        },
+        last: { source: "args.amounts.lastIndexOf(3).toFixed()" },
+      }
+    );
+    expect(expressions).toStrictEqual({
+      sorted: [],
+      flattened: [],
+      mapped: [],
+      total: [],
+      last: [],
+    });
+  });
+
+  it("refuses uncalled methods, invalid comparators and wrong result types", () => {
+    const { expressions } = check({
+      text: { source: "args.customer.replace" },
+      list: { source: "args.lines.toSorted" },
+      global: { source: "Math.round" },
+      comparison: {
+        source: "args.lines.toSorted((a, b) => a.amount > b.amount)",
+      },
+      sum: {
+        source: "args.lines.reduce((sum, line) => sum + line.amount, 0).trim()",
+      },
+      date: { source: "Date.parse(args.customer).trim()" },
+    });
+    expect(
+      Object.fromEntries(
+        Object.entries(expressions).map(([key, errors]) => [
+          key,
+          errors[0]?.code,
+        ])
+      )
+    ).toStrictEqual({
+      text: "expression.method",
+      list: "expression.method",
+      global: "expression.global",
+      comparison: "TS2345",
+      sum: "TS2339",
+      date: "TS2339",
     });
   });
 

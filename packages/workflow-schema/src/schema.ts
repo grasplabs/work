@@ -2,9 +2,9 @@ import { compactDescriptorZod } from "@grasp-os/runtime/host";
 import type { Duration } from "@grasp-os/runtime/workflow";
 import { decisionLimits } from "@grasp-os/shared/decisions";
 import {
-  appErrorCodeMaxLength,
-  appErrorCodePattern,
-  appErrorMessageMaxLength,
+  knownErrorCodeMaxLength,
+  knownErrorCodePattern,
+  knownErrorMessageMaxLength,
   functionPathMaxLength,
   resourceAliasPattern,
 } from "@grasp-os/shared/function-limits";
@@ -141,9 +141,9 @@ const prototypeNames: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
-/** An `AppError` code, as `AppError` takes one. */
-const errorCode = text({ max: appErrorCodeMaxLength }).refine(
-  matching(appErrorCodePattern.source),
+/** A `KnownError` code, as `KnownError` takes one. */
+const errorCode = text({ max: knownErrorCodeMaxLength }).refine(
+  matching(knownErrorCodePattern.source),
   refusing({
     code: "workflow.invalid_name",
     message: "Not an error code.",
@@ -646,7 +646,7 @@ const raiseStep = stepBase.extend({
   type: z.literal("raise"),
   error: z.strictObject({
     code: errorCode,
-    message: text({ min: 1, max: appErrorMessageMaxLength }),
+    message: text({ min: 1, max: knownErrorMessageMaxLength }),
     details: details.optional(),
   }),
 });
@@ -671,6 +671,7 @@ const forEachStep = stepBase.extend({
   items: expression,
   /** Goes on to each next item only while this holds. */
   while: expression.optional(),
+  collect: value.optional(),
   get do(): z.ZodArray<z.ZodPipe<typeof knownType, typeof step>> {
     // oxlint-disable-next-line no-use-before-define -- a list of steps holds steps
     return steps;
@@ -709,7 +710,7 @@ const ifStep = stepBase.extend({
 });
 
 /**
- * A try's catch: takes a failure of its `code` (an `AppError` code: the
+ * A try's catch: takes a failure of its `code` (a `KnownError` code: the
  * platform's, such as `connect.rate_limited`, or one the workflow
  * raises), any when it names none, and only while its `when` holds.
  */
@@ -1000,8 +1001,8 @@ export type DecideStep = z.infer<typeof decideStep>;
 
 /**
  * Runs `do` for each of `items`, one item at a time, in order: `item` is
- * in scope in its steps and in `while`. A step inside it is read only by
- * the steps after it in the same item.
+ * in scope in its steps and in `while`. Optional `collect` reads the item
+ * and its steps' results after `do` and gives the loop an ordered list.
  *
  * Every item visited counts toward the run's loop limit, even if none
  * of its steps run. Steps have their own ceiling (forEachDescription).
@@ -1044,7 +1045,7 @@ export type Retry = z.infer<typeof retry>;
 export type TryStep = z.infer<typeof tryStep>;
 
 /**
- * Fails the run with the workflow's own `AppError`, which a catch may
+ * Fails the run with the workflow's own `KnownError`, which a catch may
  * take: its `code` in a namespace of the workflow's own
  * (`invoice.rejected`), never one of the platform's.
  */

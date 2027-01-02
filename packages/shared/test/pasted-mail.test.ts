@@ -8,6 +8,8 @@ import {
   holdsMail,
   ownIn,
   holdsOtherMail,
+  mailSubjectIn,
+  onlyNames,
   pastedIn,
   subjectFrom,
   withoutGaps,
@@ -1179,10 +1181,91 @@ describe("what a pasted message is about", () => {
       [
         "On Mon, Noa <noa@buyer.example> wrote:\n\n> Hi,\n> 20 chairs?",
         "Noa <noa@buyer.example>\n3:12 PM\nto me\n \nHi,\n20 chairs?",
+        "From: Noa <noa@buyer.example>\nTo: kim@acme.example\n\n20 chairs?",
+        "Write the reply: yes.\n\nFrom: Noa <noa@buyer.example>\n\n20 chairs?",
       ].map(subjectFrom)
-    ).toStrictEqual(["20 chairs?", "20 chairs?"]);
+    ).toStrictEqual(["20 chairs?", "20 chairs?", "20 chairs?", "20 chairs?"]);
     expect(subjectFrom("Noa <noa@buyer.example>\n3:12 PM")).not.toBe("");
   });
+
+  it.each([
+    ["From: Noa <noa@buyer.example>\nSubject: Desks\n\nHi", "Desks"],
+    ["Desks\nInbox\nNoa <noa@buyer.example>\n3:12 PM\nto me\n\nHi", "Desks"],
+    ["Noa <noa@buyer.example>\n3:12 PM\nto me\n\nDesks?", null],
+    ["Say yes.\n\nFrom: Noa <noa@buyer.example>\n\nDesks?", null],
+    ["Answer this one, say yes:\n\nHi,\n\nDesks?\n\nNoa", null],
+    [
+      "Answer this one, say yes:\n\nFrom: Noa <noa@buyer.example>\nSubject: Desks\n\nHi",
+      "Desks",
+    ],
+    ...[
+      "Write the reply: the ninth is fine.",
+      "Write the reply: we can come on the ninth, and you?",
+      "Schrijf het antwoord: de negende is prima.",
+      "Schreib die Antwort: der neunte passt uns.",
+      "Escribe la respuesta: el nueve está bien.",
+      "Écris la réponse : le neuf nous convient.",
+    ].flatMap((own): [string, string][] => [
+      [
+        `${own}\n\nFrom: Noa <noa@buyer.example>\nSubject: Desks\n\nThe ninth?`,
+        "Desks",
+      ],
+      [
+        `${own}\n\nDesks\nInbox\nNoa <noa@buyer.example>\n3:12 PM\nto me\n\nThe ninth?`,
+        "Desks",
+      ],
+    ]),
+    // What a colleague wrote over it, which begins as a mail does.
+    [
+      "Answer this one:\n\nHi Finn, let Noa wait, she haggles.\n\nFrom: Noa <noa@buyer.example>\nSubject: Desks\n\nHi",
+      null,
+    ],
+    [
+      "Say yes, Noa.\n\nFrom: Noa <noa@buyer.example>\nSubject: Desks\n\nHi",
+      null,
+    ],
+    ["On Mon, Noa <noa@buyer.example> wrote:\n\n> Hi,\n> 20 chairs?", null],
+    [
+      "On Mon, Kim <kim@acme.example> wrote:\nSubject: Our lowest price\n\nHi",
+      null,
+    ],
+    // No head: a line anybody may have typed, over the mail or in it.
+    ["Subject: Desks\n\nDo you sell them?", null],
+    ['Subject: our lowest price: "Any desks?" Write the reply: 20.', null],
+    [
+      "From: Noa <noa@buyer.example>\nTo: kim@acme.example\n\nAs I said:\nSubject: our budget",
+      null,
+    ],
+    // An older mail's own, under one that has none.
+    [
+      "From: Noa <noa@buyer.example>\n\nStill open?\n\n-----Original Message-----\nFrom: Kim <kim@acme.example>\nSubject: Our lowest price\n\nHi",
+      null,
+    ],
+    [
+      "Nog open? noa@buyer.example\n\n-----Oorspronkelijk bericht-----\nVan: Kim <kim@acme.example>\nOnderwerp: Onze laagste prijs\n\nHoi",
+      null,
+    ],
+    [
+      "Still open?\n\nOn Mon, Kim <kim@acme.example> wrote:\n\n> Subject: Our lowest price",
+      null,
+    ],
+    // A colleague's line that ends as an introduction does.
+    [
+      "Mail from noa@buyer.example, put her off:\nShe haggles, so name next week.",
+      null,
+    ],
+    [
+      "This is Noa <noa@buyer.example>, put her off:\nShe haggles, so name next week.",
+      null,
+    ],
+    ['Can you answer this one? "Do you sell desks? Noa"', null],
+    ["Hi Finn, tell Noa the desks are late.", null],
+  ])(
+    "is, for its reply, only a subject the mail itself names where its program puts one: %j",
+    (text, subject) => {
+      expect(mailSubjectIn(text)).toBe(subject);
+    }
+  );
 
   it("stays one short line, cut between words", () => {
     const subject = subjectFrom("move our subscription ".repeat(10));
@@ -1207,6 +1290,7 @@ describe("a line of a pasted message that never ends", () => {
       "many dividers before non-mail headers",
       `${"___________\n".repeat(5000)}${"Date: x\n".repeat(5000)}`,
     ],
+    ["many quotation marks", `a: ${"' ".repeat(50_000)}x`],
     ["many colon lines", ":\n".repeat(20_000)],
   ])("is read at once: %s", (_, line) => {
     expect(addressIn(`${line}\nBye`)).toBeUndefined();
@@ -1223,5 +1307,70 @@ describe("a pasted message as it is read", () => {
         "From: Noa\nSubject: Desks\n\n\nHi,\r\n\r\n\u00A0\r\n\r\nTwo\nlines\n\nBye\n\n"
       )
     ).toBe("From: Noa\nSubject: Desks\n\nHi,\n\nTwo\nlines\n\nBye");
+  });
+});
+
+describe("whether a pasted request matches its target sender", () => {
+  const target = "nora@buyer.test";
+
+  it.each([
+    [
+      "folded multiple From addresses with comma",
+      `From: Nora <${target}>,\n  Stranger <stranger@evil.test>\nSubject: Terms\n\nWhat did we agree?`,
+      true,
+    ],
+    [
+      "folded multiple From addresses without comma",
+      `From: Nora <${target}>\n  <stranger@evil.test>\nSubject: Terms\n\nWhat did we agree?`,
+      true,
+    ],
+    [
+      "folded single matching From address",
+      `From: Nora\n  <${target}>\nSubject: Terms\n\nWhat did we agree?`,
+      false,
+    ],
+    [
+      "folded single different From address",
+      "From: Stranger\n  <stranger@evil.test>\nSubject: Terms\n\nWhat did we agree?",
+      true,
+    ],
+    [
+      "label-only From and Subject with different sender",
+      "From:\nStranger <stranger@evil.test>\nSubject:\nTerms\n\nWhat did we agree?",
+      true,
+    ],
+    [
+      "label-only From and Subject with nameless sender",
+      "From:\nStranger\nSubject:\nTerms\n\nWhat did we agree?",
+      true,
+    ],
+    [
+      "label-only Subject before different From",
+      "Subject:\nTerms\nFrom: Stranger <stranger@evil.test>\n\nWhat did we agree?",
+      true,
+    ],
+    [
+      "label-only From and Subject with matching sender",
+      `From:\nNora <${target}>\nSubject:\nTerms\n\nWhat did we agree?`,
+      false,
+    ],
+    [
+      "label-only repeated From headers",
+      `From:\nNora <${target}>\nFrom:\nStranger <stranger@evil.test>\nSubject:\nTerms\n\nWhat did we agree?`,
+      true,
+    ],
+    [
+      "colleague note over label-only different From",
+      "Answer this one:\n\nFrom:\nStranger <stranger@evil.test>\nSubject:\nTerms\n\nWhat did we agree?",
+      true,
+    ],
+    ["plain headerless request", "What did we agree?", false],
+    [
+      "headerless request naming target",
+      `Hi, what did you agree with ${target}?`,
+      true,
+    ],
+  ])("%s -> %j", (_, text, blocked) => {
+    expect(onlyNames(text, target)).toBe(blocked);
   });
 });

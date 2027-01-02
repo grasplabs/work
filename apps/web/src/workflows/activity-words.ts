@@ -22,33 +22,56 @@ export interface Names {
 export const personOf = (names: Names, userId: string): string =>
   names.people.get(userId) ?? i18n._(msg`Someone else`);
 
-/** One line of activity, in a whole sentence. */
-export const activityText = (row: WorkflowActivity, names: Names): string => {
+/**
+ * Each published version's label, `YY.MM.N`, by its number, as History
+ * names it; undefined where the versions couldn't be read.
+ */
+export type VersionLabels = ReadonlyMap<number, string> | undefined;
+
+/**
+ * A version as people call it everywhere, its label; its number where it
+ * has none, or the labels couldn't be read.
+ */
+export const versionName = (labels: VersionLabels, version: number): string =>
+  labels?.get(version) ?? String(version);
+
+/** One line of activity, in a whole sentence, its version by its label. */
+export const activityText = (
+  row: WorkflowActivity,
+  names: Names,
+  labels: VersionLabels
+): string => {
+  const version = versionName(labels, row.version);
   if (row.kind === "version") {
     const person = personOf(names, row.by);
-    const { version } = row;
     return i18n._(msg`${person} published version ${version}`);
   }
   if (row.kind === "binding") {
     const person = personOf(names, row.by);
-    const { alias, version } = row;
+    const { alias } = row;
     return row.change === "approved"
       ? i18n._(msg`${person} approved ${alias} for version ${version}`)
       : i18n._(msg`${person} revoked ${alias} for version ${version}`);
   }
-  const { version } = row;
   const mine = row.principal === names.me;
+  // Named mid-sentence: one not known here is said in words of its own.
+  const person = names.people.get(row.principal);
+  // Whom and how first, its version last, as a list of them is scanned.
   if (row.change === "started") {
-    return mine
-      ? i18n._(msg`A run of version ${version} started for you`)
-      : i18n._(msg`A run of version ${version} started for someone else`);
+    if (mine) {
+      return i18n._(msg`Run started for you · version ${version}`);
+    }
+    return person === undefined
+      ? i18n._(msg`Run started for someone else · version ${version}`)
+      : i18n._(msg`Run started for ${person} · version ${version}`);
   }
   const status = i18n._(runStatusLabels[row.status]);
-  return mine
-    ? i18n._(msg`Your run of version ${version} ended: ${status}`)
-    : i18n._(
-        msg`A run of version ${version} for someone else ended: ${status}`
-      );
+  if (mine) {
+    return i18n._(msg`Your run: ${status} · version ${version}`);
+  }
+  return person === undefined
+    ? i18n._(msg`Run for someone else: ${status} · version ${version}`)
+    : i18n._(msg`Run for ${person}: ${status} · version ${version}`);
 };
 
 /** A line's key: what happened, when, to what. */

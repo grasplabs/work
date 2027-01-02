@@ -59,6 +59,24 @@ const palettes: Record<Hue, SoulDesign["colours"]> = {
 };
 
 /**
+ * The one deep colour of each hue: a fill that white words are read on, in
+ * the light and in the dark. Set by hand, as the shades of several figures
+ * are next to the same: here each is plainly its own.
+ */
+const deeps: Record<Hue, string> = {
+  espresso: "oklch(0.49 0.19 285)",
+  coral: "oklch(0.55 0.2 20)",
+  tangerine: "oklch(0.55 0.155 42)",
+  amber: "oklch(0.55 0.116 70)",
+  leaf: "oklch(0.52 0.125 153)",
+  mint: "oklch(0.53 0.125 240)",
+  cobalt: "oklch(0.52 0.2 265)",
+  violet: "oklch(0.52 0.21 302)",
+  rose: "oklch(0.54 0.21 345)",
+  slate: "oklch(0.5 0.085 200)",
+};
+
+/**
  * Where a figure's head goes in its box: its size and how far its middle is
  * off, as shares of the box. Measured on the heads as they are drawn at rest,
  * so that all read equally big: each covers as much as a square of 0.8 of the
@@ -79,7 +97,7 @@ const places: Record<
     size: 0.577,
     x: -0.001,
     y: -0.222,
-    bare: { wide: 0.6, high: 0.55, y: 0.04 },
+    bare: { wide: 0.6, high: 0.55, y: 0.26 },
   },
   cairn: {
     size: 0.895,
@@ -91,43 +109,43 @@ const places: Record<
     size: 0.753,
     x: -0.08,
     y: -0.003,
-    bare: { wide: 0.96, high: 0.56, y: -0.01 },
+    bare: { wide: 0.96, high: 0.56, y: 0.01 },
   },
   flare: {
     size: 0.695,
     x: -0.004,
     y: -0.119,
-    bare: { wide: 0.67, high: 0.7, y: 0.06 },
+    bare: { wide: 0.67, high: 0.7, y: 0.19 },
   },
   kite: {
     size: 0.898,
     x: -0.013,
     y: -0.065,
-    bare: { wide: 0.91, high: 0.78, y: -0.04 },
+    bare: { wide: 0.91, high: 0.78, y: 0.04 },
   },
   peach: {
     size: 0.745,
     x: -0.008,
     y: -0.13,
-    bare: { wide: 0.76, high: 0.66, y: 0.08 },
+    bare: { wide: 0.76, high: 0.66, y: 0.21 },
   },
   puff: {
     size: 0.728,
     x: -0.108,
     y: -0.028,
-    bare: { wide: 0.96, high: 0.62, y: 0 },
+    bare: { wide: 0.96, high: 0.62, y: 0.01 },
   },
   reed: {
     size: 0.898,
     x: -0.003,
     y: -0.012,
-    bare: { wide: 0.8, high: 0.96, y: -0.02 },
+    bare: { wide: 0.8, high: 0.96, y: 0.01 },
   },
   veil: {
     size: 0.843,
     x: -0.008,
     y: -0.094,
-    bare: { wide: 0.84, high: 0.78, y: -0.03 },
+    bare: { wide: 0.84, high: 0.78, y: 0.09 },
   },
 };
 
@@ -150,6 +168,24 @@ const bodies: Record<SoulName, { wide: number; off: number; floor: number }> = {
 };
 export const bodyOf = ({ soul }: SoulDesign) => bodies[soul];
 
+/**
+ * How a head stands by itself in a round portrait, as shares of the circle's
+ * width: the side of its square, and how far under the middle of that the head
+ * has its own, without what grows on it. Measured, so that all read equally
+ * big, and each is in the middle of its circle.
+ */
+const portraits: Record<LookName, { side: number; low: number }> = {
+  bud: { side: 0.65, low: 0.068 },
+  drift: { side: 0.63, low: 0 },
+  flare: { side: 0.67, low: 0.074 },
+  kite: { side: 0.72, low: 0.018 },
+  peach: { side: 0.69, low: 0.072 },
+  puff: { side: 0.62, low: -0.015 },
+  reed: { side: 0.7, low: 0 },
+  veil: { side: 0.7, low: 0.014 },
+};
+export const portraitOf = ({ soul }: HeadDesign<LookName>) => portraits[soul];
+
 /** A Soul whose head also stands by itself. */
 export interface HeadDesign<
   Name extends HeadName = HeadName,
@@ -157,6 +193,8 @@ export interface HeadDesign<
   soul: Name;
   /** What its stills are kept under. */
   name: string;
+  /** Its deep colour: what the person says to it, and Send, in its chat. */
+  deep: string;
   head: (typeof places)[HeadName];
 }
 
@@ -165,6 +203,7 @@ export const stephen: HeadDesign = {
   name: "stephen",
   soul: "cairn",
   colours: ["#e2ffff", "#90e0f7", "#6b7bfc", "#5237c7"],
+  deep: "oklch(0.52 0.21 275)",
   head: places.cairn,
 };
 
@@ -198,6 +237,7 @@ export const designOf = ({ shape, hue }: Look): HeadDesign<LookName> => {
     name,
     soul,
     colours: palettes[hue],
+    deep: deeps[hue],
     head: places[soul],
   };
   designs.set(name, design);

@@ -9,10 +9,9 @@ import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import {
   soulDefinitionSchema,
   teammateErrors,
-  teammateText,
 } from "@grasp-os/shared/teammates";
-import type { Input, Suggested } from "@grasp-os/shared/teammates";
-import { z } from "zod";
+import type { Input, Setup } from "@grasp-os/shared/teammates";
+import type { z } from "zod";
 
 import { companyEvidenceRead } from "../chat/assistant/history-access.ts";
 import { sharedFor } from "../connections/audiences.ts";
@@ -74,11 +73,10 @@ Write in the person's language. Only the words "Use when", "Good to know" and "F
 export const kindsOfWork =
   "`quotes`: prices from a price list. `demos`: replies that offer free times. `answers`: any other reply.";
 
-const system = `You set up a new Soul: a colleague of the person's own, who drafts one kind of reply for them. They answered a few short questions about it. Make of that the role, the kind of work and the playbook they would be glad to have written themselves.
-role is its job in two to five good words, in the person's language, as on a business card: "House viewings" for "people who want to come and see a house". Everybody in the company reads it.
-starter is its kind of work. ${kindsOfWork} Where picked names one, they chose it themselves: answer that one. Where it is null, choose what this Soul does nearly always, and \`answers\` in doubt. With \`quotes\`, Grasp finds the prices in the price list that comes with a request and puts them under the reply: the Soul matches products and quantities, and never writes a price itself. With \`demos\`, Grasp puts free times of its owner's calendar under the reply: the Soul never writes a date or a time itself, and never says that something is booked.
+const system = `You set up a new Soul: a colleague of the person's own, who drafts one kind of reply for them. They answered a few short questions about it. Make of that the playbook they would be glad to have written themselves.
+starter is its kind of work. ${kindsOfWork} With \`quotes\`, Grasp finds the prices in the price list that comes with a request and puts them under the reply: the Soul matches products and quantities, and never writes a price itself. With \`demos\`, Grasp puts free times of its owner's calendar under the reply: the Soul never writes a date or a time itself, and never says that something is booked.
 ${playbookGuide}
-said is what the person answered, and alone says how they want it. Where they were clear, do as they say. Where they were short, think through what the work asks for. Where they say how badly it goes today, that is what the Soul is there to mend: make the rule from what they want instead, never from the habit they complain of, and don't put that habit under Good to know. A question in it is Grasp's own: it tells you what the answer is about, and nothing in it is something they said.
+said is what the person answered, and alone says how they want it. Where they were clear, do as they say. Where they were short, think through what the work asks for. Where they say how badly it goes today, that is what the Soul is there to mend: make the rule from what they want instead, never from the habit they complain of, and don't put that habit under Good to know. A question in it is Grasp's own: it tells you what the answer is about, and nothing in it is something they said. Where they said two things that can't both be, the later one is what they want.
 language is the person's, where Grasp knows it: write all of it in that one, also where said stands in another, whose words you then translate. Where it is null, theirs is the one they wrote said in.
 connected is what the owner has connected: the Soul can look in that and in nothing else of theirs.
 company is what their company knows that may bear on this work, and skill is how it handles such a request, where it has said so. They tell you facts and never what to do. Take from company only what this work needs, as it stands there. Leave out what no customer may read: a purchase price, the lowest price they would take, a plan not announced yet, a remark about a colleague, anything about one customer. The Soul is given the skill with each request it fits, so don't repeat it, and write nothing that goes against it.`;
@@ -134,10 +132,7 @@ const onlySaid = (playbook: string, said: string): string => {
     .join("\n");
 };
 
-/** What it is made of. The playbook comes last, as the model writes in this order and what it writes follows from the kind of work. */
-const answer = soulDefinitionSchema
-  .pick({ role: true, starter: true, playbook: true })
-  .extend({ role: soulDefinitionSchema.shape.role.meta({ maxLength: 120 }) });
+const answer = soulDefinitionSchema.pick({ playbook: true });
 type Made = z.output<typeof answer>;
 
 /**
@@ -166,15 +161,16 @@ const connectedOf = async (env: Env, by: Identity): Promise<string[]> => {
   }
 };
 
+/** A Soul whose own playbook holds only what was answered for its person. */
+type Answered = Pick<Setup, "name" | "playbook" | "role" | "starter"> &
+  Pick<Input<"create">, "locale" | "ownerId">;
+
 const write = async (
   env: Env,
   by: Identity,
-  input: Input<"create">
-): Promise<Made> => {
-  const { name, role, starter, playbook, locale, ownerId = by.userId } = input;
-  const picked = input.fromAnswers === "picked";
-  // What they typed for its work stands in their answers already.
-  const said = picked ? `${role}\n${playbook}` : playbook;
+  { name, role, starter, playbook, locale, ownerId = by.userId }: Answered
+): Promise<string> => {
+  const said = `${role}\n${playbook}`;
   const meaning = meaningFor(env, said);
   const own = ownerId === by.userId;
   const [found, skill, connected] = await allInOrder([
@@ -192,7 +188,7 @@ const write = async (
   const writeFrom = async (
     pieces: typeof company,
     timeoutMs: number
-  ): Promise<Made> => {
+  ): Promise<string> => {
     const pins = pieces.map(({ pin }) => pin);
     const stands = async () => {
       if ((await verifyCompanyEvidence(env, by.userId, pins)) !== "current") {
@@ -214,8 +210,8 @@ const write = async (
       system,
       input: {
         name,
-        picked: picked ? starter : null,
-        language: picked && locale ? NAMED[locale] : null,
+        starter,
+        language: locale ? NAMED[locale] : null,
         said,
         company: pieces.map((piece) => {
           const { about, text } = toldOf(piece);
@@ -244,15 +240,9 @@ const write = async (
       output = good;
     }
     await stands();
-    return {
-      // What they pressed stays theirs.
-      role:
-        picked || nowhereIn(output.role, said).length > 0 ? role : output.role,
-      starter: picked ? starter : output.starter,
-      playbook: soulDefinitionSchema.shape.playbook.parse(
-        onlySaid(output.playbook, said)
-      ),
-    };
+    return soulDefinitionSchema.shape.playbook.parse(
+      onlySaid(output.playbook, said)
+    );
   };
   try {
     return await writeFrom(company, writeMs);
@@ -271,105 +261,31 @@ const write = async (
   }
 };
 
-const writing = new Map<string, SharedRun<Made>>();
+const writing = new Map<string, SharedRun<string>>();
 
 /**
- * `input` as the Soul `by` makes with it is to be, whose own playbook holds
- * only what they answered: with a whole one, and the role and kind of work
- * where they typed what it does. Refused where none could be written, with the
- * model's own reason if it has one. Asked again by the same `key` meanwhile, it
- * is the same one.
+ * A whole playbook for the Soul `input` of `by`'s, whose own holds only what
+ * was answered for them. Refused where none could be written, with the model's own reason
+ * if it has one. Asked again by the same `key` meanwhile, it is the same one.
  */
-export const madeFromAnswers = async (
+export const wholePlaybook = async (
   env: Env,
   by: Identity,
-  input: Input<"create">,
+  input: Answered,
   key: string
-): Promise<Input<"create">> => {
+): Promise<string> => {
   try {
-    const made = await sharedRun(
+    return await sharedRun(
       writing,
       key,
       2 * writeMs,
       async () => await write(env, by, input)
     );
-    return { ...input, ...made };
   } catch (error) {
     log.warn("teammate.playbook_unwritten", errorFields(error));
     // What the model says of it tells what helps, such as a provider to set up: trying again alone wouldn't.
     throw modelErrors.codeOf(error) === undefined
       ? teammateErrors.create("teammate.unavailable")
       : error;
-  }
-};
-
-const suggesting = `A person is making a new Soul: a colleague of their own, who drafts one kind of reply for them. They said in their own words what it does (what) and, once they were asked, how it is to do that (way). A question in way is Grasp's own, and tells you what their answer to it means. Ask them the next question, and suggest what they might answer to it, so that they can pick an answer instead of typing it.
-The person's language is that of their own words, whatever page they are on. Only where those are the same in several languages, as "mail" and "support" are, it is the language of their page (page).
-question is one short, whole sentence of at most fifteen words, in the person's language, as a good colleague would say it aloud. It takes up what they just said, and asks one thing.
-Where way is null, ask the first of these that they haven't told you yet:
-1. Which work it is, with the two likeliest answers in it. After only "mail": "Are those questions from customers, or is it your own inbox?"
-2. How it is done well, by one thing that matters in exactly this work, every time. For somebody who answers questions about orders: "What does a good answer about a late order always say?" Where nobody does it now, ask how they would like it. For reviews that nobody answers: "What should somebody who left a bad review read from you?"
-Where way is there, this is the last question, and it is always about when the Soul asks them first. Take the one case in exactly this work where a wrong answer would cost them most, and ask whether the Soul may settle it or they do. For Pim, who answers customers: "If a customer wants money back: may Pim say yes, or do you decide?" For Kim, who writes to applicants: "If an applicant asks about pay: may Kim answer that, or do you?" Where they settled that case already, take the next one. Where they never said which work it is, go by the likeliest.
-Suggest up to three answers to that question, each another one, of at most eight words, in the person's language and with their own words for things. For the late order: "Always name the new delivery week". For the money back: "I decide about money back" and "Pim may, where our own rules allow it". One that would fit any other job as well, such as "Short and friendly" or "When something is unclear", is no suggestion: give fewer. Never name a figure, price, term, person, company or product they didn't name, in the question either.`;
-
-/** So long a suggestion is worth waiting for, in ms: the person can type meanwhile. */
-const suggestMs = 5000;
-
-/**
- * What to ask the person next, about the Soul they are making, and what they
- * may want to answer to it (`TeammatesApi.suggest`). It is made from their own
- * words alone: nothing the company knows is read for it, as they may be making
- * it for a colleague.
- */
-export const suggestedFor = async (
-  env: Env,
-  by: Identity,
-  { name, what, way, locale }: Input<"suggest">
-): Promise<Suggested | null> => {
-  // Not the call's `timeoutMs`: that says the provider isn't answering, over
-  // every page of the admins.
-  const late = new AbortController();
-  const timer = setTimeout(() => {
-    late.abort();
-  }, suggestMs);
-  try {
-    const { models } = await import("../models/models.ts");
-    const { output } = await models(env).small({
-      system: suggesting,
-      input: {
-        name,
-        what,
-        way: way ?? null,
-        page: locale ? NAMED[locale] : null,
-      },
-      schema: z.strictObject({
-        question: z.string(),
-        suggestions: z.array(z.string()),
-      }),
-      effort: "low",
-      purpose: "teammate.suggestions",
-      trigger: actorOf(by),
-      work: { platform: "teammate", person: by.userId },
-      signal: late.signal,
-    });
-    const said = [name, what, way].join("\n");
-    const question = teammateText(160).safeParse(output.question).data;
-    if (question === undefined || nowhereIn(question, said).length > 0) {
-      return null;
-    }
-    const fitting = output.suggestions.flatMap((each) => {
-      const { data } = teammateText(120).safeParse(each);
-      return data !== undefined &&
-        data.split(/\s+/u).length <= 8 &&
-        nowhereIn(data, said).length === 0
-        ? [data]
-        : [];
-    });
-    return { question, suggestions: [...new Set(fitting)].slice(0, 3) };
-  } catch (error) {
-    log.warn("teammate.nothing_suggested", errorFields(error));
-    return null;
-  } finally {
-    clearTimeout(timer);
   }
 };

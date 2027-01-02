@@ -132,7 +132,14 @@ export const RoutineRequest = ({
   );
 };
 
-/** What became of a routine once the person answered, in one line. */
+/** That a routine's run had nothing to tell them, where the chat has no answer (core's `nothingNew`). */
+export const NothingNewLine = () => (
+  <ChatNote icon={ClockIcon} quiet>
+    <Trans>Nothing new this time</Trans>
+  </ChatNote>
+);
+
+/** What became of a routine, done at once or once the person answered, in one line. */
 export const RoutineLine = ({
   answer: { act, routine, soul, yes },
 }: {

@@ -527,7 +527,8 @@ export type RepeatedSourcesRequest = z.infer<typeof repeatedSourcesSchema>;
  * (a message's, an event's start) is at or after `from` and before
  * `until`, latest first or (`order` `earliest`) earliest first, at most
  * `limit` (at most `listPageMax`, and that when left out), after `after`:
- * the last item of the page before, by its time and its key.
+ * the last item of the page before, by its time and its key. With `who`, an
+ * address in lower case, only mails from it or to it.
  */
 export const aboutListRequestSchema = z.strictObject({
   reader: readerSchema,
@@ -540,6 +541,7 @@ export const aboutListRequestSchema = z.strictObject({
   until: z.date(),
   after: z.strictObject({ at: z.date(), source: sourceIdSchema }).optional(),
   order: z.enum(["latest", "earliest"]).optional(),
+  who: wellFormedString().min(1).max(syncItemLimits.idLength).optional(),
   limit: z.int().min(1).max(listPageMax).optional(),
 });
 export type AboutListRequest = z.infer<typeof aboutListRequestSchema>;

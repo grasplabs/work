@@ -21,7 +21,8 @@ import { loadFromCore } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import type { Names } from "./activity-words.ts";
+import type { Names, VersionLabels } from "./activity-words.ts";
+import { labelsOf, workflowVersions } from "./reads.ts";
 import { RunBody } from "./run-body.tsx";
 import { RunFacts, useFollowedRun, useRunTitle } from "./run-detail.tsx";
 import { StopRun } from "./stop-run.tsx";
@@ -63,6 +64,7 @@ const RunShown = ({
   opened,
   builder,
   names,
+  labels,
   admin,
   walk,
   onAnswered,
@@ -72,6 +74,7 @@ const RunShown = ({
   opened: WorkflowResourceRun;
   builder: boolean;
   names: Names;
+  labels: VersionLabels;
   admin: boolean;
   walk: ReactNode;
   onAnswered: () => void;
@@ -86,7 +89,13 @@ const RunShown = ({
       <SheetHeader>
         <SheetTitle>{name}</SheetTitle>
         <SheetDescription>
-          <RunFacts names={names} run={run} title={title} waits={waits} />
+          <RunFacts
+            labels={labels}
+            names={names}
+            run={run}
+            title={title}
+            waits={waits}
+          />
         </SheetDescription>
       </SheetHeader>
       <SheetBody>
@@ -148,6 +157,34 @@ const useRunRead = (opened: OpenedRun): PanelRead | undefined => {
   return read?.of.run === run && read.of.workflow === workflow
     ? read.read
     : undefined;
+};
+
+/**
+ * The labels of `workflow`'s versions, read beside its run, which shows
+ * without them meanwhile: its version is named by its number until then,
+ * and where they can't be read.
+ */
+const useVersionLabels = (workflow: string): VersionLabels => {
+  const core = useCore();
+  const [read, setRead] = useState<{ of: string; labels: VersionLabels }>();
+  useEffect(() => {
+    const left = new AbortController();
+    const load = async (): Promise<void> => {
+      const versions = await loadFromCore(
+        core,
+        async (session) => await workflowVersions(session, workflow),
+        left.signal
+      );
+      if (!left.signal.aborted) {
+        setRead({ of: workflow, labels: labelsOf(versions) });
+      }
+    };
+    void load();
+    return () => {
+      left.abort();
+    };
+  }, [core, workflow]);
+  return read?.of === workflow ? read.labels : undefined;
 };
 
 /** The runs before and after it in the list, each opened in its place. */
@@ -220,6 +257,7 @@ export const RunPanel = ({
   const { t } = useLingui();
   const router = useRouter();
   const read = useRunRead(opened);
+  const labels = useVersionLabels(opened.workflow);
   const label = t({
     message: "Run",
     context: "one workflow run, beside the list",
@@ -245,6 +283,7 @@ export const RunPanel = ({
         key={read.data.run.id}
         admin={admin}
         builder={read.data.builder}
+        labels={labels}
         name={name}
         names={names}
         onAnswered={() => {

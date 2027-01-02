@@ -59,6 +59,17 @@ export const isLaterRule = (document: JsonRecord, id: unknown): boolean =>
     return next !== undefined && next.id === id;
   });
 
+/** The first step of the choice between named paths whose later rule step `id` is, which holds its title: none for any other step. */
+export const firstRuleOf = (
+  document: JsonRecord,
+  id: unknown
+): JsonRecord | undefined => {
+  const before = allSteps(document).find((step) => nextRuleOf(step)?.id === id);
+  return before === undefined
+    ? undefined
+    : (firstRuleOf(document, before.id) ?? before);
+};
+
 /** The steps that go as what `open` opens of `step` is deleted: it and all it holds; of a path of a choice, its own alone, as the paths after it stay. */
 export const goingWith = (
   document: JsonRecord,

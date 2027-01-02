@@ -1,5 +1,4 @@
 import type { DecisionView } from "@grasp-os/shared/decisions";
-import { workflowRunsListed } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
 import { DataTable } from "@grasp-os/ui/components/data-table";
@@ -22,10 +21,12 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { formatDateTime } from "../format.ts";
-import type { Names } from "./activity-words.ts";
-import { RunStatusBadge, useRunPerson } from "./run-detail.tsx";
+import type { Names, VersionLabels } from "./activity-words.ts";
+import { versionName } from "./activity-words.ts";
+import { RunStatusBadge } from "./run-detail.tsx";
 import { runSourceLabels } from "./run-status.ts";
-import { OlderRunsLink, WaitingForAiProvider } from "./runs.tsx";
+import { durationWords, tookMs } from "./runs-view.ts";
+import { WaitingForAiProvider, starterOf } from "./runs.tsx";
 
 // An independent workflow's runs (GRA-674), newest first, the latest page,
 // as core lists them for its builders, who see every run
@@ -44,7 +45,6 @@ const styles = stylex.create({
   // What it waits for, a sentence: a few words a line where the table is
   // too narrow for its columns, as on a phone, never one.
   waits: { minWidth: "9rem" },
-  table: { display: "grid", rowGap: space["2"] },
   // Decide, under its status, over the row's press area so it stays its
   // own. Not the column's `control`: that holds one line, and this cell
   // holds two.
@@ -145,7 +145,9 @@ const runColumns = (words: {
   /** A version as people call it everywhere: its label, as History has it. */
   versionOf: (version: number) => string;
   by: string;
-  ended: string;
+  took: string;
+  /** How long an ended run took, in words. */
+  tookOf: (run: WorkflowResourceRun) => string;
   status: string;
 }): DataTableColumn<WorkflowResourceRun>[] => [
   {
@@ -154,8 +156,8 @@ const runColumns = (words: {
     value: (run) => run.createdAt,
     cell: (run) => formatDateTime(run.createdAt),
   },
-  // Beside when it started, so it shows on a phone too, where the columns
-  // after it are a scroll away. It wraps for what a run waits for, a sentence.
+  // Beside when it started, so it shows on a phone too. It wraps for what
+  // a run waits for, a sentence.
   {
     id: "status",
     header: words.status,
@@ -170,35 +172,42 @@ const runColumns = (words: {
     ),
     wrap: true,
   },
+  // On a phone a row is when it started, how it stands and how long it
+  // took: the rest is on the run's own page, a press away.
   {
     id: "source",
     header: words.source,
     value: words.sourceOf,
+    hideBelow: "sm",
   },
   {
     id: "version",
     header: words.version,
     value: (run) => run.version,
     cell: (run) => words.versionOf(run.version),
+    hideBelow: "sm",
   },
   {
     id: "by",
     header: words.by,
     value: words.person,
+    hideBelow: "sm",
   },
   {
-    id: "ended",
-    header: words.ended,
-    value: (run) => run.endedAt ?? "",
-    cell: (run) => (run.endedAt === null ? "" : formatDateTime(run.endedAt)),
+    id: "took",
+    header: words.took,
+    value: (run) => tookMs(run) ?? -1,
+    text: words.tookOf,
+    cell: words.tookOf,
+    align: "end",
   },
 ];
 
 /**
  * A workflow's runs for its builders, newest first, on the library's Data
  * table as the tables pattern has it: when it started names the row; then
- * its status, what started it, its version, whom it acts for and when it
- * ended. The whole row opens its page.
+ * its status, what started it, its version, whom it acts for and how long
+ * it took. The whole row opens its page.
  */
 export const WorkflowRunsTable = ({
   workflow,
@@ -216,11 +225,10 @@ export const WorkflowRunsTable = ({
    * Each version's label, as History names it, by its number; undefined
    * when the versions couldn't be read, when each is named by its number.
    */
-  labels: ReadonlyMap<number, string> | undefined;
+  labels: VersionLabels;
 }) => {
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
-  const person = useRunPerson(names);
   if (runs.length === 0) {
     // A version is labelled as it first goes live: none means none ever was.
     return (
@@ -236,37 +244,35 @@ export const WorkflowRunsTable = ({
   const columns = runColumns({
     // Each run's latest, as they come latest first.
     decisions: new Map(decisions.toReversed().map(({ run, id }) => [run, id])),
-    person,
+    person: (run) => starterOf(names, run.principal),
     sourceOf: ({ source }) => i18n._(runSourceLabels[source]),
     started: t`Started`,
     source: t`What started it`,
     version: t`Version`,
-    versionOf: (version) => labels?.get(version) ?? t`Version ${version}`,
+    versionOf: (version) => versionName(labels, version),
     by: t({ message: "Who", context: "whom a run acts for" }),
-    ended: t`Ended`,
+    took: t({ message: "Duration", context: "how long a workflow run took" }),
+    tookOf: (run) => {
+      const took = tookMs(run);
+      return took === undefined ? "" : durationWords(took, i18n.locale);
+    },
     status: t`Status`,
   });
   return (
-    <div {...stylex.props(styles.table)}>
-      <DataTable
-        aria-label={t`Runs`}
-        columns={columns}
-        density="compact"
-        getRowId={(run) => run.id}
-        onRowClick={(run) => {
-          void navigate({
-            to: "/workflows/$workflow/runs/$run",
-            params: { workflow, run: run.id },
-          });
-        }}
-        pageSize={runsPageSize}
-        rows={runs}
-        unit={{ one: t`run`, other: t`runs` }}
-      />
-      {/* Core lists the newest runs only: the count above them is of those. */}
-      {runs.length >= workflowRunsListed ? (
-        <OlderRunsLink workflow={workflow} />
-      ) : null}
-    </div>
+    <DataTable
+      aria-label={t`Runs`}
+      columns={columns}
+      density="compact"
+      getRowId={(run) => run.id}
+      onRowClick={(run) => {
+        void navigate({
+          to: "/workflows/$workflow/runs/$run",
+          params: { workflow, run: run.id },
+        });
+      }}
+      pageSize={runsPageSize}
+      rows={runs}
+      unit={{ one: t`run`, other: t`runs` }}
+    />
   );
 };

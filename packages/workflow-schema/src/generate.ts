@@ -15,7 +15,7 @@ import {
   isValueList,
   memberPathsOf,
   pointerJoin,
-  resultStepTypes,
+  stepHasResult,
   retriesByGuard,
   retriesOf,
   takesByGuard,
@@ -44,7 +44,7 @@ import type {
 // result a `const` named after its step (`const invoice = await
 // ctx.connections.stripe.invoices.create({ … }, { step: "invoice" })`), an
 // `if` an `if`, a loop a `for … of`, a `try` a `try`, a raise a thrown
-// `AppError`, an end a `return`, a prepared value a `const` with no call. Every `ctx` call journals itself under the step it names, so
+// `KnownError`, an end a `return`, a prepared value a `const` with no call. Every `ctx` call journals itself under the step it names, so
 // no wrapper and no thunk stands around it; expressions are evaluated in
 // the code as written, again on replay, which reads the same journaled
 // values (workflow.ts's threat model). The line map (`spans`,
@@ -419,7 +419,8 @@ class Generator {
   #value<Leaf extends object = never>(
     value: Value | undefined,
     pointer: string,
-    param?: (name: string) => Leaf
+    param?: (name: string) => Leaf,
+    around = 0
   ): { code: string; template: TemplateOf<Leaf> } {
     if (value === undefined) {
       return { code: "{}", template: { literal: {} } };
@@ -436,14 +437,25 @@ class Generator {
       };
     }
     if (this.#workflow.expressions.has(pointer)) {
-      return { code: bare(this.#expression(pointer)), template: this.#slot() };
+      // The host bounds each computed slot separately. In a collected
+      // list, count its surrounding objects and arrays in the same walk.
+      this.#generatedImports.add("expressionValue as $expressionValue");
+      const code = this.#expression(pointer);
+      return {
+        code:
+          around === 0
+            ? `$expressionValue${code}`
+            : `$expressionValue(${code}, ${around})`,
+        template: this.#slot(),
+      };
     }
     if (value === null || typeof value !== "object") {
       return { code: literal(value), template: { literal: value } };
     }
+    const inner = around === 0 ? 0 : around + 1;
     if (isValueList(value)) {
       const items = value.map((item: Value, index) =>
-        this.#value(item, pointerJoin(pointer, index), param)
+        this.#value(item, pointerJoin(pointer, index), param, inner)
       );
       const literals = literalsOf(items.map(({ template }) => template));
       return {
@@ -457,7 +469,10 @@ class Generator {
     const fields: Readonly<Record<string, Value>> = value;
     const entries = Object.entries(fields).map(
       ([key, item]) =>
-        [key, this.#value(item, pointerJoin(pointer, key), param)] as const
+        [
+          key,
+          this.#value(item, pointerJoin(pointer, key), param, inner),
+        ] as const
     );
     const literals = literalsOf(entries.map(([, { template }]) => template));
     return {
@@ -504,7 +519,7 @@ class Generator {
    */
   #emitCall(step: Placed, depth: number, call: string): void {
     const guard = this.#guard(step);
-    if (resultStepTypes.has(step.type)) {
+    if (stepHasResult(step)) {
       this.#line(
         depth,
         guard === undefined
@@ -913,7 +928,18 @@ class Generator {
     retrying: Retrying | undefined,
     depth: number
   ): void {
+    // Keep the array type so map and reduce contextually type callbacks.
+    // Neither "$" nor "_" can occur in a step ID or a try's guard name.
+    const collected = `$$${step.id}_out`;
+    if (step.collect !== undefined && step.if !== undefined) {
+      // A literal false guard would otherwise narrow the list to null
+      // and make a later optional map or reduce fail to compile.
+      this.#line(depth, `let ${step.id} = null as readonly any[] | null;`);
+    }
     this.#guarded(step, depth, (inner) => {
+      if (step.collect !== undefined) {
+        this.#line(inner, `const ${collected}: any[] = [];`);
+      }
       const items = this.#expression(`${step.pointer}/items`);
       const holds =
         step.while === undefined
@@ -945,7 +971,20 @@ class Generator {
       this.#loops = [...around, step.id];
       this.#list(step.do, `${step.pointer}/do`, retrying, inner + 1);
       this.#loops = around;
+      if (step.collect !== undefined) {
+        const { code } = this.#value(
+          step.collect,
+          `${step.pointer}/collect`,
+          undefined,
+          1
+        );
+        this.#line(inner + 1, `${collected}.push(${code});`);
+      }
       this.#line(inner, "}");
+      if (step.collect !== undefined) {
+        const target = step.if === undefined ? `const ${step.id}` : step.id;
+        this.#line(inner, `${target} = Object.freeze(${collected});`);
+      }
     });
   }
 
@@ -1079,11 +1118,11 @@ class Generator {
           : { details: z.json().parse(step.error.details) }),
       },
     });
-    this.#imports.add("AppError");
+    this.#imports.add("KnownError");
     const { code, message, details } = step.error;
     const parts = [code, message, ...(details === undefined ? [] : [details])];
     this.#guarded(step, depth, (at) => {
-      this.#line(at, `throw new AppError(${parts.map(literal).join(", ")});`);
+      this.#line(at, `throw new KnownError(${parts.map(literal).join(", ")});`);
     });
   }
 

@@ -54,10 +54,13 @@ import {
 } from "@grasp-os/ui/components/popover";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import { useScrollEdges } from "@grasp-os/ui/hooks/use-scroll-edges";
 import {
+  markScrollEdges,
+  useScrollEdges,
+} from "@grasp-os/ui/hooks/use-scroll-edges";
+import {
+  ArrowLeftIcon,
   ArrowUpRightIcon,
-  ChevronRightIcon,
   CircleCheckIcon,
   DatabaseIcon,
   EllipsisIcon,
@@ -70,14 +73,20 @@ import {
   UsersIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
-import { scrollbarHidden, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  fadeIn,
+  focusRingInset,
+  scrollbarHidden,
+  visuallyHidden,
+} from "@grasp-os/ui/lib/styles";
 import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import type { ReactElement, ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { linkAddress } from "../apps/app-own-link.tsx";
 import { planLines } from "../apps/data-model-changes.tsx";
@@ -86,7 +95,10 @@ import {
   ChangesSection,
   DataChanges,
   FileChanges,
+  groupOf,
+  groupOrder,
 } from "../apps/draft-changes.tsx";
+import type { FileGroup } from "../apps/draft-changes.tsx";
 import {
   useShownEnv,
   useWorkspaceSearch,
@@ -95,14 +107,23 @@ import {
 import { notLoadedText } from "../core/load-from-core.tsx";
 import { formatList } from "../format.ts";
 import {
+  PartRow,
   PublishAnswers,
   PublishFacts,
   PublishNotes,
   PublishStarts,
+  PublishUses,
+  usePartTitles,
   useUnfilled,
   waitsForApproval,
 } from "../workflows/publish-facts.tsx";
-import type { PublishedWorkflow } from "../workflows/publish-facts.tsx";
+import type {
+  PublishPart,
+  PublishedWorkflow,
+} from "../workflows/publish-facts.tsx";
+import { CutLine } from "./cut-line.tsx";
+import { ConfirmChange } from "./draft-history.tsx";
+import type { Asked } from "./draft-history.tsx";
 import type { Publishable, Review } from "./publish-review.ts";
 import type { Shared } from "./share-dialog.tsx";
 import { memberNames, membersKnown } from "./sharing.tsx";
@@ -113,8 +134,13 @@ import type { DraftUnread } from "./use-draft.ts";
 // Publish, hanging off its button at the end of the bar of an App's
 // workspace and of a workflow's page (share-with-team.tsx), as Share hangs
 // off its own: where it stands, an App's address and who can open it, how
-// the check of its changes stands with what stops them, and Publish.
-// Address and Who can open it each lead to their own dialog. Escape, a
+// the check of its changes stands with what stops them, and Publish, with
+// Discard opposite once a live version is there to go back to: it asks first,
+// over the panel, which closes once they are gone.
+// An App's Address and Who can open it each lead to their own dialog. What
+// starts a workflow, what it uses and who can open it open in the panel itself
+// (`PartHead`), set there as in its settings, with the way back to Publish,
+// which Escape takes too. On Publish itself, Escape, a
 // press outside and its button close it, and a workflow's has Close, as
 // Share. On a phone a workflow's is a sheet along the bottom instead, as
 // starting a run is (workflows/start-run.tsx): Damsko's Dialog, with the same
@@ -136,6 +162,16 @@ const styles = stylex.create({
     "--publish-room": "var(--available-height, 40rem)",
     maxHeight: "var(--available-height, 40rem)",
   },
+  // A part of the workflow open in it: as wide as its forms and rows ask.
+  partPanel: { width: "min(30rem, calc(100vw - 2rem))" },
+  filesPanel: { width: "min(34rem, calc(100vw - 2rem))" },
+  part: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    rowGap: space[6],
+  },
+  // Its sheet has no foot under it, so what it holds keeps clear of the edge.
+  sheetPart: { marginBlockEnd: space[6] },
   // As tall as the panel less its padding: only what scrolls gives way.
   rows: {
     display: "flex",
@@ -167,9 +203,15 @@ const styles = stylex.create({
   header: { position: "relative" },
   status: { display: "flex", alignItems: "center", gap: space[2] },
   heading: { flexGrow: 1, minWidth: 0 },
+  // The way back's round button on the content's edge, its arrow level with the title.
+  back: {
+    marginBlock: `calc(-1 * ${space[1]})`,
+    marginInlineStart: `calc(-1 * ${space[2]})`,
+  },
   // Its round end on the content's edge, without making the row taller.
   more: { marginBlock: `calc(-1 * ${space[1]})` },
   stack: { display: "grid", gap: space[3], minWidth: 0 },
+  changes: { display: "grid", minWidth: 0 },
   // Where it stands and what that means, close together as in the popover.
   standing: { display: "grid", gap: space[2], minWidth: 0 },
   // On a line of its own under what where it stands means.
@@ -199,7 +241,18 @@ const styles = stylex.create({
   },
   problem: { display: "grid", minWidth: 0 },
   where: { fontFamily: font.mono },
+  // Discard at the start of the foot, its word on the content's edge, and
+  // Publish at its end. In a phone's sheet the two share the foot's width.
+  discard: {
+    marginInlineStart: `calc(-1 * ${space[3]})`,
+    marginInlineEnd: "auto",
+  },
+  sheetDiscard: { marginInlineStart: 0 },
 });
+
+/** Whether `part` needs more room than the others: a live version's permissions and files do. */
+const needsRoom = (part: PublishPart, live: number | null): boolean =>
+  part === "files" && live !== null;
 
 /** Whether publishing changes the App's records, as the popover says once. */
 const changesData = (changes: AppReview, i18n: I18n): boolean =>
@@ -299,12 +352,53 @@ const CheckAgain = ({
   );
 };
 
-/** Everything an App's changes hold, folded away. */
+/** How many files of `group` changed, as a change's summary says it. */
+const groupCount = (group: FileGroup, count: number): string => {
+  if (group === "pages") {
+    return plural(count, { one: "# page", other: "# pages" });
+  }
+  if (group === "functions") {
+    return plural(count, {
+      one: "# part that works behind the pages",
+      other: "# parts that work behind the pages",
+    });
+  }
+  if (group === "data") {
+    return plural(count, {
+      one: "# change to its data",
+      other: "# changes to its data",
+    });
+  }
+  if (group === "tests") {
+    return plural(count, { one: "# test", other: "# tests" });
+  }
+  return plural(count, { one: "# other file", other: "# other files" });
+};
+
+/** What an App's changes are, in a few words: how many of what. */
+const changeSummary = (changes: AppReview): string =>
+  formatList(
+    groupOrder.flatMap((group) => {
+      const count = changes.files.filter(
+        ({ path }) => groupOf(path) === group
+      ).length;
+      return count === 0 ? [] : [groupCount(group, count)];
+    })
+  );
+
+/** Everything an App's changes hold, folded away under how many of what. */
 const Summary = ({ changes }: { changes: AppReview }) => {
   const { t } = useLingui();
   return (
     <Collapsible>
-      <CollapsibleTrigger>{t`What changes`}</CollapsibleTrigger>
+      <CollapsibleTrigger>
+        <span {...stylex.props(styles.changes)}>
+          {t`What changes`}
+          <Text as="span" color="muted" size="xs">
+            {changeSummary(changes)}
+          </Text>
+        </span>
+      </CollapsibleTrigger>
       <CollapsibleContent>
         <div {...stylex.props(styles.stack)}>
           <FileChanges files={changes.files} />
@@ -447,7 +541,7 @@ const useStanding = (
   if (live === null) {
     let says = t`Your changes go live for everyone it is shared with.`;
     if (subject.kind === "workflow") {
-      // Not whom it reaches, which Who can open it says, nor that it runs.
+      // Not whom it reaches, which Who can use it says, nor that it runs.
       says = t`Publishing makes this version live. It doesn’t start a run.`;
     } else if (asIs) {
       says = t`Everyone it is shared with can open it once it is published.`;
@@ -499,9 +593,7 @@ const AddressRow = ({
           {link === null ? (
             t`No address yet`
           ) : (
-            <Text as="span" color="muted" size="xs" truncate>
-              {`${window.location.host}/${link}`}
-            </Text>
+            <CutLine>{`${window.location.host}/${link}`}</CutLine>
           )}
         </ItemDescription>
       </ItemContent>
@@ -533,41 +625,39 @@ const AddressRow = ({
 };
 
 /**
- * Who can open it, by name, the whole row leading to Share. While that is
- * read, or read again, it says so, as it may have been shared elsewhere since, and where it couldn't be, that, with a way to read it
- * again (`onRead`): never that nobody can.
+ * Who can open it (a workflow: use it, as its Settings say), by name, the
+ * whole row leading to Share. While that is
+ * read, or read again, it says so, as it may have been shared elsewhere
+ * since, and where it couldn't be, that, with a way to read it again
+ * (`onRead`): never that nobody can. Read again, it leads on all the same, so
+ * focus on it stays.
  */
 const AccessRow = ({
+  title,
   members: read,
   onRead,
   onShare,
 }: {
+  title: string;
   members: MembersRead;
   onRead: () => void;
   onShare: () => void;
 }) => {
   const { t } = useLingui();
   const reading = read === undefined || read.reading === true;
-  const members = reading ? undefined : membersKnown(read);
-  const words = (said: string): ReactElement => (
-    <>
-      <ItemMedia>
-        <Icon icon={UsersIcon} />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{t`Who can open it`}</ItemTitle>
-        <ItemDescription>
-          <Text as="span" color="muted" size="xs" truncate>
-            {said}
-          </Text>
-        </ItemDescription>
-      </ItemContent>
-    </>
-  );
+  const members = membersKnown(read);
   if (members === undefined) {
     return (
       <Item size="xs">
-        {words(reading ? t`Loading…` : t`Couldn't be read just now`)}
+        <ItemMedia>
+          <Icon icon={UsersIcon} />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>{title}</ItemTitle>
+          <ItemDescription>
+            {reading ? t`Loading…` : t`Couldn't be read just now`}
+          </ItemDescription>
+        </ItemContent>
         {reading ? null : (
           <ItemActions>
             <Button onClick={onRead} size="xs" variant="outline">
@@ -579,13 +669,11 @@ const AccessRow = ({
     );
   }
   const who = memberNames(members);
+  const named = who.length === 0 ? t`Only its builders` : formatList(who);
   return (
-    <Item onClick={onShare} size="xs">
-      {words(who.length === 0 ? t`Only its builders` : formatList(who))}
-      <ItemMedia align="center">
-        <Icon icon={ChevronRightIcon} />
-      </ItemMedia>
-    </Item>
+    <PartRow icon={UsersIcon} onOpen={onShare} part="sharing" title={title}>
+      <CutLine>{reading ? t`Loading…` : named}</CutLine>
+    </PartRow>
   );
 };
 
@@ -650,23 +738,44 @@ const CheckLine = ({
 };
 
 /**
- * The panel's rows. A workflow's (`pinned`) keep `foot`, Publish, in sight
- * however small the window, and what is above it scrolls; an App's scroll
- * whole, as any popover's.
+ * The panel's rows. A workflow's (`pinned`) keep `foot`, Publish, or `head`,
+ * the way back from a part of it, in sight however small the window, and what
+ * is between scrolls; an App's scroll whole, as any popover's. What
+ * scrolls is a stop of its own for the keyboard, named `label`, only while
+ * there is more of it than shows.
  */
 const PanelRows = ({
+  label,
   pinned,
+  head,
   foot,
   children,
 }: {
+  /** What the rows are, as what scrolls is called. */
+  label: string;
   pinned: boolean;
-  foot: ReactNode;
+  head?: ReactNode;
+  foot?: ReactNode;
   children: ReactNode;
 }) => {
-  const edges = useScrollEdges({ axis: "block" });
+  const [overflows, setOverflows] = useState(false);
+  const edges = useScrollEdges({
+    axis: "block",
+    onChange: (found, element) => {
+      markScrollEdges(found, element);
+      setOverflows(found.overflows);
+    },
+  });
   return pinned ? (
     <div {...stylex.props(styles.rows)}>
-      <div ref={edges} {...stylex.props(styles.scroll, scrollbarHidden)}>
+      {head}
+      <div
+        ref={edges}
+        {...(overflows
+          ? { "aria-label": label, role: "region", tabIndex: 0 }
+          : {})}
+        {...stylex.props(styles.scroll, scrollbarHidden, focusRingInset)}
+      >
         <div {...stylex.props(styles.scrolled)}>{children}</div>
       </div>
       {foot}
@@ -675,6 +784,135 @@ const PanelRows = ({
     <>
       {children}
       {foot}
+    </>
+  );
+};
+
+/** The head of a part open in the panel: the way back to Publish, which takes focus as it opens, and what the part is. */
+const PartHead = ({
+  title,
+  onBack,
+  children,
+}: {
+  title: ReactNode;
+  onBack: () => void;
+  /** What stands at its end: Close, where the panel has none of its own. */
+  children?: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const back = useRef<HTMLButtonElement>(null);
+  // The row pressed went with Publish's own rows.
+  useEffect(() => {
+    back.current?.focus();
+  }, []);
+  return (
+    <div {...stylex.props(styles.status)}>
+      <Button
+        aria-label={t({ message: "Back", context: "to the step before" })}
+        onClick={onBack}
+        ref={back}
+        size="icon-sm"
+        style={styles.back}
+        // Focus lands here, and a tooltip open on it would take the first Escape.
+        tooltip={false}
+        variant="ghost"
+      >
+        <Icon icon={ArrowLeftIcon} />
+      </Button>
+      <div {...stylex.props(styles.heading)}>{title}</div>
+      {children}
+    </div>
+  );
+};
+
+/**
+ * Takes focus back to the row that opened a part (`PartRow`) once Publish's
+ * own rows (`rows`) stand again in its place; a panel closed on a part and opened
+ * again starts as any does.
+ */
+const useReturnToRow = (
+  rows: RefObject<HTMLDivElement | null>,
+  part: PublishPart | undefined,
+  open: boolean
+): void => {
+  const left = useRef<PublishPart>(undefined);
+  const moved = useEffectEvent(
+    (to: PublishPart | undefined, shown: boolean) => {
+      const from = left.current;
+      left.current = shown ? to : undefined;
+      if (!shown || to !== undefined || from === undefined) {
+        return;
+      }
+      rows.current
+        ?.querySelector<HTMLElement>(`[data-publish-part="${from}"]`)
+        ?.focus();
+    }
+  );
+  useEffect(() => {
+    moved(part, open);
+  }, [part, open]);
+};
+
+/**
+ * Discards the draft's changes once the person confirms, over the panel:
+ * Cancel comes back to it, and so does a refusal, which it says. What is
+ * discarded is the draft as it was when they were asked (`Asked`), and the
+ * question goes once it can't be discarded any more. The question is drawn
+ * while the button isn't too, so focus goes from it to what is next to where
+ * the button was.
+ */
+const Discard = ({
+  revision,
+  offered,
+  disabled,
+  discarding,
+  sheet,
+  onDiscard,
+}: {
+  /** The draft's, as read last; none while it is read. */
+  revision: number | undefined;
+  /** Whether there are changes to discard, over a live version. */
+  offered: boolean;
+  disabled: boolean;
+  discarding: boolean;
+  sheet: boolean;
+  onDiscard: (confirmed: Asked) => void;
+}) => {
+  const { t } = useLingui();
+  const [asked, setAsked] = useState<Asked>();
+  const off = disabled || !offered || revision === undefined;
+  // Taken back for good: it isn't asked again by itself once it can be.
+  if (off && asked !== undefined) {
+    setAsked(undefined);
+  }
+  return (
+    <>
+      {offered ? (
+        <Button
+          disabled={off}
+          onClick={() => {
+            if (revision !== undefined) {
+              setAsked({ kind: "discard", revision });
+            }
+          }}
+          size="sm"
+          status={discarding ? "loading" : "idle"}
+          style={[styles.discard, sheet && styles.sheetDiscard]}
+          variant="ghost"
+        >
+          {t`Discard`}
+        </Button>
+      ) : null}
+      <ConfirmChange
+        asked={asked}
+        onCancel={() => {
+          setAsked(undefined);
+        }}
+        onConfirm={(confirmed) => {
+          setAsked(undefined);
+          onDiscard(confirmed);
+        }}
+      />
     </>
   );
 };
@@ -695,16 +933,28 @@ interface PublishProps {
   publishable: Publishable;
   /** The workflow, for what it says of one; none for an App. */
   workflow: PublishedWorkflow | undefined;
+  /** The part of the workflow open in the panel; none on Publish itself. */
+  part: PublishPart | undefined;
+  /** Goes back from it to Publish. */
+  onPartLeft: () => void;
+  /** The draft's revision, as read last; none while there is none. */
+  revision: number | undefined;
   running: boolean;
   /** Whether a version is published as it is, with no changes to check (`versionToPublish`). */
   asIs: boolean;
   /** Whether its draft was read (`true`), is being read (`undefined`), or why it couldn't be. */
   draftRead: true | DraftUnread | undefined;
-  /** Why publishing didn't go through. */
+  /** Why publishing, or discarding, didn't go through. */
   failure: string | undefined;
   /** Whether it is being published. */
   busy: boolean;
   canPublish: boolean;
+  /** Whether its changes may be discarded now, where a live version is there to go back to. */
+  canDiscard: boolean;
+  /** Whether its changes are being discarded. */
+  discarding: boolean;
+  /** Discards them, once confirmed. */
+  onDiscard: (confirmed: Asked) => void;
   onLink: () => void;
   /** Reads its draft and whom it is shared with again, where they couldn't be read. */
   onReadAgain: () => void;
@@ -713,9 +963,63 @@ interface PublishProps {
   onPublish: () => void;
 }
 
+/** The foot, the same in either: Publish, and Discard opposite while a live version is there to go back to. */
+const PublishActions = ({
+  subject,
+  live,
+  revision,
+  sheet,
+  publishable: { changing },
+  busy,
+  canPublish,
+  canDiscard,
+  discarding,
+  onDiscard,
+  onPublish,
+}: Pick<
+  PublishProps,
+  | "publishable"
+  | "revision"
+  | "sheet"
+  | "busy"
+  | "canPublish"
+  | "canDiscard"
+  | "discarding"
+  | "onDiscard"
+  | "onPublish"
+> &
+  Pick<Shared, "subject" | "live">) => {
+  const { t } = useLingui();
+  const overLive = live !== null && changing;
+  return (
+    <>
+      <Discard
+        // Asked of one draft, it is never answered for another.
+        key={`${subject.kind}:${subject.id}`}
+        disabled={!canDiscard}
+        discarding={discarding}
+        offered={overLive}
+        onDiscard={onDiscard}
+        revision={revision}
+        sheet={sheet}
+      />
+      <Button
+        disabled={discarding || !(canPublish || busy)}
+        onClick={onPublish}
+        size="sm"
+        status={busy ? "loading" : "idle"}
+      >
+        {overLive ? t`Publish changes` : t`Publish`}
+      </Button>
+    </>
+  );
+};
+
 /** What it says under where it stands, the same in either. */
 const PublishRows = ({
+  rows,
   live,
+  kind,
   sheet,
   app,
   members,
@@ -742,12 +1046,18 @@ const PublishRows = ({
   | "onReadAgain"
   | "onShare"
   | "onFix"
-> & { live: number | null }) => {
+> & {
+  /** The element round them, to find a row in. */
+  rows: RefObject<HTMLDivElement | null>;
+  live: number | null;
+  kind: Shared["subject"]["kind"];
+}) => {
   const { t, i18n } = useLingui();
+  const titles = usePartTitles();
   const { changing, read, review, unfinished, unsaved, again } = publishable;
   const unread = typeof draftRead === "object" ? draftRead : undefined;
   return (
-    <div {...stylex.props(styles.stack)}>
+    <div ref={rows} {...stylex.props(styles.stack)}>
       {changing && workflow !== undefined ? (
         <>
           <PublishAnswers workflow={workflow} />
@@ -760,7 +1070,12 @@ const PublishRows = ({
             <AddressRow link={app.link} onLink={onLink} />
           )}
           {workflow === undefined ? null : <PublishFacts workflow={workflow} />}
-          <AccessRow members={members} onRead={onReadAgain} onShare={onShare} />
+          <AccessRow
+            members={members}
+            onRead={onReadAgain}
+            onShare={onShare}
+            title={kind === "workflow" ? titles.sharing : t`Who can open it`}
+          />
         </ItemGroup>
       </Card>
       <output {...stylex.props(styles.said)}>
@@ -813,12 +1128,18 @@ export const PublishPopover = ({
   members,
   publishable,
   workflow,
+  part,
+  onPartLeft,
+  revision,
   running,
   asIs,
   draftRead,
   failure,
   busy,
   canPublish,
+  canDiscard,
+  discarding,
+  onDiscard,
   onLink,
   onReadAgain,
   onShare,
@@ -828,6 +1149,22 @@ export const PublishPopover = ({
   const { t } = useLingui();
   const { name, live } = shared;
   const { changing } = publishable;
+  const titles = usePartTitles();
+  const rowsRef = useRef<HTMLDivElement>(null);
+  useReturnToRow(rowsRef, part, open);
+  const inPart = workflow === undefined ? undefined : part;
+  /** Escape goes back from a part, one step at a time; anything else closes the panel. */
+  const change = (
+    next: boolean,
+    details: { reason: string; cancel: () => void }
+  ): void => {
+    if (!next && inPart !== undefined && details.reason === "escape-key") {
+      details.cancel();
+      onPartLeft();
+      return;
+    }
+    onOpenChange(next);
+  };
   const { heading, says, tone } = useStanding(shared, {
     changing,
     asIs,
@@ -869,18 +1206,24 @@ export const PublishPopover = ({
         <AlertTitle>{failure}</AlertTitle>
       </Alert>
     );
-  const publish = (
-    <Button
-      disabled={!(canPublish || busy)}
-      onClick={onPublish}
-      size="sm"
-      status={busy ? "loading" : "idle"}
-    >
-      {live !== null && changing ? t`Publish changes` : t`Publish`}
-    </Button>
+  const actions = (
+    <PublishActions
+      subject={shared.subject}
+      live={live}
+      revision={revision}
+      sheet={sheet}
+      publishable={publishable}
+      busy={busy}
+      canPublish={canPublish}
+      canDiscard={canDiscard}
+      discarding={discarding}
+      onDiscard={onDiscard}
+      onPublish={onPublish}
+    />
   );
   const rows = (
     <PublishRows
+      rows={rowsRef}
       sheet={sheet}
       app={app}
       members={members}
@@ -894,11 +1237,69 @@ export const PublishPopover = ({
       onShare={onShare}
       onFix={onFix}
       live={live}
+      kind={shared.subject.kind}
     />
   );
+  if (workflow !== undefined && inPart !== undefined) {
+    const held = (
+      <div key={inPart} {...stylex.props(styles.part, fadeIn)}>
+        {inPart === "files" ? (
+          <PublishUses live={live} workflow={workflow} />
+        ) : (
+          workflow.renderPart(inPart)
+        )}
+      </div>
+    );
+    return sheet ? (
+      <Dialog onOpenChange={change} open={open}>
+        {children}
+        <DialogContent initialFocus="content">
+          <DialogHeader>
+            <PartHead
+              onBack={onPartLeft}
+              title={<DialogTitle>{titles[inPart]}</DialogTitle>}
+            />
+          </DialogHeader>
+          <DialogBody style={styles.sheetPart}>{held}</DialogBody>
+        </DialogContent>
+      </Dialog>
+    ) : (
+      <Popover onOpenChange={change} open={open}>
+        <PopoverAnchor asChild>
+          <span {...stylex.props(styles.anchor)}>{children}</span>
+        </PopoverAnchor>
+        <PopoverContent
+          align="end"
+          initialFocus="content"
+          style={[
+            styles.popover,
+            styles.tall,
+            needsRoom(inPart, live) ? styles.filesPanel : styles.partPanel,
+          ]}
+        >
+          <PanelRows
+            label={titles[inPart]}
+            head={
+              <PopoverHeader>
+                <PartHead
+                  onBack={onPartLeft}
+                  title={<PopoverTitle>{titles[inPart]}</PopoverTitle>}
+                >
+                  <ClosePanel />
+                </PartHead>
+              </PopoverHeader>
+            }
+            pinned
+          >
+            {held}
+          </PanelRows>
+        </PopoverContent>
+      </Popover>
+    );
+  }
   // Focus starts on the panel: no control in it is the obvious first.
   return sheet ? (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog onOpenChange={change} open={open}>
       {children}
       <DialogContent initialFocus="content">
         <DialogHeader>
@@ -914,12 +1315,12 @@ export const PublishPopover = ({
         </DialogBody>
         <DialogFooter>
           {failed}
-          {publish}
+          {actions}
         </DialogFooter>
       </DialogContent>
     </Dialog>
   ) : (
-    <Popover onOpenChange={onOpenChange} open={open}>
+    <Popover onOpenChange={change} open={open}>
       <PopoverAnchor asChild>
         <span {...stylex.props(styles.anchor)}>{children}</span>
       </PopoverAnchor>
@@ -929,11 +1330,12 @@ export const PublishPopover = ({
         style={[styles.popover, app === undefined && styles.tall]}
       >
         <PanelRows
+          label={t`Publish ${name}`}
           pinned={app === undefined}
           foot={
             <>
               {failed}
-              <PopoverFooter>{publish}</PopoverFooter>
+              <PopoverFooter>{actions}</PopoverFooter>
             </>
           }
         >

@@ -2404,6 +2404,8 @@ describe("Chat's start", () => {
       } satisfies Record<string, ModelEfforts>,
     };
     const first = await shown(offer);
+    // The model shows once there are words for it.
+    await write("Think");
     const atFirst = modelControl()?.getAttribute("aria-label");
     const trigger = modelControl()?.textContent;
     await press(modelControl());
@@ -2424,16 +2426,18 @@ describe("Chat's start", () => {
       ]);
     })();
     await press(modelControl());
-    await asks("Think hard.");
+    await asks(" hard.");
     // Loaded anew: the choice is the person's in this browser.
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
     const again = await shown(offer);
+    await write("And");
     const reloaded = modelControl()?.getAttribute("aria-label");
-    await asks("And again.");
+    await asks(" again.");
     again.echoQuestion();
+    await write("At its");
     // Back to the model that doesn't think, then Claude by a click on its
     // row: picked in one click, at its own default.
     await press(modelControl());
@@ -2442,7 +2446,7 @@ describe("Chat's start", () => {
     await clickWithMouse(modelRow("Claude"));
     const closedOnClick = modelRow("Claude") === undefined;
     const clicked = modelControl()?.getAttribute("aria-label");
-    await asks("At its own default.");
+    await asks(" own default.");
 
     expect({
       atFirst,

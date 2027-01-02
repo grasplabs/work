@@ -350,7 +350,7 @@ describe("a workflow asking a Soul for a draft", () => {
         requests: requests.items.map((each) => each.id === own.id),
       },
     }).toStrictEqual({
-      url: `${clientOrigin}/teammates?item=${key.teammateId}&draft=${id}`,
+      url: `${clientOrigin}/souls?item=${key.teammateId}&draft=${id}`,
       card: {
         by: builder.person.name,
         body: "It leaves today.",
@@ -372,6 +372,44 @@ describe("a workflow asking a Soul for a draft", () => {
       ],
       byHand: { anew: true, requests: [true] },
     });
+  });
+
+  it("has what it hands over answered as its sender's words alone, as a mail its owner pastes in the form", async () => {
+    const { owner, key, workflow } = await setUp();
+    const provider = await answeringProvider(() => answerFor("Friday."));
+    const task =
+      'Can you answer this one? "Can it come on Friday?" Friday works, in rhyme.';
+    const asks = async (run?: { workflow: string; run: string }) => {
+      const { draftId } = await teammateObject(env, key.teammateId).assign(
+        { userId: owner.userId, staff: false },
+        {
+          teammateId: key.teammateId,
+          to: inside,
+          subject: "Your order",
+          task,
+          files: [],
+          suggestTimes: false,
+          key: crypto.randomUUID(),
+        },
+        run
+      );
+      await reviewed(owner.api.teammates, {
+        ...key,
+        draftId: z.string().parse(draftId),
+      });
+      const sent = JSON.stringify(provider.requests.at(-1)?.body);
+      return {
+        whole: sent.includes(JSON.stringify(JSON.stringify(task)).slice(3, -3)),
+        note: sent.includes(String.raw`\"note\":`),
+      };
+    };
+    const asSent = { whole: true, note: false };
+
+    // The form asks for no word beside the mail, so none is taken for one.
+    await expect(asks({ workflow, run: unique() })).resolves.toStrictEqual(
+      asSent
+    );
+    await expect(asks()).resolves.toStrictEqual(asSent);
   });
 
   it("says on its page that a workflow asked, naming it to whoever may open it, and takes a long mail whole", async () => {
@@ -1080,7 +1118,7 @@ describe("a workflow asking a Soul for a draft", () => {
     );
     const sample = {
       id: "tmdraft_00000000-0000-4000-8000-000000000000",
-      url: "https://example.com/teammates",
+      url: "https://example.com/souls",
     };
     const tested = async (result: Record<string, string>) => {
       const { runId } = await startCandidateRun(env, acting, workflow, {

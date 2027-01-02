@@ -729,9 +729,11 @@ expression that skips it (its result is then \`null\`).
   \`decision: "review"\`, pass \`fixtures: { review: { result: { answered: true, approved: true, by: "reviewer", value: null } } }\`,
   where \`by\` is any label, or \`result: { answered: false }\` for nobody answering in time.
   The workflow converts this answer to the step result above. Only the step result has \`timedOut\` and \`payload\`;
-- \`forEach\`: \`{ items, while?, do: [steps] }\` runs \`do\` for each item of the list \`items\`, one at a
-  time, in order, \`item\` in scope; a step inside is read only by later steps of the same item, and
-  every step of every item counts toward the run's ${platformLimits.workflowSteps.toLocaleString("en")} steps;
+- \`forEach\`: \`{ items, while?, do: [steps], collect? }\` runs \`do\` for each \`item\` in order until \`while\` is false.
+  Use \`collect\` to keep one value per completed item, e.g. \`{ id: { $expr: "item.id" }, total: { $expr: "extract.total" } }\`.
+  It reads \`item\` and results from \`do\`. Later steps read the array by the loop's ID (empty if no item
+  finished, null if its \`if\` skipped the loop). Without \`collect\` there is no loop result.
+  Every step of every item counts toward the run's ${platformLimits.workflowSteps.toLocaleString("en")} steps;
 - \`wait\`: \`{ for: "3 days" }\` or \`{ until: <expression, ms since the epoch> }\`;
 - \`waitForEvent\`: \`{ events, eventType, match?, timeout }\` waits for an event sent to the run through
   event binding \`events\` (one of its contract's \`events\` types, or a list of them), at most
@@ -750,8 +752,8 @@ expression that skips it (its result is then \`null\`).
   "linear" | "exponential", when? }, do?: [steps] } }\`: the catch takes a failure of the code \`code\`
   (\`connect.rate_limited\`, or one the workflow raises), any when it names none, while \`when\` holds;
   at most one \`try\` with a \`retry\` around any step;
-- \`raise\`: \`{ error: { code, message, details? } }\` fails the run with the workflow's own error, an
-  \`AppError\`: \`code\` dotted lower-case segments in a namespace of its own (\`invoice.rejected\`), never
+- \`raise\`: \`{ error: { code, message, details? } }\` fails the run with the workflow's own error, a
+  \`KnownError\`: \`code\` dotted lower-case segments in a namespace of its own (\`invoice.rejected\`), never
   the platform's (\`workflow\`, \`connect\`, \`permission\`...).
 - \`end\`: \`{ result? }\` ends the run here as completed, from inside any branch, loop, try or catch: for a valid
   outcome with nothing left to do (declined, a duplicate), where \`raise\` is for an error. \`result\` is what the run
@@ -762,16 +764,25 @@ expression that skips it (its result is then \`null\`).
   "value": { "$expr": "args.net * 1.21" } }\`, then \`total\`): any JSON, with expressions in any part, never a
   sensitive parameter. Used once, write the expression where it is needed instead.
 Neither takes \`state\` or a test fixture.
-Only \`call\`, \`generate\`, \`decide\`, \`waitForEvent\` and \`value\` steps have a result. Values are JSON; any part may be
-an expression \`{ "$expr": "extract.total" }\`, a JavaScript expression over \`args\`, \`params\`, an
+Only \`call\`, \`generate\`, \`decide\`, \`waitForEvent\`, \`value\` and a \`forEach\` with \`collect\` have a result.
+Values are JSON. Any part may be an expression \`{ "$expr": "extract.total" }\`, a JavaScript expression over \`args\`, \`params\`, an
 earlier step's result by its ID (\`extract.total\`), \`run.id\`, \`run.startedAt\` (when the run started,
 in ms since the epoch: a scheduled run finds its day or week from it, as an expression has no
 clock), \`inbox.<alias>\` (the run's reply
 address for event binding \`<alias>\`: give it a mail as its reply-to, then wait on that binding
 for the reply), \`state.<key>\` (what earlier runs kept, \`undefined\` until written) and, in a catch,
 \`error\` (\`{ code, message, details?, step? }\`, \`step\` the ID of the step that failed). It reads fields by name (\`a.b\`, \`list[0]\`), never by a
-computed name, and never \`constructor\`, \`prototype\` or \`__proto__\`. It may call
-\`JSON.stringify(value)\` and \`JSON.parse(text)\`, each on one value and nothing more. A string is
+computed name, and never \`constructor\`, \`prototype\` or \`__proto__\`. For calculations and formatting
+use expressions directly. Lists take \`map\`, \`filter\`, \`some\`, \`every\`, \`find\`, \`findIndex\`, \`flatMap\`
+with an item, index and whole list (omit unused trailing parameters),
+\`flat()\`, \`toSorted()\` or \`toSorted((a, b) => a - b)\`, \`toReversed()\` and
+\`args.lines.reduce((sum, line) => sum + line.amount, 0)\` (initial value required). Use plain
+expression arrows. Text takes \`replace\`, \`replaceAll\`, \`padStart\`, \`padEnd\`; both take \`lastIndexOf\`.
+Call \`Math.round\`, \`Math.floor\`, \`Math.ceil\`, \`Math.abs\`, \`Math.trunc\`, \`Object.keys\`, \`Object.values\`,
+\`Object.entries\`, \`Array.isArray\`, \`Number\`, \`String\`, \`Boolean\`, \`JSON.stringify\` or \`JSON.parse\`
+on one value, \`Math.min\` or \`Math.max\` on one or more. No spread in calls. For \`wait.until\` use
+\`run.startedAt\` instead of \`Date.now()\`, \`Date.UTC(year, month, ...)\` (January is 0) or \`Date.parse(text)\`
+(ISO date at UTC midnight or ISO time with Z or explicit offset, otherwise NaN). A string is
 always text, never interpolated. At least one step to publish, at most ${formatLimits.steps} in all.
 A workflow has no code of its own: a calculation is an expression
 (\`{ "$expr": "args.lines.filter((line) => line.total > 0)" }\`), a branch an \`if\`, ending it early an \`end\`, and failing the run

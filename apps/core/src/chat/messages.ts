@@ -35,9 +35,11 @@ import type {
 } from "@grasp-os/shared/chat-plans";
 import {
   chatDocumentSchema,
+  chatSheetSchema,
   chatStepsSchema,
+  chatWorkWrittenSchema,
 } from "@grasp-os/shared/chat-task";
-import type { ChatSteps } from "@grasp-os/shared/chat-task";
+import type { ChatSteps, ChatWorkWritten } from "@grasp-os/shared/chat-task";
 import {
   chatToolPreviewChars,
   scriptDescription,
@@ -48,31 +50,41 @@ import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog"
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
 import {
+  nameProposalSchema,
   noteProposalSchema,
   soulProposalSchema,
 } from "@grasp-os/shared/teammates";
-import type { NoteProposal, SoulMade } from "@grasp-os/shared/teammates";
+import type {
+  NameProposal,
+  NoteProposal,
+  SoulMade,
+} from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
-import { shownVisibly } from "@grasp-os/shared/visible-text";
+import { reactionSchema, shownVisibly } from "@grasp-os/shared/visible-text";
 import { webSourceSchema } from "@grasp-os/shared/web-sources";
 import { z } from "zod";
 
 import { contextWindowOf, modelFailureOf } from "../models/models.ts";
 import {
+  changeDocumentName,
   isDedicatedTool,
   proposeAddMcpName,
   proposeConnectAppName,
+  proposeNameName,
   proposeNoteName,
   proposePlanName,
   proposeRoutineName,
   proposeSoulName,
+  reactName,
   rememberName,
   showStepsName,
   showThinkingName,
+  taskToolNames,
   teammateWriteName,
   writeAppPlanName,
   writeDocumentName,
+  writeSheetName,
 } from "./assistant/messages.ts";
 
 // A chat's transcript as pi keeps it (transcript.ts), shown as the person
@@ -112,6 +124,24 @@ const stepsOf = (message: ToolResultMessage): { steps?: ChatSteps } => {
   return shown.success ? { steps: shown.data.steps } : {};
 };
 
+const documentTools: ReadonlySet<string> = new Set([
+  writeDocumentName,
+  writeSheetName,
+  changeDocumentName,
+]);
+
+/**
+ * Which version a call wrote and, for a change, what it left
+ * (chat/assistant/documents.ts); none for any other result.
+ */
+const wroteOf = (message: ToolResultMessage): { wrote?: ChatWorkWritten } => {
+  if (!documentTools.has(message.toolName) || message.isError) {
+    return {};
+  }
+  const wrote = chatWorkWrittenSchema.safeParse(message.details);
+  return wrote.success ? { wrote: wrote.data } : {};
+};
+
 /**
  * The memory a call of `remember` saved (chat/assistant/remember.ts), for the
  * chat's notice; none for any other result, or one that failed.
@@ -126,19 +156,21 @@ export const savedOf = (
   return saved.success ? saved.data : undefined;
 };
 
+/** The tools whose result may hold one (`connectorProposalOf`). */
+const proposesConnector: ReadonlySet<string> = new Set([
+  proposeAddMcpName,
+  proposeConnectAppName,
+]);
+
 /**
  * The connection or custom MCP proposal verified by core
  * (chat/assistant/propose-connector.ts), for the chat's inline card; none for
  * any other result, or one that failed.
  */
-const connectorProposalOf = (
+export const connectorProposalOf = (
   message: ToolResultMessage
 ): ChatConnectionProposal | undefined => {
-  if (
-    (message.toolName !== proposeAddMcpName &&
-      message.toolName !== proposeConnectAppName) ||
-    message.isError
-  ) {
+  if (!proposesConnector.has(message.toolName) || message.isError) {
     return undefined;
   }
   const proposal = chatConnectionProposalSchema.safeParse(message.details);
@@ -179,8 +211,20 @@ const noteOf = (
   return proposal.success ? { note: proposal.data } : {};
 };
 
+/** Another name a Soul proposed for itself (teammate-name.ts), for the same chat's card. */
+const renameOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { rename?: NameProposal } => {
+  if (!asking || message.toolName !== proposeNameName || message.isError) {
+    return {};
+  }
+  const proposal = nameProposalSchema.safeParse(message.details);
+  return proposal.success ? { rename: proposal.data } : {};
+};
+
 /**
- * The routine a Soul proposed and what the person said to it
+ * The routine a Soul proposed and what became of it
  * (routine-proposals.ts), for the chat's line.
  */
 const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
@@ -259,6 +303,15 @@ export const replyOf = (
   }
   const written = returnedReplySchema.safeParse(textOf(message.content));
   return written.success ? { reply: written.data.returned } : {};
+};
+
+/** The emoji a Soul put on its person's message (chat/assistant/react.ts); none for any other result, or one refused. */
+const reactedOf = (message: ToolResultMessage): { reacted?: string } => {
+  if (message.toolName !== reactName || message.isError) {
+    return {};
+  }
+  const given = z.object({ emoji: reactionSchema }).safeParse(message.details);
+  return given.success ? { reacted: given.data.emoji } : {};
 };
 
 /**
@@ -445,7 +498,10 @@ const cardsOf = (
   // Written again, the last is the plan.
   const appPlan = takenOf(message, writeAppPlanName, chatAppPlanSchema).at(-1);
   // One of a call that never ran, or was refused, has a failed result.
-  const documents = takenOf(message, writeDocumentName, chatDocumentSchema);
+  const documents = [
+    ...takenOf(message, writeDocumentName, chatDocumentSchema),
+    ...takenOf(message, writeSheetName, chatSheetSchema),
+  ];
   const soul = soulOf(id, message, cards?.soulMade);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
@@ -540,12 +596,10 @@ const usageOf = ({
         contextWindow: contextWindowOf(model) ?? null,
       };
 
-/** Whether a response called `showSteps` or `writeDocument`, whose text is a progress note. */
+/** Whether a response called one of `taskToolNames`, whose text is a progress note. */
 const hasTaskCall = (message: AssistantMessage): boolean =>
   message.content.some(
-    (part) =>
-      part.type === "toolCall" &&
-      (part.name === showStepsName || part.name === writeDocumentName)
+    (part) => part.type === "toolCall" && taskToolNames.has(part.name)
   );
 
 /** A response being written, as the person sees it so far, thought for `thinkingMs` so far. */
@@ -657,8 +711,11 @@ export const chatMessageOf = (
       ...planNeedsOf(message, asking),
       ...routineOf(message),
       ...noteOf(message, asking),
+      ...renameOf(message, asking),
       ...replyOf(message, asking),
+      ...reactedOf(message),
       ...stepsOf(message),
+      ...wroteOf(message),
       ...webPagesOf(message),
     };
   }

@@ -15,6 +15,7 @@ import { useCore } from "../core/use-core.ts";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { useAdmin } from "../hooks/use-admin.ts";
 import { useNarrow } from "../hooks/use-narrow.ts";
+import { useCanvasDock } from "./canvas/panel-place.ts";
 import { stepName } from "./canvas/step-words.ts";
 import { documentOf } from "./draft-document.ts";
 import { useItemTest } from "./item-test.tsx";
@@ -220,6 +221,13 @@ const useSampleEmail = (
   };
 };
 
+/** Whether the window is a sheet, as on a phone: docked only in a rail beside the canvas's frame (`useCanvasDock`), not where the canvas has none, or there is no canvas. */
+const useSheet = (): boolean => {
+  const narrow = useNarrow();
+  const dock = useCanvasDock();
+  return narrow || dock?.docked !== true;
+};
+
 /** Whether the window is open, how often it was, what it shows and what a test starts on: another `testRun` opens it on that run. */
 const useWindow = (testRun: string | undefined) => {
   const [asked, setAsked] = useState<string>();
@@ -333,7 +341,7 @@ export const useTest = ({
   testRun,
 }: TestProps) => {
   const { run, busy, failure, clear } = useCoreAction();
-  const sheet = useNarrow();
+  const sheet = useSheet();
   const {
     opened,
     opens,

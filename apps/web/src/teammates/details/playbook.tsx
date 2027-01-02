@@ -45,15 +45,17 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
   const pages = usePages(
     books,
     ({ version }) => String(version),
-    async (api, cursor) =>
-      await api.playbook({ teammateId, generation, cursor })
+    async ({ teammates }, cursor) =>
+      await teammates.playbook({ teammateId, generation, cursor })
   );
   /** What the person wrote, and the version they began from. */
   const [begun, setBegun] = useKept<Pick<Book, "body" | "version">>(
     ofTeammate(teammateId, "how")
   );
   const [editing, setEditing] = useState(begun !== undefined);
-  const [current, ...earlier] = pages.items;
+  const [current, ...before] = pages.items;
+  // One made with just a name starts with nothing written: there is nothing in that to use again.
+  const earlier = before.filter(({ body }) => body.trim() !== "");
   if (current === undefined) {
     return pages.unread ? (
       <SidePanelSection title={t`How it works`}>

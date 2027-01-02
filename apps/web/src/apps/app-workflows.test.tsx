@@ -44,7 +44,6 @@ const ledger: ViewedApp = {
   currentVersion: 1,
   liveLabel: "26.11.1",
   archived: false,
-  process: null,
   createdAt: "2026-10-01T09:00:00.000Z",
   role: "builder",
   link: "ledger",
@@ -63,7 +62,6 @@ const workflow = (
   currentVersion,
   liveLabel: currentVersion === null ? null : `26.12.${currentVersion}`,
   role: "builder",
-  process: null,
   paused: false,
   createdAt: "2026-10-01T09:00:00.000Z",
 });

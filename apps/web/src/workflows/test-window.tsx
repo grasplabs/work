@@ -1,9 +1,11 @@
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import {
   DialogClose,
   DialogDescription,
@@ -11,36 +13,91 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@grasp-os/ui/components/dialog";
-import {
-  PopoverClose,
-  PopoverDescription,
-  PopoverFooter,
-  PopoverHeader,
-  PopoverTitle,
-} from "@grasp-os/ui/components/popover";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { useScrollEdges } from "@grasp-os/ui/hooks/use-scroll-edges";
 import { EyeIcon, Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { scrollbarHidden, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  media,
+  radius,
+  shadow,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { createContext, use } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { UnsavedNote } from "../drafts/unsaved-note.tsx";
-import { ErrorText } from "../errors/error-text.tsx";
 import { formatList } from "../format.ts";
+import { shownFailure } from "../frame/page-states.tsx";
+import { corners } from "./corners.stylex.ts";
 import type { Test } from "./use-test.ts";
 
-// What a test's window is made of, beside its button or as a sheet on a
-// phone: its title and Close, what scrolls, and what stands by its buttons;
-// and how much room it has.
+// What a test's window is made of, docked by the canvas or as a sheet on a
+// phone: its title and Close, what scrolls, and what stands by its buttons.
 
 /** How far what is cut off at the window's foot fades out. */
 const FADE = space["8"];
 
 const styles = stylex.create({
+  // Docked in the open step's place, on the high lift, with the corner of a
+  // block of steps. As tall as its place; where that is short of what it
+  // holds at the least, it scrolls whole.
+  docked: {
+    "--damsko-side-panel-pad": space["4"],
+    position: "static",
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    boxSizing: "border-box",
+    width: "auto",
+    minWidth: 0,
+    minHeight: 0,
+    margin: 0,
+    padding: space.sidePanelPad,
+    overflowY: "auto",
+    borderWidth: { default: 0, [media.forcedColors]: 1 },
+    borderStyle: "solid",
+    borderColor: "CanvasText",
+    borderRadius: corners.panel,
+    cornerShape: radius.shape,
+    backgroundColor: colors.card,
+    boxShadow: shadow.lg,
+    color: colors.bodyForeground,
+    userSelect: "text",
+  },
+  // Its head, as a popover's: the title, and under it what it does.
+  head: { display: "grid", rowGap: space["1"] },
+  title: {
+    margin: 0,
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    fontWeight: font.weightMedium,
+    letterSpacing: font.trackingUi,
+    color: colors.foreground,
+    textWrap: "balance",
+  },
+  description: {
+    margin: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+    textWrap: "pretty",
+  },
+  // Its buttons, at the end of its foot, the main one last.
+  footer: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    gap: space["2"],
+  },
   // What scrolls, between the title and the buttons, which stay in place.
   scroll: {
     // Nothing in it, as while a test goes on: no room kept for it.
@@ -53,7 +110,9 @@ const styles = stylex.create({
     overscrollBehavior: "contain",
     paddingBlock: space["1"],
   },
-  scrollBeside: {
+  scrollDocked: {
+    // As tall as it may be: the buttons stay at the window's foot.
+    flexGrow: 1,
     // Room for a field's ring, and for a row that opens, whose fill stands
     // out of it, at the edge that clips them.
     marginInline: `calc(-1 * ${size.collapsiblePadding})`,
@@ -84,7 +143,7 @@ const styles = stylex.create({
   content: { display: "grid", rowGap: space["5"], minWidth: 0 },
   // What is said by the buttons: rows of the window itself, and in the
   // sheet, whose parts each keep their own edges, a part of its own.
-  notesBeside: { display: "contents" },
+  notesDocked: { display: "contents" },
   notesSheet: {
     display: { default: "flex", ":empty": "none" },
     flexDirection: "column",
@@ -101,17 +160,42 @@ const styles = stylex.create({
     gap: space["2"],
     minWidth: 0,
   },
-  title: { display: "flex", alignItems: "center", gap: space["2"] },
+  named: { display: "flex", alignItems: "center", gap: space["2"] },
   see: { alignSelf: "flex-start" },
 });
 
-/** What the window is made of beside its button, and as a sheet on a phone. */
-const besideParts = {
-  Header: PopoverHeader,
-  Title: PopoverTitle,
-  Description: PopoverDescription,
-  Footer: PopoverFooter,
-  Close: PopoverClose,
+/** Closes the window: its button takes focus back, as it does from the sheet. */
+export const CloseContext = createContext<() => void>(() => {
+  // Outside a window, nothing to close.
+});
+
+const DockedHeader = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(styles.head)}>{children}</div>
+);
+const DockedTitle = ({ children }: { children: ReactNode }) => (
+  <h2 {...stylex.props(styles.title)}>{children}</h2>
+);
+const DockedDescription = ({ children }: { children: ReactNode }) => (
+  <p {...stylex.props(styles.description)}>{children}</p>
+);
+const DockedFooter = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(styles.footer)}>{children}</div>
+);
+/** What closes the docked window as it shows a step: opening that step's panel takes the window's place, and closes it. */
+const DockedClose = ({
+  children,
+}: {
+  asChild: true;
+  children: ReactNode;
+}): ReactNode => children;
+
+/** What the window is made of docked by the canvas, and as a sheet on a phone. */
+const dockedParts = {
+  Header: DockedHeader,
+  Title: DockedTitle,
+  Description: DockedDescription,
+  Footer: DockedFooter,
+  Close: DockedClose,
 };
 const sheetParts = {
   Header: DialogHeader,
@@ -122,19 +206,20 @@ const sheetParts = {
 };
 
 /** Tucks the window away: its button, which says how the test went, brings it back as it was. */
-const SeeSteps = ({
-  Close,
-}: {
-  Close: typeof PopoverClose | typeof DialogClose;
-}) => {
+const SeeSteps = () => {
   const { t } = useLingui();
+  const close = use(CloseContext);
   return (
-    <Close asChild>
-      <Button size="sm" style={styles.see} type="button" variant="ghost">
-        <Icon icon={EyeIcon} />
-        {t`See the steps on the canvas`}
-      </Button>
-    </Close>
+    <Button
+      onClick={close}
+      size="sm"
+      style={styles.see}
+      type="button"
+      variant="ghost"
+    >
+      <Icon icon={EyeIcon} />
+      {t`See the steps on the canvas`}
+    </Button>
   );
 };
 
@@ -162,20 +247,50 @@ const Unfinished = ({
   );
 };
 
-/** Puts the window beside its button away, what is filled in and the last result kept; a test that goes on, goes on. */
+/** Puts the docked window away, what is filled in and the last result kept; a test that goes on, goes on. */
 const CloseTest = () => {
   const { t } = useLingui();
+  const close = use(CloseContext);
   return (
-    <PopoverClose asChild>
-      <Button
-        aria-label={t`Close`}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <Icon icon={XIcon} />
-      </Button>
-    </PopoverClose>
+    <Button
+      aria-label={t`Close`}
+      onClick={close}
+      size="icon-xs"
+      type="button"
+      variant="ghost"
+    >
+      <Icon icon={XIcon} />
+    </Button>
+  );
+};
+
+/**
+ * Why what was pressed didn't go through, in its plain sentence, with core's
+ * reference to copy for support where it gave one: never in the words. Where
+ * core says only that something failed, what happened and what to do next.
+ */
+const TestFailed = ({ failure }: { failure: string | undefined }) => {
+  const { t } = useLingui();
+  if (failure === undefined) {
+    return null;
+  }
+  const { sentence, reference } = shownFailure(failure);
+  const bare =
+    reference === undefined
+      ? t`The test couldn't start. Try again.`
+      : t`The test couldn't start. Try again, or send the reference to support.`;
+  const said = sentence ?? bare;
+  return (
+    <Alert variant="destructive">
+      <AlertDescription>{said}</AlertDescription>
+      {reference === undefined ? null : (
+        <AlertAction>
+          <CopyButton size="xs" value={reference} variant="outline">
+            {t`Copy reference`}
+          </CopyButton>
+        </AlertAction>
+      )}
+    </Alert>
   );
 };
 
@@ -194,7 +309,7 @@ const Scroll = ({
       ref={edges}
       {...stylex.props(
         styles.scroll,
-        sheet ? styles.scrollSheet : styles.scrollBeside,
+        sheet ? styles.scrollSheet : styles.scrollDocked,
         scrollbarHidden
       )}
     >
@@ -227,10 +342,10 @@ export const Rows = ({
   const { sheet, failure, unfinished, unsaved } = test;
   const { Header, Title, Description, Footer, Close } = sheet
     ? sheetParts
-    : besideParts;
+    : dockedParts;
   const named = (
     <Title>
-      <span {...stylex.props(styles.title)}>
+      <span {...stylex.props(styles.named)}>
         {going ? <Spinner /> : null}
         {title}
       </span>
@@ -253,82 +368,44 @@ export const Rows = ({
       {/* Said as it changes: a heading is read only where one goes. */}
       <output {...stylex.props(visuallyHidden)}>{title}</output>
       <Scroll sheet={sheet}>{children}</Scroll>
-      <div {...stylex.props(sheet ? styles.notesSheet : styles.notesBeside)}>
-        {compact ? <SeeSteps Close={Close} /> : null}
+      <div {...stylex.props(sheet ? styles.notesSheet : styles.notesDocked)}>
+        {/* Docked, the canvas stands beside it already. */}
+        {compact && sheet ? <SeeSteps /> : null}
         <UnsavedNote Close={Close} unsaved={unsaved} />
         {unsaved === undefined ? <Unfinished steps={unfinished} /> : null}
-        <ErrorText>{failure}</ErrorText>
+        <TestFailed failure={failure} />
       </div>
       <Footer>{footer}</Footer>
     </>
   );
 };
 
-/**
- * Gives `form` the room its window has, kept as the window is placed anew:
- * the UI SDK measures it on the window alone (`--available-height`, which
- * nothing in it inherits), and the form needs it to keep its buttons in
- * sight while what is above them scrolls.
- */
-export const watchRoom = (form: HTMLFormElement): (() => void) => {
-  const window = form.closest<HTMLElement>('[data-slot="popover-content"]');
-  const take = (): void => {
-    const room = window?.style.getPropertyValue("--available-height") ?? "";
-    if (room !== form.style.getPropertyValue("--test-room")) {
-      form.style.setProperty("--test-room", room);
-    }
-  };
-  const observer = new MutationObserver(take);
-  if (window !== null) {
-    observer.observe(window, { attributeFilter: ["style"] });
-  }
-  take();
-  return () => {
-    observer.disconnect();
-  };
-};
-
-/** How tall the window of `form` is with all it holds in sight, whatever room it has now; 0 before it shows. */
-const wholeHeight = (form: HTMLFormElement): number => {
-  const window = form.closest<HTMLElement>('[data-slot="popover-content"]');
-  const height = window?.offsetHeight ?? 0;
-  // What is cut off: where the form scrolls, and where the window does once hardly any room is left.
-  const cut = [
-    ...(window?.querySelectorAll(
-      '[data-slot="popover-body"], [data-slot="test-scroll"]'
-    ) ?? []),
-  ].map(({ scrollHeight, clientHeight }) => scrollHeight - clientHeight);
-  return height === 0 ? 0 : cut.reduce((sum, each) => sum + each, height);
-};
-
-/**
- * How tall the window is with all there is to fill in, read once as that
- * shows: a line opened since scrolls, and never moves the window. Undefined
- * until then; 0 for a test that goes or went, which may scroll so that the
- * steps it takes stay in sight.
- */
-export const useTall = (
-  form: HTMLFormElement | null,
-  view: Test["view"]
-): number | undefined => {
-  const [tall, setTall] = useState<number>();
-  useEffect(() => {
-    if (form === null || view !== "setup") {
-      return () => {
-        // Nothing watched.
-      };
-    }
-    const sizes = new ResizeObserver(() => {
-      const whole = wholeHeight(form);
-      if (whole > 0) {
-        setTall(whole);
-        sizes.disconnect();
-      }
-    });
-    sizes.observe(form);
-    return () => {
-      sizes.disconnect();
-    };
-  }, [form, view]);
-  return view === "setup" ? tall : 0;
+/** The window docked in `place`, by the canvas's frame: Escape in it closes it, as Close does. */
+export const DockedWindow = ({
+  place,
+  onClose,
+  children,
+}: {
+  place: HTMLElement;
+  onClose: () => void;
+  children: ReactNode;
+}) => {
+  const { t } = useLingui();
+  return createPortal(
+    <dialog
+      aria-label={t`Test this draft`}
+      data-slot="test-window"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      open
+      {...stylex.props(styles.docked)}
+    >
+      {children}
+    </dialog>,
+    place
+  );
 };

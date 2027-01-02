@@ -1,6 +1,5 @@
 import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
 import { says } from "./agent-chat.ts";
 import { add, newSource } from "./brain-leaks-harness.ts";
@@ -27,7 +26,7 @@ const asked = () => ({
   name: "Pip",
   role: "Answers about bike repairs",
   playbook: said,
-  fromAnswers: "picked" as const,
+  picked: true as const,
   key: crypto.randomUUID(),
 });
 
@@ -54,10 +53,7 @@ const whole = (
   ]
     .filter(Boolean)
     .join("\n");
-const writes = (
-  playbook: string,
-  { role = "Bike repairs", starter = "answers" } = {}
-) => says(JSON.stringify({ role, starter, playbook }));
+const writes = (playbook: string) => says(JSON.stringify({ playbook }));
 
 /** What `api`'s person reads as the playbook of their new Soul. */
 const playbookOf = async (
@@ -108,10 +104,6 @@ describe("the first playbook of a Soul made from a few answers", () => {
     expect(sent).toContain("a guarantee on parts");
     // An outsider wrote it: it never says how a Soul works.
     expect(sent).not.toContain("always free for me");
-    // What it is to answer with: both are text, and a role has its limit.
-    expect(sent.replaceAll("\\", "")).toMatch(
-      /"role":\{"type":"string","maxLength":120\},"starter":\{[^}]*\},"playbook":\{"type":"string"\}/u
-    );
   });
 
   it("opens its first chat with what its person has connected, and writes no reply by that", async () => {
@@ -165,16 +157,12 @@ describe("the first playbook of a Soul made from a few answers", () => {
     ).toStrictEqual(["Always ask for a photo"]);
   });
 
-  it("is asked for in the person's language where they took a ready-made Soul, and else in the one they typed", async () => {
+  it("is asked for in the person's language, where the page says which", async () => {
     const { api } = await signedInApi(idp, "user");
     const book = whole();
     const provider = await answeringProvider(() => writes(book));
 
-    const asks = [
-      { ...asked(), locale: "nl" as const },
-      asked(),
-      { ...asked(), fromAnswers: "typed" as const, locale: "nl" as const },
-    ];
+    const asks = [{ ...asked(), locale: "nl" as const }, asked()];
     for (const input of asks) {
       // oxlint-disable-next-line no-await-in-loop -- the provider's requests are told apart by their order
       await api.teammates.create(input);
@@ -186,11 +174,7 @@ describe("the first playbook of a Soul made from a few answers", () => {
           .exec(sentText([request]))?.[0]
           .replaceAll("\\", "")
       )
-    ).toStrictEqual([
-      '"language":"Dutch',
-      '"language":null',
-      '"language":null',
-    ]);
+    ).toStrictEqual(['"language":"Dutch', '"language":null']);
   });
 
   it("is asked for once more where it is only the answers again", async () => {
@@ -363,24 +347,6 @@ describe("the first playbook of a Soul made from a few answers", () => {
     ]);
   });
 
-  it("has its role and kind of work from what they typed, and never against what they pressed", async () => {
-    const { api } = await signedInApi(idp, "user");
-    await answeringProvider(() =>
-      writes(whole(), { role: "Repair quotes", starter: "quotes" })
-    );
-    const typed = { ...asked(), fromAnswers: "typed" as const };
-
-    const made = [
-      await api.teammates.create(typed),
-      await api.teammates.create(asked()),
-    ];
-
-    expect(made.map(({ role, starter }) => ({ role, starter }))).toStrictEqual([
-      { role: "Repair quotes", starter: "quotes" },
-      { role: "Answers about bike repairs", starter: "answers" },
-    ]);
-  });
-
   it("keeps no price of the company's, which can change: a reply that gives the old one says so", async () => {
     const { api } = await signedInApi(idp, "user");
     const source = newSource();
@@ -460,122 +426,5 @@ describe("the first playbook of a Soul made from a few answers", () => {
       { version: 1, body: whole() },
     ]);
     expect(sentText(provider.requests)).not.toContain("the north workshop");
-  });
-});
-
-const question = "Wat staat er altijd in een goede offerte?";
-const asks = (next: string, ...suggestions: string[]) =>
-  says(JSON.stringify({ question: next, suggestions }));
-const suggests = (...suggestions: string[]) => asks(question, ...suggestions);
-
-describe("what is asked and suggested while a Soul is being made", () => {
-  const what =
-    "Offertes maken voor kozijnen, met 10% korting voor vaste klanten";
-
-  it("follows from what they typed, first for how it is done and then for when it asks", async () => {
-    const { api } = await signedInApi(idp, "user");
-    const ways = ["Altijd de leverweek noemen", "Vraag eerst naar de maten"];
-    const moments = ["Als iemand meer dan 10% korting vraagt"];
-    const provider = await fakeProvider(
-      suggests(...ways),
-      suggests(...moments)
-    );
-
-    const how = await api.teammates.suggest({
-      name: "Pip",
-      what,
-      locale: "nl",
-    });
-    const when = await api.teammates.suggest({
-      name: "Pip",
-      what,
-      way: "Altijd de leverweek noemen",
-    });
-
-    expect({ how, when }).toStrictEqual({
-      how: { question, suggestions: ways },
-      when: { question, suggestions: moments },
-    });
-    const [one, two] = provider.requests.map((request) => sentText([request]));
-    expect(one).toContain("Offertes maken voor kozijnen");
-    expect(one).not.toContain("Altijd de leverweek noemen");
-    // Their words may be of several languages: "mail".
-    expect(one?.replaceAll("\\", "")).toContain('"page":"Dutch"');
-    expect(two).toContain("Altijd de leverweek noemen");
-  });
-
-  it("is at most three, short, each once, and names no figure they didn't", async () => {
-    const { api } = await signedInApi(idp, "user");
-    await fakeProvider(
-      suggests(
-        "Altijd binnen 24 uur antwoorden",
-        "Vraag altijd eerst naar alle maten van elk kozijn dat ze willen",
-        "Noem de leverweek",
-        "Noem de leverweek",
-        " ",
-        "Vraag naar de maten",
-        "Noem de 10% korting",
-        "Zeg wie er komt inmeten"
-      )
-    );
-
-    await expect(
-      api.teammates.suggest({ name: "Pip", what })
-    ).resolves.toStrictEqual({
-      question,
-      suggestions: [
-        "Noem de leverweek",
-        "Vraag naar de maten",
-        "Noem de 10% korting",
-      ],
-    });
-  });
-
-  it("is nothing where the question is empty, or names a figure they didn't", async () => {
-    const { api } = await signedInApi(idp, "user");
-    await fakeProvider(
-      asks(" ", "Noem de leverweek"),
-      asks("Antwoord je binnen 24 uur?", "Noem de leverweek")
-    );
-
-    const empty = await api.teammates.suggest({ name: "Pip", what });
-    const figure = await api.teammates.suggest({ name: "Pip", what });
-
-    expect({ empty, figure }).toStrictEqual({ empty: null, figure: null });
-  });
-
-  it("asks the small model, and only for somebody who may make one", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const { api } = await signedInApi(idp, "user");
-    const provider = await fakeProvider(suggests("Noem de leverweek"));
-    await admin.api.orgSettings.updateMemberTeammates({ on: false });
-    const refused = await outcome(api.teammates.suggest({ name: "Pip", what }));
-    await admin.api.orgSettings.updateMemberTeammates({ on: true });
-
-    const suggested = await api.teammates.suggest({ name: "Pip", what });
-
-    const models = provider.requests.map(
-      ({ body }) => z.looseObject({ model: z.string() }).parse(body).model
-    );
-    expect({ refused, suggested }).toStrictEqual({
-      refused: "teammate.forbidden",
-      suggested: { question, suggestions: ["Noem de leverweek"] },
-    });
-    // Not the one the organization chose for everything else.
-    expect(models).toHaveLength(1);
-    expect(provider.models).not.toContain(`anthropic/${models[0]}`);
-  });
-
-  it("is nothing where no model answers, or not in time", async () => {
-    const { api } = await signedInApi(idp, "user");
-    await fakeProvider({ status: 400, errorType: "invalid_request_error" });
-    const refused = await api.teammates.suggest({ name: "Pip", what });
-    const late = Promise.withResolvers<ReturnType<typeof suggests>>();
-    await answeringProvider(async () => await late.promise);
-
-    const waited = await api.teammates.suggest({ name: "Pip", what });
-    late.resolve(suggests("Noem de leverweek"));
-
-    expect({ refused, waited }).toStrictEqual({ refused: null, waited: null });
   });
 });

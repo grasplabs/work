@@ -1,5 +1,5 @@
 import {
-  AppError,
+  KnownError,
   defineApp,
   defineSchema,
   defineTable,
@@ -135,7 +135,7 @@ const reject = mutation({
   args: {},
   returns: v.null(),
   handler: () => {
-    throw new AppError("note.rejected", "Notes are closed today.");
+    throw new KnownError("note.rejected", "Notes are closed today.");
   },
 });
 
@@ -156,7 +156,7 @@ const compose = action({
     const id = await ctx.runMutation(create, { title: args.title });
     const note = await ctx.runQuery(get, { id });
     if (!note) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     return { title: note.title, count: await ctx.runQuery(count, {}) };
   },
@@ -167,7 +167,7 @@ const createThenFail = action({
   returns: v.null(),
   handler: async (ctx, args) => {
     await ctx.runMutation(create, { title: args.title });
-    throw new AppError("note.after_create", "Created, then failed.");
+    throw new KnownError("note.after_create", "Created, then failed.");
   },
 });
 
@@ -343,7 +343,7 @@ const recoverByClass = action({
       await ctx.runMutation(reject, {});
       return "accepted";
     } catch (error) {
-      return error instanceof AppError ? error.code : "not an AppError";
+      return error instanceof KnownError ? error.code : "not a KnownError";
     }
   },
 });
@@ -413,7 +413,7 @@ const consistentPair = internalQuery({
     const counted = await ctx.db.query("notes").count();
     const listed = await ctx.db.query("notes").collect();
     if (counted !== listed.length) {
-      throw new AppError("note.torn", "The notes changed between two reads.");
+      throw new KnownError("note.torn", "The notes changed between two reads.");
     }
     return counted;
   },
@@ -2200,7 +2200,7 @@ const direct: Runner = async (called, args, channel) => {
     await channel.call("mutation", "notes.reject", {});
     return "accepted";
   } catch (error) {
-    return error instanceof AppError ? error.code : "not an AppError";
+    return error instanceof KnownError ? error.code : "not a KnownError";
   }
 };
 
@@ -2221,7 +2221,7 @@ const slowerCreate: Runner = async (path, args, channel) => {
 };
 
 describe("an action's nested calls", () => {
-  it("hand App code a called function's domain failure as the SDK's AppError", async () => {
+  it("hand App code a called function's domain failure as the SDK's KnownError", async () => {
     const fixture = await notes();
     expect(
       valueOf(await call(fixture, "action", "actions.recoverByClass", {}))
@@ -2268,7 +2268,7 @@ describe("an action's nested calls", () => {
     });
   });
 
-  it("hand App code that talks to its channel directly the SDK's AppError too", async () => {
+  it("hand App code that talks to its channel directly the SDK's KnownError too", async () => {
     const fixture = await notes();
     expect(
       valueOf(

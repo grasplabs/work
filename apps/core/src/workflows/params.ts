@@ -45,10 +45,11 @@ import type { VersionContract } from "./versions.ts";
 //   start checks the frozen values again against its own version.
 //   Refusals name the parameter, never the value.
 // - A sensitive value leaking: a parameter any version of the workflow
-//   ever marked `sensitive` is never listed (only whether it is set),
-//   never audited (an edit's event names the parameters changed and the
-//   revision, never a value), and never in an error. It is stored to be
-//   frozen into a start, which nothing lists either. Sensitivity sticks:
+//   ever marked `sensitive` is never listed (only whether it is set, and
+//   whether it has a default, never which), never audited (an edit's
+//   event names the parameters changed and the revision, never a value),
+//   and never in an error. It is stored to be frozen into a start, which
+//   nothing lists either. Sensitivity sticks:
 //   a builder publishing a version that declares the parameter not
 //   sensitive reveals nothing set before, or after.
 // - What `sensitive` doesn't do: keep a value from the workflow's own
@@ -272,8 +273,24 @@ const schemaOfParam = (descriptor: Json): Json => {
 };
 
 /**
- * The settings `values` make of `contract`, the values of parameters
- * `sensitive` names, or the contract marks, withheld.
+ * What parameter `name` of `contract` takes when no value is set, by the
+ * same check that lets an edit put it back to its default: its default,
+ * null for an optional one; undefined where it has to be set.
+ */
+const unsetValueOf = (
+  contract: VersionContract,
+  name: string
+): { value: Json } | undefined => {
+  try {
+    return { value: z.json().parse(acceptedValue(contract, name) ?? null) };
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The settings `values` make of `contract`, the values and the defaults of
+ * parameters `sensitive` names, or the contract marks, withheld.
  */
 const settingsOf = (
   contract: VersionContract,
@@ -285,12 +302,15 @@ const settingsOf = (
     .map(([name, declared]) => {
       const set = Object.hasOwn(values, name);
       const withheld = declared.sensitive || sensitive.has(name);
+      const unset = unsetValueOf(contract, name);
       return {
         name,
         label: declared.label,
         sensitive: withheld,
         set,
         value: set && !withheld ? values[name] : null,
+        hasDefault: unset !== undefined,
+        defaultValue: unset === undefined || withheld ? null : unset.value,
         schema: schemaOfParam(declared.descriptor),
       };
     });
