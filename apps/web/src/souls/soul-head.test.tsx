@@ -18,6 +18,7 @@ const fresh = async () => {
   return {
     ...(await import("./drawing.ts")),
     ...(await import("./kept-stills.ts")),
+    ...(await import("./pill-head.tsx")),
     ...(await import("./soul-figure.tsx")),
     ...(await import("./soul-head.tsx")),
   };
@@ -43,6 +44,11 @@ const eyes = (slot: string) =>
   document
     .querySelector(`[data-slot="${slot}"] svg rect`)
     ?.getAttribute("height");
+
+/** The inline shift on a pill's head. */
+const pillShift = () =>
+  document.querySelector('[data-slot="soul-head"]')?.parentElement?.style
+    .cssText;
 
 describe("a Soul", () => {
   afterEach(() => {
@@ -99,15 +105,19 @@ describe("a Soul", () => {
   });
 
   it("shows as a plain head, and a sleeping one with its eyes shut, where it can't be drawn", async () => {
-    const { SoulFigure, SoulHead } = await fresh();
+    const { PillHead, SoulFigure } = await fresh();
     show(
       <>
-        <SoulHead look={{ shape: "drop", hue: "rose" }} />
+        <PillHead look={{ shape: "drop", hue: "rose" }} />
         <SoulFigure asleep design={designOf(look)} size="hero" />
       </>
     );
+    // Before WebGL2 is ruled out, a head with something on it shifts up to stand level.
+    expect(pillShift()).toContain("-26%");
     await untilShown('[data-slot="soul-head"] svg');
     await untilShown('[data-slot="soul-figure"] svg');
     expect([eyes("soul-head"), eyes("soul-figure")]).toStrictEqual(["24", "4"]);
+    // Once the plain head stands in, that shift is gone.
+    expect(pillShift()).toBe("");
   });
 });

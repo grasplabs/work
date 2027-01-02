@@ -90,10 +90,20 @@ export const rows = stylex.create({
 });
 
 const styles = stylex.create({
+  // Forced colours drop the fill: an edge keeps the button plain to see.
+  pill: {
+    borderWidth: { default: 0, [media.forcedColors]: 1 },
+    borderStyle: "solid",
+    borderColor: {
+      default: "currentColor",
+      [media.forcedColors]: "ButtonText",
+    },
+  },
   // It comes out from under the name's end as the pill is pointed at.
   more: {
     display: "grid",
     placeItems: "center",
+    flexShrink: 0,
     overflow: "hidden",
     width: {
       default: 0,
@@ -101,16 +111,16 @@ const styles = stylex.create({
       [stylex.when.ancestor(":focus-visible")]: "0.875rem",
     },
     marginInlineStart: {
-      default: "-0.5rem",
-      [stylex.when.ancestor(":hover")]: "-0.25rem",
-      [stylex.when.ancestor(":focus-visible")]: "-0.25rem",
+      default: "-0.375rem",
+      [stylex.when.ancestor(":hover")]: "-0.125rem",
+      [stylex.when.ancestor(":focus-visible")]: "-0.125rem",
     },
     opacity: {
       default: 0,
       [stylex.when.ancestor(":hover")]: 1,
       [stylex.when.ancestor(":focus-visible")]: 1,
     },
-    color: colors.mutedForeground,
+    color: "inherit",
     transitionProperty: "width, margin-inline-start, opacity",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
@@ -200,7 +210,12 @@ export const PillPanel = ({
         }}
         ref={pill}
         type="button"
-        {...stylex.props(chatPill, stylex.defaultMarker(), focusRing)}
+        {...stylex.props(
+          chatPill,
+          styles.pill,
+          stylex.defaultMarker(),
+          focusRing
+        )}
       >
         <PillHead look={look} mood={mood} />
         <span {...stylex.props(rows.name)}>{name}</span>

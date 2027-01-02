@@ -54,6 +54,9 @@ const styles = stylex.create({
     [ownSide.edgeHover]: `${edge}, ${shadow.buttonShadowHover}`,
     [ownSide.edgePress]: edge,
     [ownSide.quietInk]: `light-dark(${deep}, oklch(from ${deep} 0.82 calc(c * 0.7) h))`,
+    [ownSide.pill]: `light-dark(oklch(from ${deep} 0.935 calc(c * 0.38) h), var(--soul-wash))`,
+    [ownSide.pillHover]: `light-dark(oklch(from ${deep} 0.905 calc(c * 0.5) h), color-mix(in srgb, ${deep} 46%, ${colors.background}))`,
+    [ownSide.pillInk]: `light-dark(oklch(from ${deep} 0.34 calc(c * 0.75) h), oklch(from ${deep} 0.94 calc(c * 0.25) h))`,
   }),
   // What the person says: their bubble's fill, and its words.
   own: {
@@ -88,7 +91,7 @@ export const inSoulSays = styles.inGrey;
 export const youSay = styles.own;
 export const inYouSay = styles.inOwn;
 
-/** In a chat with a Soul, what the person says and Send have its deep colour, and every bubble is a tight one. */
+/** In a chat with a Soul, what the person says and Send have its deep colour, the pill with its name a soft tone of that, and every bubble is a tight one. */
 export const tintOf = ({ deep }: Pick<HeadDesign, "deep">) => styles.tint(deep);
 export const soulTint = (soul: Look | undefined) =>
   soul === undefined ? undefined : tintOf(designOf(soul));
