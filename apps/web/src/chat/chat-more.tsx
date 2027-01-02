@@ -15,7 +15,7 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
-import { useRouteContext, useRouter } from "@tanstack/react-router";
+import { useRouteContext } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -28,6 +28,7 @@ import { readWhole, useFollowedChat } from "./chat-watch.ts";
 import { DeleteChatDialog } from "./list/delete-chat-dialog.tsx";
 import { usePins } from "./list/pins.ts";
 import type { SourceName } from "./thread/sources.tsx";
+import { useChatChanged } from "./use-chat-changed.ts";
 
 // The open chat at the head of its panel (chat-panel.tsx): its name,
 // renamed where it stands (the panel's title: a double-click, F2 or Enter), and
@@ -45,7 +46,7 @@ interface ChatRename {
 }
 
 /**
- * Renames chat `chatId` to a new name, trimmed, and reads the page again;
+ * Renames chat `chatId` to a new name, trimmed (use-chat-changed.ts);
  * `onRenamed` shows the new name at once, for the chat it was given to.
  * Where core can't, the rename fails with `errorText`, said in a toast
  * while the field keeps the words typed (title-edit.tsx).
@@ -55,7 +56,7 @@ export const useRenameChat = (
   onRenamed?: (renamed: string, title: string) => void
 ): ChatRename => {
   const { t } = useLingui();
-  const router = useRouter();
+  const chatChanged = useChatChanged();
   const { run } = useCoreAction();
   const errorText = t`The chat couldn't be renamed. Try again.`;
   const onRename = async (name: string): Promise<void> => {
@@ -70,7 +71,7 @@ export const useRenameChat = (
       throw new Error(errorText);
     }
     onRenamed?.(chatId, parsed.data);
-    await router.invalidate();
+    await chatChanged();
   };
   return { onRename, maxLength: chatTitleMaxLength, errorText };
 };

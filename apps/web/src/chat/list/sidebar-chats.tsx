@@ -19,7 +19,7 @@ import { size } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -29,6 +29,7 @@ import { useOpenedAt } from "../../current-page.ts";
 import { StephenMark } from "../../souls/stephen-mark.tsx";
 import { chatLink, useGoToChat } from "../chat-link.ts";
 import { useChatOpenBeside } from "../global-chat.tsx";
+import { useChatChanged } from "../use-chat-changed.ts";
 import { useChatList, useMoreChats, usePastChats } from "./chat-list.ts";
 import { useChatsWindow } from "./chat-switcher.tsx";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
@@ -91,13 +92,12 @@ const WaitingMark = () => {
 const recentCount = 5;
 
 /**
- * Renaming and archiving a chat from its row, then reading the page again,
- * so the sidebar's list and the chat show the change. A row has no place
- * of its own to say it failed: a toast says it.
+ * Renaming and archiving a chat from its row (`useChatChanged`). A row has
+ * no place of its own to say it failed: a toast says it.
  */
 const useRowChanges = () => {
   const { t } = useLingui();
-  const router = useRouter();
+  const chatChanged = useChatChanged();
   const { run } = useCoreAction();
   return {
     rename: async (chat: ChatSummary, name: string): Promise<void> => {
@@ -111,7 +111,7 @@ const useRowChanges = () => {
       if (renamed === true) {
         // A screen reader hears it once core has kept it, never before.
         announce(t`Renamed to ${name}`);
-        await router.invalidate();
+        await chatChanged();
         return;
       }
       toast.error(t`The chat couldn't be renamed. Try again.`);
@@ -122,7 +122,7 @@ const useRowChanges = () => {
         return true;
       });
       if (archived === true) {
-        await router.invalidate();
+        await chatChanged();
         return;
       }
       toast.error(t`The chat couldn't be archived. Try again.`);
