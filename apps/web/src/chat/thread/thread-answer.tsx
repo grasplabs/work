@@ -224,6 +224,7 @@ const AnswerAfter = ({
   // once where its words were.
   if (
     reply.proposing === undefined &&
+    reply.proposingSoul === undefined &&
     reply.secretRequest === undefined &&
     reply.planned === undefined &&
     reply.soul === undefined &&
