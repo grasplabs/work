@@ -1,5 +1,6 @@
 import type { ChatWriting } from "@grasp-os/shared/chat";
 import { Markdown } from "@grasp-os/ui/components/markdown";
+import { Table } from "@grasp-os/ui/components/table";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useDeferredValue } from "react";
@@ -24,8 +25,8 @@ const styles = stylex.create({
     padding: space["4"],
     maskImage: `linear-gradient(transparent, black ${space["4"]})`,
   },
-  // The columns' names over its rows, and the tab's over those.
-  sheet: { maxHeight: "18rem" },
+  // Never more than a few rows, so all of it, the tab's name on top.
+  sheet: { maxHeight: "none", maskImage: "none" },
   part: { flexShrink: 0 },
   // Each line as full as it goes, so none changes as more words come.
   paragraph: { margin: 0, textWrap: "wrap" },
@@ -36,6 +37,18 @@ const Paragraph = ({ children, dir }: ComponentProps<"p">) => (
     {children}
   </p>
 );
+
+/** A table without Markdown's Copy and Download, which would do nothing here. */
+const ComingTable = ({
+  "aria-label": label,
+  children,
+}: ComponentProps<"table">) => (
+  <Table aria-label={label} variant="card">
+    {children}
+  </Table>
+);
+
+const components = { p: Paragraph, table: ComingTable };
 
 /** The first part without the document's title, which its line says once it came: nothing until that is whole. */
 const withoutTitle = (title: string | undefined, part: string): string => {
@@ -74,7 +87,7 @@ export const DocumentComing = ({
         const writing = kind !== "sheet" && place === parts.length - 1;
         return (
           <Markdown
-            components={{ p: Paragraph }}
+            components={components}
             headingLevel={3}
             key={place}
             live="off"
