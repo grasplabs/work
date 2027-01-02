@@ -1,8 +1,11 @@
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import { applyPartial } from "@grasp-os/shared/chat";
+import { chatDocumentLimits } from "@grasp-os/shared/chat-task";
 import { chatToolPreviewChars } from "@grasp-os/shared/chat-tools";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatMessageOf, partialOf } from "../src/chat/messages.ts";
+import { partialUpdate } from "../src/chat/updates.ts";
 
 // A response's tool calls as the thread shows them, beside its code steps:
 // where each stands among the code steps, and, while the response is
@@ -38,6 +41,11 @@ const response = (
 const code = (source: string) => ({
   name: "codemode",
   arguments: { code: source },
+});
+
+const document = (args: ToolCall["arguments"]) => ({
+  name: "writeDocument",
+  arguments: args,
 });
 
 describe("a response's tool calls", () => {
@@ -120,5 +128,103 @@ describe("a response's tool calls", () => {
       },
       kept: { app: "a", files: { "src/routes/index.tsx": long } },
     });
+  });
+
+  it("show a plan being written by its App's name, and a spreadsheet by its newest whole rows", () => {
+    const words = "## What you'll get";
+    const columns = [{ name: "What" }, { name: "Each" }];
+    const shown = partialOf(
+      response(
+        {
+          name: "proposePlan",
+          arguments: {
+            parts: [{ kind: "workflow", name: "Reminder" }, { kind: "app" }],
+            markdown: words,
+          },
+        },
+        {
+          name: "proposePlan",
+          arguments: {
+            parts: [{ kind: "app", name: "Contacts" }],
+            who: "Sales",
+            markdown: words,
+          },
+        },
+        { name: "proposePlan", arguments: { parts: [], who: "Sales" } },
+        { name: "writeAppPlan", arguments: { title: "Sort", markdown: words } },
+        {
+          name: "writeSheet",
+          arguments: {
+            title: "Budget",
+            tabs: [
+              { name: "Old" },
+              { name: "Costs", columns, rows: [["Desks", 42], ["Si"]] },
+            ],
+          },
+        },
+        { name: "writeSheet", arguments: { title: "Budget", tabs: [{}] } }
+      )
+    );
+    expect(shown.documents).toStrictEqual([
+      { callId: "call_0", kind: "plan", markdown: words },
+      { callId: "call_1", title: "Contacts", kind: "plan", markdown: words },
+      { callId: "call_3", title: "Sort", kind: "plan", markdown: words },
+      {
+        callId: "call_4",
+        title: "Budget",
+        kind: "sheet",
+        markdown: "**Costs**\n\n| What | Each |\n| --- | --- |\n| Desks | 42 |",
+      },
+    ]);
+  });
+
+  it("show each document being written from its first words on, whatever its bounds, and no other work", () => {
+    const shown = partialOf(
+      response(
+        document({ title: "T".repeat(5000), markdown: "We open" }),
+        document({ title: "Slides", format: "powerpoint", markdown: "" }),
+        document({ title: "A", format: "pow", markdown: "# A" }),
+        document({ title: "Only a title" }),
+        document({ markdown: "Words first" }),
+        { name: "writeSheet", arguments: { title: "Budget", tabs: [] } },
+        { name: "changeDocument", arguments: { title: "A", edits: [] } }
+      )
+    );
+    expect(shown.documents).toStrictEqual([
+      {
+        callId: "call_0",
+        title: "T".repeat(chatDocumentLimits.titleLength),
+        markdown: "We open",
+      },
+      { callId: "call_1", title: "Slides", format: "powerpoint", markdown: "" },
+      { callId: "call_2", title: "A", markdown: "# A" },
+      { callId: "call_4", markdown: "Words first" },
+    ]);
+    expect(partialOf(response(code("return 1;")))).not.toHaveProperty(
+      "documents"
+    );
+  });
+
+  it("sends only a document's new words, which a page or a core without them leaves out", () => {
+    const before = partialOf(response(code("return 1;")));
+    const writing = (markdown: string) => ({
+      ...before,
+      documents: [{ callId: "call_1", title: "Plan", markdown }],
+    });
+    const shown = writing("We open");
+    const now = writing("We open in March");
+    const update = partialUpdate(shown, now);
+    const unaware = partialUpdate(shown, before);
+    expect(applyPartial(shown, update)).toStrictEqual(now);
+
+    // An open page from before a release finds all it knew of as it was,
+    // and a new one takes a core's from before it.
+    expect(update).toStrictEqual({
+      ...unaware,
+      documents: [
+        { callId: "call_1", title: "Plan", from: 7, markdown: " in March" },
+      ],
+    });
+    expect(applyPartial(shown, unaware)).toStrictEqual(before);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * What the e2e stack's fake providers answer (e2e/model-fake.ts): for each
  * script, the agent's replies in a chat its person opened with `opener`,
- * one per turn of the agent's, in order. The fake keeps no state: each
+ * one per turn of the agent's, in order. The fake keeps no state but
+ * what a test holds half written (`heldAfter`): each
  * request carries its chat so far, so the turn is the replies the agent
  * already gave in it, and parallel tests never share one. The script is
  * the one the person's own first words open, never one the recall
@@ -48,6 +49,34 @@ const calls = (
   inputTokens: 200,
   outputTokens: 20,
 });
+
+/** What is held half written now (`heldAfter`), each by what lets it go on. */
+const held = new Set<() => void>();
+
+/** Lets every answer that is held half written go on. */
+export const letGoOn = (): void => {
+  for (const goesOn of held) {
+    goesOn();
+  }
+  held.clear();
+};
+
+/**
+ * `answer`, which calls one tool, its call stopped once it wrote `words`
+ * until the test lets it go on (`letGoOn`, by model-fake.ts): a model
+ * writing, to be seen at it.
+ */
+const heldAfter = (answer: Answer, words: string): Answer => {
+  const args = JSON.stringify(answer.toolCalls?.[0]?.arguments);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  held.add(() => {
+    resolve(true);
+  });
+  return {
+    ...answer,
+    toolPause: [{ at: args.indexOf(words) + words.length, until: promise }],
+  };
+};
 
 /**
  * `pattern`'s `found` group in what the chat said: what the agent read of
@@ -402,12 +431,16 @@ export const modelScripts = {
   writesDocuments: {
     opener: "Write up our move to Utrecht, with a budget and slides.",
     replies: [
-      calls("write-1", "writeDocument", {
-        title: documentsWritten.plan,
-        markdown: officePlan,
-        format: "word",
-        language: "en",
-      }),
+      () =>
+        heldAfter(
+          calls("write-1", "writeDocument", {
+            title: documentsWritten.plan,
+            markdown: officePlan,
+            format: "word",
+            language: "en",
+          }),
+          "5 March 2027"
+        ),
       calls("write-2", "writeSheet", {
         title: documentsWritten.budget,
         tabs: [
