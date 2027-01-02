@@ -75,9 +75,9 @@ export const platformLimits = {
   workflowAttemptsPerStep: 5,
   /** Branches of one run running at once. */
   workflowBranches: 8,
-  /** Items of one collection a run fans out over. */
+  /** Items in one forEach or iterations in one repeat. */
   workflowCollectionItems: 1000,
-  /** Items visited across all loops, including iterations without a step. */
+  /** Iterations across all loops, including those without a step. */
   workflowLoopIterations: 10_000,
   /** Levels of a run lineage, its root the first. */
   workflowNestingLevels: 8,

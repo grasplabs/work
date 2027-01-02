@@ -18,6 +18,12 @@ import type { CaughtError, Read } from "./workflow-steps.ts";
  */
 export const own: (value: unknown, name: string) => Read = ownField;
 
+// Even the densest JSON array needs two bytes per entry (including the
+// root), less one. Count shared branches each time they would be written.
+const maxExpressionEntries = Math.floor(
+  (platformLimits.stepPayloadBytes + 1) / 2
+);
+
 /**
  * Check each computed slot before the SDK walks it or sends it to the
  * host. A reduction can add a level per item even with a single literal.
@@ -25,6 +31,7 @@ export const own: (value: unknown, name: string) => Read = ownField;
  * Count the enclosing list when checking an item a loop collects.
  */
 export const expressionValue = <Value>(value: Value, around = 0): Value => {
+  let entries = 1;
   const pending: [unknown, number][] = [[value, around + 1]];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [held, depth] = next;
@@ -34,7 +41,12 @@ export const expressionValue = <Value>(value: Value, around = 0): Value => {
       );
     }
     if (typeof held === "object" && held !== null) {
-      for (const inner of Object.values(held)) {
+      const children = Array.isArray(held) ? held : Object.values(held);
+      entries += children.length;
+      if (entries > maxExpressionEntries) {
+        throw new RangeError("This workflow value has too many entries.");
+      }
+      for (const inner of children) {
         pending.push([inner, depth + 1]);
       }
     }
@@ -132,16 +144,23 @@ const itemsOf = (items: unknown): readonly Read[] => {
  */
 export const loopItems = () => {
   let visited = 0;
-  return function* iterate(items: unknown): Generator<Read> {
-    for (const item of itemsOf(items)) {
-      if (visited === platformLimits.workflowLoopIterations) {
-        throw new WorkflowError(
-          "workflow.loop_limit",
-          "Split the work into smaller runs."
-        );
-      }
-      visited += 1;
+  const charge = (turn: number): void => {
+    if (
+      visited >= platformLimits.workflowLoopIterations ||
+      turn >= platformLimits.workflowCollectionItems
+    ) {
+      throw new WorkflowError(
+        "workflow.loop_limit",
+        "Split the work into smaller runs."
+      );
+    }
+    visited += 1;
+  };
+  const iterate = function* iterate(items: unknown): Generator<Read> {
+    for (const [index, item] of itemsOf(items).entries()) {
+      charge(index);
       yield item;
     }
   };
+  return Object.assign(iterate, { repeat: charge });
 };

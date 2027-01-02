@@ -20,7 +20,7 @@ import {
 // separators, `constructor`); a step's ID is only ever the `const` of its
 // result; every `ctx` call names its step and journals itself, with no
 // wrapper and no thunk; the module imports only the workflow SDK and its
-// helpers and loops only over a forEach's items; and the sealed table
+// helpers and charges every iteration to the run; and the sealed table
 // holds every call as the document has it.
 
 /** A generated module, parsed as TypeScript by oxc. */
@@ -509,6 +509,39 @@ describe("generating a workflow", () => {
     });
     expect(matching.source).toContain(
       'ctx.events.replies.waitFor({ type: "grasp.reply.received", match: { field: "/invoice", equals: $expressionValue(send.id) }, timeout: "3 days" }, { step: "reply" })'
+    );
+  });
+
+  it("journals only the body of a repeat and preserves both enclosing scopes", () => {
+    const { source, tasks } = generated(
+      followedBy({
+        type: "repeat",
+        id: "pages",
+        until: { $expr: "true" },
+        collect: { $expr: "current" },
+        do: [
+          {
+            id: "rows",
+            type: "forEach",
+            items: { $expr: "args.pages" },
+            do: [{ id: "delayRow", type: "wait", for: "1 second" }],
+          },
+        ],
+      })
+    );
+    expect(ctxCallSteps(source).at(-1)).toBe("delayRow");
+    expect(tasks.slice(-3)).toMatchObject([
+      { id: "pages", kind: "repeat", steps: [], scope: [] },
+      { id: "rows", kind: "for", steps: [], scope: ["pages"] },
+      {
+        id: "delayRow",
+        kind: "wait",
+        steps: ["task"],
+        scope: ["pages", "rows"],
+      },
+    ]);
+    expect(source).toContain(
+      "const pages: readonly any[] = Object.freeze($$pages_out);"
     );
   });
 

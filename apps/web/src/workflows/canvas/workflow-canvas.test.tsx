@@ -1445,6 +1445,7 @@ describe("a workflow's canvas", () => {
         step("check", "if", [scope("then", [step("review")])]),
         step("open", "if", [scope("then", []), scope("else", [])]),
         step("loop", "forEach", [scope("each", [step("file")])]),
+        step("poll", "repeat", [scope("each", [step("status")])]),
         path("small", [step("pay")], path("large", [], step("rest", "end"))),
       ],
     });
@@ -1456,6 +1457,7 @@ describe("a workflow's canvas", () => {
       open: goesOn("open"),
       loop: goesOn("loop"),
       file: goesOn("file"),
+      status: goesOn("status"),
       small: said("small"),
       pay: goesOn("pay"),
       large: saidOf("large"),
@@ -1463,7 +1465,8 @@ describe("a workflow's canvas", () => {
       check: ["No: Then open"],
       review: ["Then open"],
       open: ["Then loop"],
-      loop: ["When done: Then small"],
+      loop: ["When done: Then poll"],
+      status: ["Next turn"],
       file: ["Next item"],
       // Each of its paths says its own.
       small: "",

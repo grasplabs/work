@@ -422,6 +422,39 @@ describe("duplicating a step", () => {
     expect([...stepIdsOf(documentOf(made.source))]).toHaveLength(7);
   });
 
+  it("copies the cursor source and every read of a repeated page", () => {
+    const text = JSON.stringify({
+      $schema: "x",
+      steps: [
+        {
+          id: "outer",
+          type: "forEach",
+          items: { $expr: "args.items" },
+          do: [
+            { id: "seed", type: "value", value: 1 },
+            {
+              id: "pages",
+              type: "repeat",
+              initial: { $expr: "seed" },
+              do: [{ id: "page", type: "value", value: { $expr: "current" } }],
+              next: { $expr: "page.token" },
+              until: { $expr: "page.done" },
+              collect: { $expr: "page.items" },
+            },
+          ],
+        },
+      ],
+    });
+    const made = duplicateStep(text, "/steps/0").source;
+    expect(at(made, "steps", 1, "do", 1)).toMatchObject({
+      initial: { $expr: "seed2" },
+      do: [{ id: "page2", value: { $expr: "current" } }],
+      next: { $expr: "page2.token" },
+      until: { $expr: "page2.done" },
+      collect: { $expr: "page2.items" },
+    });
+  });
+
   it("points the copy's own expressions at its own steps", () => {
     const text = JSON.stringify({
       $schema: "x",

@@ -26,7 +26,7 @@ import type {
 // source by the pointer of its `{ $expr }`. The checks of check.ts come
 // first: what this reads is a document that passed them, so every read of
 // a step that may not have run, or of a root out of its place (`error`
-// outside a catch, `item` outside a loop, `output` outside a step's
+// outside a catch, `item` or `current` outside its loop, `output` outside a step's
 // `state`), is already refused there. Its roots are the format's
 // (`expressionRoots`), each typed here.
 //
@@ -89,7 +89,7 @@ const sourceOf = (expression: unknown): string | undefined =>
 /**
  * A condition that holds where an expression is evaluated, and the roots
  * it reads (`CheckedWorkflow.reads`): the generated code binds `error`
- * afresh in an inner catch and `item` in an inner loop, where any outer
+ * afresh in an inner catch and `item` or `current` in an inner loop, where any outer
  * guard reading that root no longer holds.
  */
 interface Guard {
@@ -103,7 +103,7 @@ const errorReads: ReadonlySet<string> = new Set(["error"]);
 /** `guards` but any reading an outer `name`, inside a step that binds its own. */
 const rebinding = (
   guards: readonly Guard[],
-  name: "error" | "item"
+  name: "error" | "item" | "current"
 ): readonly Guard[] => guards.filter(({ reads }) => !reads.has(name));
 
 /**
@@ -154,6 +154,20 @@ const guardsOf = (
         reads,
         guards
       );
+    } else if (step.type === "repeat") {
+      const iteration = rebinding(inside, "current");
+      const until = `${at}/until`;
+      guards.set(`${at}/collect`, iteration);
+      guards.set(until, iteration);
+      // A true stopping rule breaks before the cursor advances.
+      guards.set(`${at}/next`, [
+        ...iteration,
+        {
+          source: `!(${step.until.$expr}\n)`,
+          reads: reads.get(until) ?? noReads,
+        },
+      ]);
+      guardsOf(step.do, `${at}/do`, iteration, reads, guards);
     } else if (step.type === "forEach") {
       const each = rebinding(inside, "item");
       guards.set(`${at}/while`, each);
@@ -278,6 +292,7 @@ const rootTypes = (
     .join(" ")} }`,
   error: caughtErrorType,
   item: untyped,
+  current: untyped,
   output: untyped,
 });
 
@@ -370,7 +385,7 @@ export const expressionTypeRequest = (
         );
       } else if (step.type === "value") {
         type = preparedType(step.value);
-      } else if (step.type === "forEach" && step.collect !== undefined) {
+      } else if ("collect" in step && step.collect !== undefined) {
         type = `readonly (${preparedType(step.collect)})[]`;
       } else if (step.type === "call" && "files" in step) {
         type = filesTypes[step.action];

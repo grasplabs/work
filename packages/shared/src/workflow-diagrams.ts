@@ -30,7 +30,7 @@ export interface DiagramTask {
   id: string;
   /** JSON Pointer to it in the definition. */
   pointer: string;
-  /** Its step type (`call`, `generate`, `decide`, `waitForEvent`, `wait`, `forEach`, `if`, `try`, `raise`, `end`, `value`). */
+  /** Its step type (`call`, `generate`, `decide`, `waitForEvent`, `wait`, `forEach`, `repeat`, `if`, `try`, `raise`, `end`, `value`). */
   kind: string;
   /** Its `title`, if any: display text only. */
   label: string | null;
@@ -51,11 +51,11 @@ export interface DiagramTask {
 
 /**
  * A list of steps a step holds: an `if`'s `then` and `else`, a `try`'s
- * `try` and its catch's steps, a `forEach`'s steps for each item (`each`).
+ * `try` and its catch's steps, a loop's steps on each iteration (`each`).
  */
 export interface DiagramScope {
   kind: "then" | "else" | "try" | "catch" | "each";
-  /** The name of the path an `if`'s `then` is (its `case`), a loop's item variable. */
+  /** The name of the path an `if`'s `then` is (its `case`), a loop's local variable. */
   name: string | null;
   /** Whether a case's `when`, or a loop's `while`, decides at run time. */
   guarded: boolean;

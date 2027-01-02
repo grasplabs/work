@@ -445,6 +445,12 @@ describe("what a draft's test is given", () => {
           catch: { retry: { attempts: 3 }, do: [{ type: "decide", id: "c" }] },
         },
         { type: "try", id: "once", try: [{ type: "generate", id: "d" }] },
+        {
+          type: "repeat",
+          id: "poll",
+          do: [{ type: "generate", id: "status" }],
+          until: { $expr: "status.done" },
+        },
       ],
     });
     const nested = [
@@ -455,10 +461,12 @@ describe("what a draft's test is given", () => {
       at("c", "decide", "/steps/1/catch/do/0"),
       at("once", "try", "/steps/2"),
       at("d", "generate", "/steps/2/try/0"),
+      at("poll", "repeat", "/steps/3"),
+      at("status", "generate", "/steps/3/do/0"),
     ];
     expect(
       nested.flatMap((task) => (repeats(source, nested, task) ? [task.id] : []))
-    ).toStrictEqual(["a", "b"]);
+    ).toStrictEqual(["a", "b", "status"]);
   });
 
   it("asks only for the settings that have no default, and for nothing a workflow doesn't take", async () => {

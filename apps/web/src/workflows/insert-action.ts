@@ -157,6 +157,9 @@ export const stepFor = (
     case "forEach": {
       return { type: "forEach", items: { $expr: "[]" }, do: [] };
     }
+    case "repeat": {
+      return { type: "repeat", do: [], until: { $expr: "true" } };
+    }
     case "try": {
       return { type: "try", try: [], catch: { do: [] } };
     }

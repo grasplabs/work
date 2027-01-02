@@ -65,9 +65,178 @@ const readsAt = (source: string, at: string | null, called?: Called) =>
     ({ name, expression, kind, maybe }) => [name, expression, kind, maybe]
   );
 
+const cursorReads = (initial: unknown, next: unknown) =>
+  stepDataAt(
+    {
+      steps: [
+        {
+          id: "poll",
+          type: "repeat",
+          do: [],
+          initial,
+          next,
+          until: { $expr: "true" },
+        },
+      ],
+    },
+    "poll",
+    "collect"
+  ).map(({ expression, kind, maybe }) => [expression, kind, maybe]);
+
 describe("what a call answers, detail by detail", () => {
   beforeAll(async () => {
     await loadExpressionParser();
+  });
+
+  it("rebinds only the cursor and types the post-body rule and collection", () => {
+    const document = {
+      steps: [
+        {
+          id: "pages",
+          type: "repeat",
+          initial: { cursor: "first" },
+          if: { $expr: "true" },
+          do: [
+            {
+              id: "page",
+              type: "value",
+              value: { token: { $expr: "current.cursor" }, done: false },
+            },
+            {
+              id: "inner",
+              type: "repeat",
+              initial: { start: { $expr: "current.cursor" } },
+              do: [{ id: "read", type: "value", value: 1 }],
+              until: { $expr: "true" },
+            },
+          ],
+          until: { $expr: "page.done" },
+          next: { cursor: "last" },
+          collect: { token: { $expr: "page.token" } },
+        },
+      ],
+    };
+    const reads = (id: string, inside: false | "collect" = false) =>
+      stepDataAt(document, id, inside).map(({ expression, kind }) => [
+        expression,
+        kind,
+      ]);
+    expect(reads("pages")).toStrictEqual([]);
+    expect(reads("pages", "collect")).toStrictEqual([
+      ["current.cursor", "string"],
+      ["current", "object"],
+      ["page.token", "string"],
+      ["page.done", "boolean"],
+    ]);
+    expect(reads("inner")).toContainEqual(["current.cursor", "string"]);
+    expect(reads("read")).toStrictEqual([
+      ["current.start", "string"],
+      ["current", "object"],
+      ["page.token", "string"],
+      ["page.done", "boolean"],
+    ]);
+    expect(stepDataAt(document, null)).toMatchObject([
+      {
+        expression: "pages",
+        maybe: true,
+        type: {
+          kind: "array",
+          item: { kind: "object", fields: { token: { kind: "string" } } },
+        },
+      },
+    ]);
+  });
+
+  it("uses the first matching step's ancestry while a draft has duplicate IDs", () => {
+    const document = {
+      args: { kind: "object", fields: { start: { kind: "string" } } },
+      steps: [
+        {
+          id: "a",
+          type: "repeat",
+          initial: 1,
+          until: { $expr: "true" },
+          do: [{ id: "b", type: "value", value: 1 }],
+        },
+        {
+          id: "b",
+          type: "repeat",
+          initial: "other",
+          until: { $expr: "true" },
+          do: [{ id: "a", type: "value", value: 2 }],
+        },
+      ],
+    };
+    expect(
+      stepDataAt(document, "a").map((item) => item.expression)
+    ).toStrictEqual(["args.start"]);
+    expect(
+      stepDataAt(document, "b").map(({ expression, kind }) => [
+        expression,
+        kind,
+      ])
+    ).toStrictEqual([
+      ["args.start", "string"],
+      ["current", "number"],
+    ]);
+  });
+
+  it("keeps an open connector shape when either turn supplies it", () => {
+    const found = { $expr: "find" };
+    const fixed = { token: "first" };
+    const document = {
+      steps: [
+        { id: "find", type: "call", connection: "shop", action: "get" },
+        {
+          id: "pages",
+          type: "repeat",
+          initial: fixed,
+          next: found,
+          do: [],
+          until: { $expr: "true" },
+        },
+        {
+          id: "jobs",
+          type: "repeat",
+          initial: found,
+          next: fixed,
+          do: [],
+          until: { $expr: "true" },
+        },
+      ],
+    };
+    const called = answer({
+      type: "object",
+      properties: { token: text },
+      required: ["token"],
+    });
+    for (const id of ["pages", "jobs"]) {
+      const current = dataOf(stepDataAt(document, id, true, called), "current");
+      expect(current).toMatchObject({
+        kind: "object",
+        loose: true,
+        maybe: false,
+      });
+      expect(givenType(current)).toStrictEqual({ kind: "json" });
+    }
+  });
+
+  it("offers optional cursor paths when the next turn can change their shape", () => {
+    expect(
+      cursorReads({ job: { status: "new" } }, { job: null })
+    ).toStrictEqual([
+      ["current?.job", undefined, true],
+      ["current?.job?.status", undefined, true],
+      ["current", "object", true],
+    ]);
+    expect(cursorReads(1, "abc")).toStrictEqual([["current", undefined, true]]);
+    expect(cursorReads(1, 2)).toStrictEqual([["current", "number", false]]);
+    expect(
+      cursorReads({ token: "first" }, { $expr: "page.next" })
+    ).toStrictEqual([
+      ["current?.token", undefined, true],
+      ["current", undefined, true],
+    ]);
   });
 
   it("offers each completed item's results to collect, then the typed list to later steps", () => {

@@ -175,6 +175,7 @@ describe("the picker's steps", () => {
     const kinds = [
       { kind: "generate" },
       { kind: "if" },
+      { kind: "repeat" },
       { kind: "forEach" },
       { kind: "try" },
       { kind: "decide" },

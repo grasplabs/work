@@ -1,9 +1,11 @@
 import { isRecord } from "@grasp-os/shared/json";
+import { loopRoot } from "@grasp-os/workflow-schema/format";
 
 import {
   allSteps,
   childOf,
   documentOf,
+  listsIn,
   own,
   ownFields,
   pointerOf,
@@ -371,24 +373,58 @@ const walk = (
   return { loose, calls, left, sure, stopped, sureStopped };
 };
 
-/** What the result of step `id` may reach among `steps`, by root name: itself, each step that reads it or runs by it, and so on. */
-const reachedBy = (
-  steps: readonly JsonRecord[],
-  id: string
-): ReadonlySet<string> => {
+/** What the result of step `id` may reach, including through a repeat's local cursor. */
+const reachedBy = (steps: readonly JsonRecord[], id: string) => {
   const names = new Set([id]);
+  // Steps come outermost first, so a nested repeat owns its own body.
+  const enclosing = new Map<JsonRecord, JsonRecord>();
+  for (const step of steps) {
+    if (step.type === "repeat" && Array.isArray(step.do)) {
+      for (const inner of stepsIn(step.do)) {
+        enclosing.set(inner, step);
+      }
+    }
+  }
+  const cursors = new Set<JsonRecord>();
+  const reads =
+    (loop: JsonRecord | undefined) =>
+    ({ name }: RootRead) =>
+      name === "current"
+        ? loop !== undefined && cursors.has(loop)
+        : names.has(name);
+  const readsAt = (step: JsonRecord) => reads(enclosing.get(step));
   let before = 0;
-  while (names.size > before) {
-    before = names.size;
+  while (names.size + cursors.size > before) {
+    before = names.size + cursors.size;
     for (const each of steps) {
-      const { collect, ...fields } = ownFields(each);
-      const reached = ({ name }: RootRead) => names.has(name);
-      // A collection reads the answer after the body has run. It can
-      // affect later steps through the list, never the body itself.
-      if (each.type === "forEach" && mentions(collect, reached)) {
+      const fields = ownFields(each);
+      const reached = readsAt(each);
+      // A post-body rule or collection can change the resulting list,
+      // but cannot hold back a write on the first turn.
+      if (each.type === "repeat") {
+        // Only the starting value can affect a guard on the first turn.
+        if (mentions(fields.initial, reached)) {
+          cursors.add(each);
+        }
+        const local = reads(each);
+        const advances = mentions(fields.next, local);
+        const anyTurn = (read: RootRead) =>
+          local(read) || (advances && read.name === "current");
+        const changesLength = mentions(fields.until, anyTurn);
+        if (
+          changesLength &&
+          stepsIn([each]).some((step) => step.state !== undefined)
+        ) {
+          names.add("state");
+        }
+        if (changesLength || mentions(fields.collect, anyTurn)) {
+          names.add(String(each.id));
+        }
+      } else if (each.type === "forEach" && mentions(fields.collect, reached)) {
         names.add(String(each.id));
       }
-      if (mentions(fields, reached)) {
+      const { collect: _collect, ...rest } = fields;
+      if (mentions(each.type === "repeat" ? each.if : rest, reached)) {
         for (const held of stepsIn([each])) {
           names.add(String(held.id));
           if (held.state !== undefined) {
@@ -398,7 +434,56 @@ const reachedBy = (
       }
     }
   }
-  return names;
+  return readsAt;
+};
+
+/** Whether every way past a step requires a yes. A list loop may have no items. */
+const requiresApproval = (
+  step: JsonRecord,
+  ways: readonly boolean[],
+  id: string
+): boolean => {
+  if (step.if !== undefined) {
+    return false;
+  }
+  if (step.type === "repeat") {
+    const exits = mayBe(step.until, true, id, everyOutcome);
+    return ways[0] === true || (exits.length === 1 && exits[0] === "yes");
+  }
+  // A missing else or an empty catch lets a run through without waiting.
+  return (
+    (step.type === "if" || step.type === "try") &&
+    ways.length === 2 &&
+    ways.every(Boolean)
+  );
+};
+
+/**
+ * A repeat tests its rule after its body. Mark what follows it in the
+ * same list and outside its holders, never its first turn or another way
+ * of a branch. This also covers a decision inside the repeat.
+ */
+const pastRepeats = (document: JsonRecord, id: string): Set<JsonRecord> => {
+  const held = new Set<JsonRecord>();
+  const visit = (list: readonly unknown[]): boolean => {
+    let waits = false;
+    for (const step of list.filter((each) => isRecord(each))) {
+      if (waits) {
+        for (const later of stepsIn([step])) {
+          held.add(later);
+        }
+      } else {
+        // Visit every list even when its holder can be skipped. A repeat
+        // may still hold back a later write in that same list.
+        waits = requiresApproval(step, listsIn(step).map(visit), id);
+      }
+    }
+    return waits;
+  };
+  if (Array.isArray(document.steps)) {
+    visit(document.steps);
+  }
+  return held;
 };
 
 /** Whether `step` ends the run, or holds a step that does. */
@@ -437,28 +522,32 @@ const unheldOf = (
   apart: readonly JsonRecord[]
 ): string[] => {
   const steps = stepsIn(later);
-  const names = reachedBy(allSteps(document), id);
-  const reached = ({ name }: RootRead): boolean => names.has(name);
+  const readsAt = reachedBy(allSteps(document), id);
+  const past = pastRepeats(document, id);
   /** Whether it reads the answer in a way `mayBe` can't tell a yes by. */
-  const unclear = (guard: unknown): boolean => {
-    const text = isRecord(guard) ? guard.$expr : undefined;
-    return (
-      typeof text === "string" &&
-      askedFor(text, id) === undefined &&
-      partsOf(text).some(
-        (part) =>
-          askedFor(part, id) === undefined && rootReads(part).some(reached)
-      )
-    );
-  };
-  const isUnclear = (step: JsonRecord): boolean => guardsOf(step).some(unclear);
+  const unclear =
+    (step: JsonRecord) =>
+    (guard: unknown): boolean => {
+      const text = isRecord(guard) ? guard.$expr : undefined;
+      return (
+        typeof text === "string" &&
+        askedFor(text, id) === undefined &&
+        partsOf(text).some(
+          (part) =>
+            askedFor(part, id) === undefined &&
+            rootReads(part).some(readsAt(step))
+        )
+      );
+    };
+  const isUnclear = (step: JsonRecord): boolean =>
+    guardsOf(step).some(unclear(step));
   // `walk` takes no stop out of a loop.
   const stop = steps.findIndex(
     (step) =>
       (isUnclear(step) && mayStop(step)) ||
-      (step.type === "forEach" &&
+      (loopRoot(step.type) !== undefined &&
         stepsIn([step]).some(
-          (each) => mayStop(each) && mentions(guardsOf(each), reached)
+          (each) => mayStop(each) && mentions(guardsOf(each), readsAt(each))
         ))
   );
   const holders = [
@@ -472,6 +561,7 @@ const unheldOf = (
     .filter(
       (call) =>
         !left.has(call) &&
+        !past.has(call) &&
         (stop === -1 || steps.indexOf(call) < stop) &&
         !onlyReads(call) &&
         !mentions(

@@ -43,7 +43,7 @@ import type {
 // `defineWorkflow` whose handler makes each call through `ctx`, each
 // result a `const` named after its step (`const invoice = await
 // ctx.connections.stripe.invoices.create({ … }, { step: "invoice" })`), an
-// `if` an `if`, a loop a `for … of`, a `try` a `try`, a raise a thrown
+// `if` an `if`, a loop a `for`, a `try` a `try`, a raise a thrown
 // `KnownError`, an end a `return`, a prepared value a `const` with no call. Every `ctx` call journals itself under the step it names, so
 // no wrapper and no thunk stands around it; expressions are evaluated in
 // the code as written, again on replay, which reads the same journaled
@@ -101,10 +101,9 @@ import type {
 //   event types they name; the SDK builds `ctx`'s members from that alone
 //   (workflow.ts). The host never trusts the declaration: what it decides
 //   a call by is the sealed table.
-// - Code that loops or reaches past the SDK. The only loop statement is a
-//   `forEach`'s `for … of` over its items (`itemsOf`: a list of at most
-//   the platform's 1,000), each item charged against a shared budget
-//   even when no step runs. The module imports
+// - Code that loops or reaches past the SDK. Both loop forms charge
+//   before the body, even when no step runs. A cursor that never changes
+//   hits the same per-loop and run limits as a list of known items. The module imports
 //   `@grasp-os/sdk/workflow`, its helpers for generated code included,
 //   and nothing else (the compiler
 //   refuses any other import of generated code all the same).
@@ -366,7 +365,7 @@ class Generator {
   readonly #spans: TaskSpan[] = [];
   readonly #imports = new Set(["defineWorkflow", "v"]);
   readonly #generatedImports = new Set<string>();
-  /** The `forEach` loops around the code being generated, outermost first. */
+  /** The loops around the code being generated, outermost first. */
   #loops: readonly string[] = [];
   /** What the module's bindings declare, as its steps use them. */
   readonly #connectors = new Map<string, Map<string, string>>();
@@ -420,7 +419,7 @@ class Generator {
     value: Value | undefined,
     pointer: string,
     param?: (name: string) => Leaf,
-    around = 0
+    around: number | "cursor" = 0
   ): { code: string; template: TemplateOf<Leaf> } {
     if (value === undefined) {
       return { code: "{}", template: { literal: {} } };
@@ -437,22 +436,24 @@ class Generator {
       };
     }
     if (this.#workflow.expressions.has(pointer)) {
-      // The host bounds each computed slot separately. In a collected
-      // list, count its surrounding objects and arrays in the same walk.
-      this.#generatedImports.add("expressionValue as $expressionValue");
       const code = this.#expression(pointer);
+      // A cursor is checked as one value after all slots are filled.
+      if (around === "cursor") {
+        return { code, template: this.#slot() };
+      }
+      this.#generatedImports.add("expressionValue as $expressionValue");
       return {
         code:
-          around === 0
-            ? `$expressionValue${code}`
-            : `$expressionValue(${code}, ${around})`,
+          around > 0
+            ? `$expressionValue(${code}, ${around})`
+            : `$expressionValue${code}`,
         template: this.#slot(),
       };
     }
     if (value === null || typeof value !== "object") {
       return { code: literal(value), template: { literal: value } };
     }
-    const inner = around === 0 ? 0 : around + 1;
+    const inner = around === "cursor" || around === 0 ? around : around + 1;
     if (isValueList(value)) {
       const items = value.map((item: Value, index) =>
         this.#value(item, pointerJoin(pointer, index), param, inner)
@@ -917,14 +918,56 @@ class Generator {
     });
   }
 
-  /**
-   * A loop: `for (const item of itemsOf(<items>))`, its items a list of
-   * at most the platform's 1,000 (`itemsOf`), each item's steps one at a
-   * time; with a `while`, it stops at the first item where that doesn't
-   * hold.
-   */
-  #forEach(
-    step: Placed<Extract<Step, { type: "forEach" }>>,
+  /** All slots share one depth and entry budget, including the cursor's own containers. */
+  #cursor(value: Value, pointer: string): string {
+    this.#generatedImports.add("expressionValue as $expressionValue");
+    const { code } = this.#value(value, pointer, undefined, "cursor");
+    return `$expressionValue(${code})`;
+  }
+
+  #openLoop(
+    step: Placed<Extract<Step, { type: "forEach" | "repeat" }>>,
+    depth: number
+  ): void {
+    if (step.type === "repeat") {
+      // Read the outer current before the for binding shadows it.
+      const initial = this.#cursor(
+        step.initial ?? null,
+        `${step.pointer}/initial`
+      );
+      const name = `$$${step.id}`;
+      this.#line(depth, `const ${name}_init = ${initial};`);
+      this.#line(
+        depth,
+        `for (let current: any = ${name}_init, ${name}_turn = 0; ; ) {`
+      );
+      this.#line(depth + 1, `itemsOf.repeat(${name}_turn++);`);
+      return;
+    }
+    const items = this.#expression(`${step.pointer}/items`);
+    const holds =
+      step.while === undefined
+        ? undefined
+        : this.#expression(`${step.pointer}/while`);
+    const list = `itemsOf(${bare(items)})`;
+    if (this.#loops.length === 0) {
+      this.#line(depth, `for (const ${loopItem} of ${list}) {`);
+    } else {
+      // Inside another loop, its items read the outer `item`, which the
+      // `for` binding would shadow (and hold uninitialized) as they are
+      // evaluated: they are taken first, under a name no step, root or
+      // import has (`$$<id>`: a step's ID starts with a letter, and an
+      // import such as `$own` has one `$`).
+      this.#line(depth, `const $$${step.id} = ${list};`);
+      this.#line(depth, `for (const ${loopItem} of $$${step.id}) {`);
+    }
+    if (holds !== undefined) {
+      this.#line(depth + 1, `if (!${holds}) break;`);
+    }
+  }
+
+  #loop(
+    step: Placed<Extract<Step, { type: "forEach" | "repeat" }>>,
     retrying: Retrying | undefined,
     depth: number
   ): void {
@@ -940,34 +983,15 @@ class Generator {
       if (step.collect !== undefined) {
         this.#line(inner, `const ${collected}: any[] = [];`);
       }
-      const items = this.#expression(`${step.pointer}/items`);
-      const holds =
-        step.while === undefined
-          ? undefined
-          : this.#expression(`${step.pointer}/while`);
       const around = this.#loops;
       this.#task({
         id: step.id,
-        kind: "for",
+        kind: step.type === "repeat" ? "repeat" : "for",
         pointer: step.pointer,
         steps: [],
       });
       this.#generatedImports.add(loopImport);
-      const list = `itemsOf(${bare(items)})`;
-      if (around.length === 0) {
-        this.#line(inner, `for (const ${loopItem} of ${list}) {`);
-      } else {
-        // Inside another loop, its items read the outer `item`, which the
-        // `for` binding would shadow (and hold uninitialized) as they are
-        // evaluated: they are taken first, under a name no step, root or
-        // import has (`$$<id>`: a step's ID starts with a letter, and an
-        // import such as `$own` has one `$`).
-        this.#line(inner, `const $$${step.id} = ${list};`);
-        this.#line(inner, `for (const ${loopItem} of $$${step.id}) {`);
-      }
-      if (holds !== undefined) {
-        this.#line(inner + 1, `if (!${holds}) break;`);
-      }
+      this.#openLoop(step, inner);
       this.#loops = [...around, step.id];
       this.#list(step.do, `${step.pointer}/do`, retrying, inner + 1);
       this.#loops = around;
@@ -980,9 +1004,19 @@ class Generator {
         );
         this.#line(inner + 1, `${collected}.push(${code});`);
       }
+      if (step.type === "repeat") {
+        const until = this.#expression(`${step.pointer}/until`);
+        this.#line(inner + 1, `if (${bare(until)}) break;`);
+        if (step.next !== undefined) {
+          const next = this.#cursor(step.next, `${step.pointer}/next`);
+          this.#line(inner + 1, `current = ${next};`);
+        }
+      }
       this.#line(inner, "}");
       if (step.collect !== undefined) {
-        const target = step.if === undefined ? `const ${step.id}` : step.id;
+        const annotation = step.type === "repeat" ? ": readonly any[]" : "";
+        const target =
+          step.if === undefined ? `const ${step.id}${annotation}` : step.id;
         this.#line(inner, `${target} = Object.freeze(${collected});`);
       }
     });
@@ -1186,8 +1220,9 @@ class Generator {
         this.#decide({ ...step, pointer }, depth);
         break;
       }
-      case "forEach": {
-        this.#forEach({ ...step, pointer }, retrying, depth);
+      case "forEach":
+      case "repeat": {
+        this.#loop({ ...step, pointer }, retrying, depth);
         break;
       }
       case "wait": {

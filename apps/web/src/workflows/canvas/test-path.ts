@@ -3,6 +3,7 @@ import type {
   TraceStep,
   WorkflowCandidateTrace,
 } from "@grasp-os/shared/workflow-diagrams";
+import { loopRoot } from "@grasp-os/workflow-schema/format";
 
 import { endsRun } from "./canvas-layout.ts";
 import type { CanvasLayout, PlacedBranch } from "./canvas-layout.ts";
@@ -53,7 +54,8 @@ const tasksIn = (way: PlacedBranch): Tasks => way.scope?.tasks ?? [];
 
 /** Whether a task leaves a trace of its own whenever it runs. */
 const isTraced = ({ kind }: DiagramTask): boolean =>
-  !["if", "try", "forEach", "raise", "value"].includes(kind);
+  loopRoot(kind) === undefined &&
+  !["if", "try", "raise", "value"].includes(kind);
 
 /** Whether `task`, its own `if` holding, can't have run without a trace in it. */
 const leavesTrace = (task: DiagramTask): boolean =>
@@ -164,7 +166,7 @@ export const testPathOf = (
       return;
     }
     const ways = layout.branches.filter(({ step }) => step === task.id);
-    if (task.kind === "forEach") {
+    if (loopRoot(task.kind) !== undefined) {
       // Past it, it was done with its items, if there were any.
       for (const way of ways) {
         if (way.scope === null ? ended : tasksIn(way).some(isSeen)) {

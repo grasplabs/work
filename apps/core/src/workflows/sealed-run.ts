@@ -152,7 +152,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   again alike (the format's expressions are pure: no clock, no
 //   randomness, no globals), every call still held to its template. A
 //   listen that isn't an event wait, and a task whose scope names
-//   anything but `for` tasks, have no steps in the table. The table holds
+//   anything but `for` or `repeat` tasks, have no steps in the table. The table holds
 //   only what the generator writes (@grasp-os/workflow-schema's
 //   sealed.ts): one that holds anything else doesn't load
 //   (builds.ts).
@@ -163,7 +163,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   the run running now (`#runRefusal`): so its runs go in increasing
 //   order, none repeated. The host bounds steps (`workflow.too_many_steps`).
 //   Loop control is flow in the isolate, as an `if` is. Generated code
-//   also bounds item visits across all loops (`workflow.loop_limit`),
+//   also bounds iterations across all loops (`workflow.loop_limit`),
 //   counting even a failed while guard or an item whose steps all skip.
 //   Each run of a task has names, effects' keys, deadlines and retries
 //   of its own.
@@ -585,12 +585,9 @@ interface SealedStep {
   readonly kind: string;
 }
 
-/** A `for` task. */
-type ForTask = Extract<SealedTask, { kind: "for" }>;
-
-/** Whether `task` is a loop: its items run one after another. */
-const isLoop = (task: SealedTask | undefined): task is ForTask =>
-  task?.kind === "for";
+/** Only a loop can give its enclosed tasks more than one journal entry. */
+const isLoop = (task: SealedTask | undefined): boolean =>
+  task?.kind === "for" || task?.kind === "repeat";
 
 /** The furthest ahead a deadline may be, as the engine sleeps: a year. */
 const maxDeadlineMs = sealedBuildLimits.deadlineMs;

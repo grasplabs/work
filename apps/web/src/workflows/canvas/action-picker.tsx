@@ -497,6 +497,16 @@ const useKindRows = (lackOf: LackOf, onPick: OnPick): Row[] => {
       ],
       description: t`Repeats its steps for every item.`,
     }),
+    row("repeat", {
+      label: t`Repeat until done`,
+      words: [
+        t({
+          message: "repeat while until paginate cursor poll loop",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
+      description: t`Repeats its steps until a rule is met.`,
+    }),
     row("try", {
       label: t`Handle a failure`,
       words: [

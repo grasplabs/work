@@ -75,26 +75,97 @@ const placesOf = (
   );
 
 describe("type-checking a workflow's expressions", () => {
-  it("checks collected fields in callbacks and requires a guard for a skipped loop", () => {
+  it.each([
+    { type: "forEach", items: { $expr: "[1, 2]" }, root: "item" },
+    { type: "repeat", until: { $expr: "true" }, root: "current" },
+  ])(
+    "checks collected fields in callbacks and requires a guard for a skipped $type",
+    ({ root, ...loop }) => {
+      const checked = checkWorkflow({
+        $schema: workflowSchemaUrl,
+        steps: [
+          {
+            id: "invoices",
+            ...loop,
+            if: { $expr: "true" },
+            do: [],
+            collect: { total: { $expr: root } },
+          },
+          {
+            id: "report",
+            type: "value",
+            value: {
+              valid: { $expr: "invoices?.map((x) => x.total)" },
+              typo: { $expr: "invoices?.map((x) => x.amount)" },
+              skipped: { $expr: "invoices.length" },
+            },
+          },
+        ],
+      });
+      if (!checked.ok) {
+        throw new Error(JSON.stringify(checked.problems));
+      }
+      const request = expressionTypeRequest(checked.workflow, () => {});
+      const { expressions } = typed(request.scope, request.expressions);
+      expect(expressions["/steps/1/value/valid"]).toStrictEqual([]);
+      expect(expressions["/steps/1/value/typo"]).toMatchObject([
+        { code: "TS2339" },
+      ]);
+      expect(expressions["/steps/1/value/skipped"]).toMatchObject([
+        { code: "TS18047" },
+      ]);
+    }
+  );
+
+  it("narrows a cursor or a decision only after the stopping rule", () => {
     const checked = checkWorkflow({
       $schema: workflowSchemaUrl,
+      bindings: {
+        model: { contract: "summary" },
+        decisions: { approvers: { contract: "grasp.approvals@1" } },
+      },
       steps: [
         {
-          id: "invoices",
-          type: "forEach",
-          items: { $expr: "[1, 2]" },
-          if: { $expr: "true" },
-          do: [],
-          collect: { total: { $expr: "item" } },
+          id: "pages",
+          type: "repeat",
+          do: [
+            {
+              id: "page",
+              type: "generate",
+              instructions: "Get the next page.",
+              input: {},
+              returns: {
+                kind: "object",
+                fields: {
+                  next: {
+                    kind: "object",
+                    nullable: true,
+                    fields: { token: { kind: "string" } },
+                  },
+                },
+              },
+            },
+          ],
+          until: { $expr: "!page.next" },
+          next: { $expr: "page.next.token" },
+          collect: { $expr: "page.next.token" },
         },
         {
-          id: "report",
-          type: "value",
-          value: {
-            valid: { $expr: "invoices?.map((x) => x.total)" },
-            typo: { $expr: "invoices?.map((x) => x.amount)" },
-            skipped: { $expr: "invoices.length" },
-          },
+          id: "poll",
+          type: "repeat",
+          do: [
+            {
+              id: "ask",
+              type: "decide",
+              decision: "approvers",
+              recipients: ["person:ada"],
+              prompt: "Continue?",
+              input: {},
+            },
+          ],
+          until: { $expr: "ask.timedOut" },
+          next: { $expr: "ask.payload" },
+          collect: { $expr: "ask.payload" },
         },
       ],
     });
@@ -103,13 +174,12 @@ describe("type-checking a workflow's expressions", () => {
     }
     const request = expressionTypeRequest(checked.workflow, () => {});
     const { expressions } = typed(request.scope, request.expressions);
-    expect(expressions["/steps/1/value/valid"]).toStrictEqual([]);
-    expect(expressions["/steps/1/value/typo"]).toMatchObject([
-      { code: "TS2339" },
-    ]);
-    expect(expressions["/steps/1/value/skipped"]).toMatchObject([
+    expect(expressions["/steps/0/next"]).toStrictEqual([]);
+    expect(expressions["/steps/1/next"]).toStrictEqual([]);
+    expect(expressions["/steps/0/collect"]).toMatchObject([
       { code: "TS18047" },
     ]);
+    expect(expressions["/steps/1/collect"]).toMatchObject([{ code: "TS2339" }]);
   });
 
   it("checks each expression under every guard around it that passes the subset, however many expressions share them", () => {

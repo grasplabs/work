@@ -632,6 +632,54 @@ export const useKindParts = (): ((
     ],
     more: [],
   });
+  const loopValue = (
+    key: "initial" | "next" | "collect",
+    label: string,
+    data: readonly ShownData[]
+  ): Part =>
+    fieldPart({
+      key,
+      label,
+      data,
+      look: "value",
+      worksOut: true,
+      add: t`Add a value`,
+      empty: {
+        initial: t`Starts with no value.`,
+        next: t`Keeps the current value.`,
+        collect: t`Nothing kept yet.`,
+      }[key],
+      remove: {
+        initial: t`Remove starting value`,
+        next: t`Remove next value`,
+        collect: t`Stop keeping values`,
+      }[key],
+      ...jsonField(key, undefined, badJson),
+    });
+  const repeat = (
+    _step: StepRecord,
+    { data, afterDo }: KindContext
+  ): KindParts => ({
+    essentials: [
+      fieldPart({
+        key: "until",
+        label: t`Stop repeating when`,
+        look: "rules",
+        always: t`Without a rule, the steps run once.`,
+        data: afterDo,
+        read: (step) =>
+          isWithoutRule(textOf(step.until)) ? "" : textOf(step.until),
+        write: (text) => ({
+          fields: { until: { $expr: text.trim() === "" ? "true" : text } },
+        }),
+      }),
+    ],
+    more: [
+      loopValue("initial", t`Start with`, data),
+      loopValue("next", t`Next value`, afterDo),
+      loopValue("collect", t`Keep from each turn`, afterDo),
+    ],
+  });
   const loop = (
     _step: StepRecord,
     { inside, afterDo }: KindContext
@@ -656,17 +704,7 @@ export const useKindParts = (): ((
         read: read("while"),
         write: expression("while", "remove"),
       }),
-      fieldPart({
-        key: "collect",
-        label: t`Keep from each item`,
-        look: "value",
-        worksOut: true,
-        add: t`Add a value`,
-        empty: t`Nothing kept yet.`,
-        remove: t`Stop keeping values`,
-        data: afterDo,
-        ...jsonField("collect", undefined, badJson),
-      }),
+      loopValue("collect", t`Keep from each item`, afterDo),
     ],
   });
   const wait = (): KindParts => ({
@@ -917,6 +955,7 @@ export const useKindParts = (): ((
       decide,
       if: branch,
       forEach: loop,
+      repeat,
       wait,
       waitForEvent: event,
       try: attempt,

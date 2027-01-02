@@ -11,6 +11,7 @@ import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { toast } from "@grasp-os/ui/components/toast";
 import { CopyIcon, TerminalIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
+import { loopRoot } from "@grasp-os/workflow-schema/format";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
@@ -220,7 +221,7 @@ const useMoreSummary = (): ((step: StepRecord) => string) => {
       // A wait's own time is up front.
       set.push(t`Stops trying after ${time}`);
     }
-    if (type === "forEach" && step.collect !== undefined) {
+    if (loopRoot(type) !== undefined && step.collect !== undefined) {
       set.push(t`Keeps a list`);
     }
     if (step.if !== undefined) {
@@ -401,7 +402,7 @@ const breakingChange = (
   edits: StepEdits
 ): Breaking | undefined => {
   const after = { ...step, ...patch };
-  if (step.type === "forEach") {
+  if (loopRoot(step.type) !== undefined) {
     if (step.collect === undefined || edits.readers.length === 0) {
       return undefined;
     }
@@ -562,12 +563,12 @@ export const StepInspector = ({
   const parts = partsOf(step, {
     of,
     data,
-    ...(step.type === "forEach"
-      ? {
+    ...(loopRoot(step.type) === undefined
+      ? { inside: data, afterDo: data }
+      : {
           inside: dataAt(source, id, true, calls),
           afterDo: dataAt(source, id, "collect", calls),
-        }
-      : { inside: data, afterDo: data }),
+        }),
     document,
   });
   // Whether the step runs at all: every time, unless a rule says otherwise.

@@ -58,6 +58,7 @@ export type {
   IfStep,
   Param,
   RaiseStep,
+  RepeatStep,
   Retry,
   StateWrites,
   Step,
@@ -91,13 +92,14 @@ export const inboxRoot = "inbox";
  * says where each is in scope) and the compiler's typed check
  * (expression-scope.ts, which types each) read, so neither knows a root
  * the other doesn't. `inbox` and `state` are in scope everywhere, `error`
- * in a catch, `item` in a loop's items, and `output` in a step's `state`.
+ * in a catch, `item` in a forEach, `current` in a repeat, and `output` in a step's `state`.
  */
 export const expressionRoots = [
   inboxRoot,
   "state",
   "error",
   "item",
+  "current",
   "output",
 ] as const;
 export type ExpressionRoot = (typeof expressionRoots)[number];
@@ -274,13 +276,21 @@ const resultStepTypes: ReadonlySet<string> = new Set<StepType>([
   "value",
 ]);
 
+/** Which name a loop binds in its body, including in a draft. */
+export const loopRoot = (type: unknown): "item" | "current" | undefined => {
+  if (type === "repeat") {
+    return "current";
+  }
+  return type === "forEach" ? "item" : undefined;
+};
+
 /** Whether later expressions can read the step by ID, including in a draft. */
 export const stepHasResult = (step: {
   readonly type?: unknown;
   readonly collect?: unknown;
 }): boolean =>
   (typeof step.type === "string" && resultStepTypes.has(step.type)) ||
-  (step.type === "forEach" && step.collect !== undefined);
+  (loopRoot(step.type) !== undefined && step.collect !== undefined);
 
 /** The longest value an event wait's match takes, as canonical JSON. */
 export const maxMatchKeyLength = 512;
@@ -339,6 +349,12 @@ export const formatLimits = {
 export const forEachDescription = lazy(
   () =>
     `Runs \`do\` for each of \`items\`, one item at a time, in order, with \`item\` in scope in its steps and in \`while\`. Optional \`collect\` reads \`item\` and results from \`do\` after each completed iteration. Later steps read the ordered list by the loop's ID. A run takes at most ${platformLimits.workflowSteps.toLocaleString("en")} steps in all, every step of every item counted, and fails with workflow.too_many_steps beyond that. Each list may hold ${platformLimits.workflowCollectionItems.toLocaleString("en")} items. Across all loops a run may visit ${platformLimits.workflowLoopIterations.toLocaleString("en")} items, including those tested by \`while\` or with all steps skipped. Beyond that it stops with workflow.loop_limit. Split larger lists across runs.`
+);
+
+/** The cursor, stopping rule and bounds of a repeat loop. */
+export const repeatDescription = lazy(
+  () =>
+    `Runs \`do\` at least once with \`current\` set to \`initial\` (default null). After each turn, optional \`collect\` keeps one value, then \`until\` stops the loop when truthy. Otherwise \`next\` replaces \`current\`, or it stays unchanged if \`next\` is omitted. All three can read \`current\` and results from \`do\`. Later steps read the ordered collection by the loop's ID. Each invocation may run ${platformLimits.workflowCollectionItems.toLocaleString("en")} turns. All loops share ${platformLimits.workflowLoopIterations.toLocaleString("en")} iterations per run. Exceeding either limit fails with workflow.loop_limit. The run's ${platformLimits.workflowSteps.toLocaleString("en")}-step limit includes steps in every turn.`
 );
 
 /**
@@ -485,7 +501,7 @@ export const functionPathPattern = `^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0
 /**
  * The lists of steps a step of each type may hold, each by the path it is
  * under: an `if`'s `then` and `else`, a `try`'s `try` and its catch's
- * `catch/do`, a `forEach`'s `do`. The one list of them, for every tool
+ * `catch/do`, a loop's `do`. The one list of them, for every tool
  * that walks or edits a document's steps.
  */
 export const stepListPaths: Readonly<Record<StepType, readonly string[]>> = {
@@ -500,6 +516,7 @@ export const stepListPaths: Readonly<Record<StepType, readonly string[]>> = {
   end: [],
   value: [],
   forEach: ["do"],
+  repeat: ["do"],
 };
 
 /** The steps `step` holds under list path `path`, if it holds that list. */
@@ -510,7 +527,7 @@ const stepListAt = (step: Step, path: string): readonly Step[] | undefined => {
   if (step.type === "try") {
     return path === "try" ? step.try : step.catch.do;
   }
-  if (step.type === "forEach") {
+  if (step.type === "forEach" || step.type === "repeat") {
     return step.do;
   }
   return undefined;

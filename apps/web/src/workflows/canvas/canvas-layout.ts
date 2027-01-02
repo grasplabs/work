@@ -3,6 +3,7 @@ import type {
   DiagramTask,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
+import { loopRoot } from "@grasp-os/workflow-schema/format";
 
 import { firstPathOf } from "../choice-paths.ts";
 import { scopePaths, topSteps } from "../draft-document.ts";
@@ -340,7 +341,7 @@ export const choiceOf = (task: DiagramTask): DiagramTask[] => {
 const ownWaysOf = (task: DiagramTask): Way[] => {
   const other = otherWay(task.kind);
   const scopes: (DiagramScope | null)[] = [...task.scopes];
-  if (task.kind === "forEach") {
+  if (loopRoot(task.kind) !== undefined) {
     scopes.push(null);
   } else if (
     other !== undefined &&

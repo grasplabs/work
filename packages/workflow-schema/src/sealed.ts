@@ -40,7 +40,7 @@ const taskIdSchema = z
   .max(formatLimits.idLength)
   .regex(new RegExp(stepIdPattern, "u"));
 
-/** The most `forEach` loops one inside another a task runs in. */
+/** The most loops one inside another a task runs in. */
 const maxTaskScopes = formatLimits.depth;
 
 /**
@@ -238,7 +238,7 @@ const taskBase = {
    */
   steps: z.array(z.enum(["enter", "task"])).max(2),
   /**
-   * The `for` tasks around it, outermost first: a task in none runs at
+   * The loop tasks around it, outermost first: a task in none runs at
    * most once.
    */
   scope: z.array(taskIdSchema).max(maxTaskScopes),
@@ -267,6 +267,7 @@ const sealedTaskSchema = z.discriminatedUnion("kind", [
     catch: sealedCatchSchema,
   }),
   z.strictObject({ ...taskBase, kind: z.literal("for") }),
+  z.strictObject({ ...taskBase, kind: z.literal("repeat") }),
   /** An early end: its task step records that the run ended there. */
   z.strictObject({ ...taskBase, kind: z.literal("end") }),
   z.strictObject({

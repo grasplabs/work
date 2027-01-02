@@ -401,6 +401,24 @@ export const stepSummaries = (
     }
     return never ?? branchWords(step, asked, data);
   };
+  const readList = (id: string, items: unknown): string | undefined =>
+    isNoList(items) ? i18n._(msg`Choose a list`) : readOf(id, items);
+  const repeatWords = (id: string, value: unknown): string | undefined => {
+    const until = readIn(value) ?? "";
+    if (until === "true") {
+      return i18n._(msg`Runs once`);
+    }
+    const data = stepDataAt(document, id, "collect", called);
+    const rules = conditionIn(until, data)?.rules;
+    const [rule] = rules ?? [];
+    const condition =
+      rule !== undefined && rules?.length === 1
+        ? ruleWords(rule, data)
+        : undefined;
+    return condition === undefined
+      ? undefined
+      : i18n._(msg`Until ${condition}`);
+  };
   const sayOf = (task: DiagramTask, isLast: boolean): string | undefined => {
     const { id } = task;
     const step = stepRecordAt(document, task.pointer);
@@ -436,10 +454,11 @@ export const stepSummaries = (
       case "if": {
         return ruleOfBranch(task, step);
       }
+      case "repeat": {
+        return repeatWords(id, step.until);
+      }
       case "forEach": {
-        return isNoList(step.items)
-          ? i18n._(msg`Choose a list`)
-          : readOf(id, step.items);
+        return readList(id, step.items);
       }
       case "call": {
         return askedWords(id, step);

@@ -5,7 +5,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { WorkflowEngine } from "../src/workflow/engine.ts";
 import { frozenData } from "../src/workflow/workflow-data.ts";
-import { caughtError, parse } from "../src/workflow/workflow-generated.ts";
+import {
+  caughtError,
+  expressionValue,
+  parse,
+} from "../src/workflow/workflow-generated.ts";
 import { KnownError, defineWorkflow, v } from "../src/workflow/workflow.ts";
 
 // The workflow runtime, from its threat model (workflow.ts): data a
@@ -369,6 +373,17 @@ describe("a workflow's data", () => {
     expect(() => {
       parse("{");
     }).toThrow(SyntaxError);
+  });
+
+  it("counts each occurrence of a shared branch in the expanded workflow value", () => {
+    let branch: unknown = 0;
+    for (let level = 0; level < 18; level += 1) {
+      branch = [branch, branch];
+    }
+    // The first tree fits in a step even when written out as JSON. One
+    // more shared pair goes over the entry budget well before depth 32.
+    expect(expressionValue(branch)).toBe(branch);
+    expect(() => expressionValue([branch, branch])).toThrow(RangeError);
   });
 
   it("parses text nested as deep as any value may be, and refuses deeper", () => {

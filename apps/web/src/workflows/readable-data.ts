@@ -1,5 +1,5 @@
 import { isRecord } from "@grasp-os/shared/json";
-import { stepHasResult } from "@grasp-os/workflow-schema/format";
+import { loopRoot, stepHasResult } from "@grasp-os/workflow-schema/format";
 
 import { documentOf, listPathsOf } from "./draft-document.ts";
 
@@ -27,7 +27,7 @@ const memberOf = (root: string, name: string): string =>
 
 /** Where a value comes from: the run's start, its settings, its state, a step, a loop or a catch. */
 export type ReadableSource =
-  | { kind: "args" | "params" | "state" | "item" | "error" }
+  | { kind: "args" | "params" | "state" | "item" | "current" | "error" }
   | { kind: "step"; id: string; title: string | undefined };
 
 /** A value a field may read where its step stands, and the expression that reads it. */
@@ -58,13 +58,13 @@ const fieldsOf = (descriptor: unknown): [string, unknown][] => {
 /** The lists `step` holds, each with whether it is a loop's or a catch's. */
 const listsOf = (
   step: JsonRecord
-): { steps: unknown[]; item: boolean; error: boolean }[] =>
+): { steps: unknown[]; root: ReturnType<typeof loopRoot>; error: boolean }[] =>
   listPathsOf(step.type).flatMap((path) => {
     const [first = "", second] = path.split("/");
     const holder = second === undefined ? step : step[first];
     const steps = isRecord(holder) ? holder[second ?? first] : undefined;
     return Array.isArray(steps)
-      ? [{ steps, item: path === "do", error: path === "catch/do" }]
+      ? [{ steps, root: loopRoot(step.type), error: path === "catch/do" }]
       : [];
   });
 
@@ -72,6 +72,7 @@ const listsOf = (
 interface Place {
   ran: JsonRecord[];
   item: boolean;
+  current: boolean;
   error: boolean;
 }
 
@@ -92,7 +93,8 @@ const placeOf = (
     for (const list of listsOf(step)) {
       const found = placeOf(list.steps, id, {
         ran,
-        item: around.item || list.item,
+        item: around.item || list.root === "item",
+        current: around.current || list.root === "current",
         error: around.error || list.error,
       });
       if (found !== undefined) {
@@ -147,7 +149,7 @@ export const stepReadables = (step: JsonRecord): Readable[] => {
     {
       source,
       name: undefined,
-      kind: step.type === "forEach" ? "array" : kindOf(step.returns),
+      kind: loopRoot(step.type) === undefined ? kindOf(step.returns) : "array",
       expression: id,
     },
   ];
@@ -212,7 +214,7 @@ export const readablesAt = (
   if (document === undefined || !Array.isArray(steps)) {
     return [];
   }
-  const start: Place = { ran: [], item: false, error: false };
+  const start: Place = { ran: [], item: false, current: false, error: false };
   const place =
     stepId === null
       ? {
@@ -227,16 +229,18 @@ export const readablesAt = (
   }
   return [
     ...runReadables(document),
-    ...(place.item
-      ? [
-          {
-            source: { kind: "item" },
-            name: undefined,
-            kind: undefined,
-            expression: "item",
-          } satisfies Readable,
-        ]
-      : []),
+    ...(["item", "current"] as const).flatMap((root): Readable[] =>
+      place[root]
+        ? [
+            {
+              source: { kind: root },
+              name: undefined,
+              kind: undefined,
+              expression: root,
+            },
+          ]
+        : []
+    ),
     ...(place.error
       ? [
           {

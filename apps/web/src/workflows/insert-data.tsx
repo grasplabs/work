@@ -81,6 +81,9 @@ const useSourceWords = (): ((source: StepDataSource) => {
       case "state": {
         return { key: "state", label: t`What it keeps` };
       }
+      case "current": {
+        return { key: "current", label: t`This turn` };
+      }
       case "item": {
         return { key: "item", label: t`This loop` };
       }
@@ -164,6 +167,9 @@ export const useStepData = (): ((
     if (item.name !== undefined) {
       // A setting's label is a person's own words already.
       return item.source.kind === "params" ? item.name : humanized(item.name);
+    }
+    if (item.source.kind === "current") {
+      return t`Current value`;
     }
     if (item.source.kind === "item") {
       return t`The item`;
