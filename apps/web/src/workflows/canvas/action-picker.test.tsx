@@ -92,6 +92,14 @@ const ada: Soul = {
   variant: null,
 };
 
+/** One made by its name and look alone. */
+const bo: Soul = {
+  ...ada,
+  teammateId: teammateIdSchema.parse("tm_00000000-0000-4000-8000-000000000002"),
+  name: "Bo",
+  role: "",
+};
+
 const opened = async (more: Partial<ActionSource> = {}) => {
   const picked: ActionChoice[] = [];
   const prepared: string[] = [];
@@ -370,7 +378,7 @@ describe("the action picker", () => {
 
   it("lists the Souls that take work, found by name and by role, and asks the one chosen", async () => {
     const { picked } = await opened({
-      souls: async () => await Promise.resolve([ada]),
+      souls: async () => await Promise.resolve([ada, bo]),
     });
     await search("answer writer");
     const byRole = words();
@@ -381,7 +389,7 @@ describe("the action picker", () => {
 
     expect({ byRole, inside, picked }).toStrictEqual({
       byRole: ["AdaAnswer Writer"],
-      inside: ["AdaAnswer Writer"],
+      inside: ["AdaAnswer Writer", "BoNo set work yet"],
       picked: [{ kind: "teammate", teammate: ada, called: "Ask a Soul" }],
     });
   });

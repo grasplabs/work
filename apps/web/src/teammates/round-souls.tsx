@@ -21,7 +21,7 @@ import type { ReactNode } from "react";
 
 import { SoulPortrait } from "../souls/soul-portrait.tsx";
 import { look } from "./look-styles.ts";
-import { pressed } from "./quiet-rows.tsx";
+import { makes, pressed } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
 
 // Souls beside each other, each by its head in a round portrait with its name
@@ -105,13 +105,6 @@ const styles = stylex.create({
     outlineColor: colors.mint,
     outlineStyle: "solid",
   },
-  begun: {
-    outlineWidth: 1.5,
-    outlineOffset: { default: 4, [media.maxSm]: 3 },
-    outlineColor: colors.mutedForeground,
-    outlineStyle: "dashed",
-    opacity: 0.72,
-  },
   plus: {
     [iconVars.size]: { default: "1.25rem", [media.maxSm]: "1.125rem" },
     display: "grid",
@@ -184,11 +177,6 @@ const styles = stylex.create({
     },
   },
   good: { color: colors.pine, fontWeight: font.weightMedium },
-  corner: {
-    position: "absolute",
-    insetBlockStart: "-0.5rem",
-    insetInlineEnd: { default: "0.375rem", [media.maxSm]: 0 },
-  },
 });
 
 /** The Souls in it, and what else stands among them, each a `li`. */
@@ -222,7 +210,6 @@ export const RoundSoul = ({
   chosen,
   to,
   onOpen,
-  corner,
 }: {
   name: string;
   design: HeadDesign<LookName>;
@@ -230,15 +217,13 @@ export const RoundSoul = ({
   line: string;
   /** It is the latter: that always stands there. */
   news?: boolean;
-  /** It has something ready, sleeps, or isn't one of theirs yet. */
-  state?: "asleep" | "awake" | "begun" | "ready" | undefined;
+  /** It has something ready, or sleeps. */
+  state?: "asleep" | "awake" | "ready" | undefined;
   /** What it is for is what it is chosen by, so that always stands there too: among a few, or with room for a sentence. */
   chosen?: "few" | "wide";
   to: Leads;
   /** What a press does in place of going there. */
   onOpen?: (() => void) | undefined;
-  /** What else can be done with it. */
-  corner?: ReactNode;
 }) => {
   const hasHint = !news && chosen === undefined;
   return (
@@ -262,11 +247,7 @@ export const RoundSoul = ({
         )}
       >
         <span
-          {...stylex.props(
-            styles.circle,
-            state === "ready" && styles.ring,
-            state === "begun" && styles.begun
-          )}
+          {...stylex.props(styles.circle, state === "ready" && styles.ring)}
         >
           <SoulPortrait asleep={state === "asleep"} design={design} />
         </span>
@@ -288,9 +269,6 @@ export const RoundSoul = ({
           {line}
         </span>
       </Link>
-      {corner === undefined ? null : (
-        <span {...stylex.props(styles.corner)}>{corner}</span>
-      )}
     </li>
   );
 };
@@ -301,8 +279,7 @@ export const RoundNew = () => {
   return (
     <li {...stylex.props(styles.place)}>
       <Link
-        search={{ view: "new" }}
-        to="/souls"
+        {...makes("new")}
         {...stylex.props(
           stylex.defaultMarker(),
           styles.link,

@@ -244,7 +244,11 @@ const AnswerAfter = ({
         <AppPlanCard actions={context.appPlan} plan={appPlan} />
       )}
       {proposals.map(({ callId, proposal }) => (
-        <ConnectorProposalCard key={callId} proposal={proposal} />
+        <ConnectorProposalCard
+          chatId={context.chatId}
+          key={callId}
+          proposal={proposal}
+        />
       ))}
       {notes.map(({ callId, note }) => (
         <NoteCard key={callId} note={note} />

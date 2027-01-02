@@ -1053,6 +1053,7 @@ describe("a connector made from a URL", slow, () => {
             readTools: 1,
             changeTools: 0,
             account: null,
+            mailbox: null,
             resource: null,
             tools: { "read-company": 1 },
           },

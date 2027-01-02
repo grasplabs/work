@@ -3,18 +3,12 @@ import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import type { Static } from "@earendil-works/pi-schema";
 import { urlConnectorFields } from "@grasp-os/compiler/connector-source";
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
-import { plainName } from "@grasp-os/shared/app-names";
-import { canConnect } from "@grasp-os/shared/connector-catalog";
-import type {
-  CatalogEntry,
-  ChatConnectionProposal,
-} from "@grasp-os/shared/connector-catalog";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import {
   addConnectorSchema,
   connectorClientIdSchema,
   connectorUrlMaxLength,
 } from "@grasp-os/shared/connectors";
-import { permissionErrors } from "@grasp-os/shared/permissions";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { z } from "zod";
 
@@ -22,27 +16,21 @@ import {
   entryKey,
   hiddenEntries,
 } from "../../connections/hidden-connectors.ts";
-import { catalogListing } from "../../connections/offered.ts";
 import { memberOf } from "../../connections/person.ts";
 import { resultLimits } from "./code-mode.ts";
-import { proposeAddMcpName, proposeConnectAppName } from "./messages.ts";
+import { proposeAddMcpName } from "./messages.ts";
 import type { AgentScope } from "./scope.ts";
 
-// Proposing a custom MCP server or an app connection from Grasp's web chat:
-// - `proposeAddMcp` (admins only, checked both when tools are offered and on
-//   execution): validates the name, URL and sign-in method with the exact
-//   same schemas `ConnectionsRpc.addConnector` uses, but a client ID by its
-//   own (only the card learns where a client goes, by asking the server, and
-//   sends it with that host), checks whether connect
-//   already serves that server (`connectorAt`), and returns verified card
-//   details. It registers nothing itself: the admin reviews the exact URL
-//   and sign-in method and clicks Add MCP on the card, which calls
-//   `session.connections.addConnector` over their authenticated `/rpc`
-//   session.
-// - `proposeConnectApp` (any web chat user): resolves an app against the
-//   real catalog entries visible to that person (by ID, name, or product
-//   name such as "Gmail" -> Google Workspace) and returns a verified card
-//   linking straight to its connector page.
+// Proposing a custom MCP server from Grasp's web chat (`proposeAddMcp`; an app
+// of the catalog is connecting.ts). Admins only, checked both when tools are
+// offered and on execution. It validates the name, URL and sign-in method with
+// the exact same schemas `ConnectionsRpc.addConnector` uses, but a client ID by
+// its own (only the card learns where a client goes, by asking the server, and
+// sends it with that host), checks whether connect already serves that server
+// (`connectorAt`), and returns verified card details. It registers nothing
+// itself: the admin reviews the exact URL and sign-in method and clicks Add MCP
+// on the card, which calls `session.connections.addConnector` over their
+// authenticated `/rpc` session.
 
 /** Placeholder URL-connector ID for validating the generated MCP manifest. */
 const sampleUrlConnectorId = "mcp_00000000000000000000000000000000";
@@ -94,76 +82,6 @@ const addMcpParameters = obj({
     })
   ),
 });
-
-const connectAppParameters = obj({
-  app: str({
-    minLength: 1,
-    maxLength: 120,
-    description:
-      'The name, product name, or catalog ID of the app to connect (for example "Linear", "Gmail", "Outlook", "Notion", or "HubSpot").',
-  }),
-});
-
-/** Source precedence when two entries tie: native before connector. */
-const sourceRank = (source: CatalogEntry["source"]): number =>
-  source === "native" ? 0 : 1;
-
-interface VisibleEntry extends CatalogEntry {
-  offered: boolean;
-}
-
-/**
- * Finds the catalog entry matching `query` by ID, name, or product name.
- * Exact matches always win; substring matches resolve only when unambiguous
- * or when the best match starts with the query.
- */
-const matchCatalogEntry = (
-  entries: readonly VisibleEntry[],
-  query: string
-): { match?: VisibleEntry; suggestions: VisibleEntry[] } => {
-  const wanted = plainName(query);
-  if (wanted === "") {
-    return { suggestions: [] };
-  }
-  const scored: { entry: VisibleEntry; rank: number; starts: boolean }[] = [];
-  for (const entry of entries) {
-    const id = plainName(entry.id);
-    const name = plainName(entry.name);
-    const products = (entry.products ?? []).map(plainName);
-    if (id === wanted || name === wanted) {
-      scored.push({ entry, rank: 0, starts: true });
-    } else if (products.includes(wanted)) {
-      scored.push({ entry, rank: 1, starts: true });
-    } else if (
-      wanted.length >= 3 &&
-      (name.includes(wanted) ||
-        id.includes(wanted) ||
-        products.some((product) => product.includes(wanted)))
-    ) {
-      scored.push({
-        entry,
-        rank: 2,
-        starts: name.startsWith(wanted) || id.startsWith(wanted),
-      });
-    }
-  }
-  scored.sort(
-    (a, b) =>
-      a.rank - b.rank ||
-      Number(b.entry.offered) - Number(a.entry.offered) ||
-      sourceRank(a.entry.source) - sourceRank(b.entry.source) ||
-      Number(b.starts) - Number(a.starts) ||
-      a.entry.name.length - b.entry.name.length
-  );
-  const [best] = scored;
-  if (best === undefined) {
-    return { suggestions: [] };
-  }
-  if (best.rank <= 1 || scored.length === 1 || best.starts) {
-    return { match: best.entry, suggestions: [] };
-  }
-  return { suggestions: scored.slice(0, 3).map(({ entry }) => entry) };
-};
 
 /**
  * Core handler for proposing a custom MCP server by URL: checks admin role,
@@ -281,86 +199,6 @@ export const proposeAddMcpTool = (env: Env, scope: Omit<AgentScope, "runId">) =>
       const { text, details } = await proposeAddMcp(env, scope.personId, input);
       return {
         output: [{ type: "text" as const, text }],
-        details,
-      };
-    },
-  });
-
-/**
- * Web-chat tool that resolves a catalog app and renders a clean inline card
- * linking straight to its connector page.
- */
-export const proposeConnectAppTool = (
-  env: Env,
-  scope: Omit<AgentScope, "runId">
-) =>
-  defineTool<typeof connectAppParameters, ChatConnectionProposal>({
-    name: proposeConnectAppName,
-    callers: ["model"],
-    outputLimits: resultLimits,
-    description:
-      "Looks up an app in Grasp's connector catalog (by name, product name like Gmail or Outlook, or catalog ID) and shows an inline card so the person can open and connect it directly.",
-    parameters: connectAppParameters,
-    execute: async ({ app }) => {
-      const member = await memberOf(env, scope.personId);
-      if (member === null) {
-        throw permissionErrors.create("permission.person_inactive");
-      }
-      const [catalog, listing, listed] = await Promise.all([
-        env.CONNECT.catalog(),
-        catalogListing(env, member.identity.role),
-        env.CONNECT.listConnections(member.person),
-      ]);
-      const visible: VisibleEntry[] = catalog.entries
-        .filter(
-          ({ source, id, supersededBy }) =>
-            supersededBy === undefined && listing.listedTo(source, id)
-        )
-        .map((entry) => ({
-          ...entry,
-          offered: !listing.hidden.has(entryKey(entry.source, entry.id)),
-        }));
-      const { match, suggestions } = matchCatalogEntry(visible, app);
-      if (match === undefined) {
-        const hint =
-          suggestions.length > 0
-            ? ` Closest matches: ${suggestions.map(({ name }) => name).join(", ")}.`
-            : "";
-        const next = isAdmin(member.identity.role)
-          ? " If it has an MCP server URL, you can propose adding it with proposeAddMcp."
-          : " The person can request it on the Connectors page.";
-        throw new Error(
-          `No app matching ${JSON.stringify(app)} was found in the catalog.${hint}${next}`
-        );
-      }
-      const connected = listed.some(
-        (connection) =>
-          connection.status === "active" &&
-          connection.source === match.source &&
-          connection.provider === match.id
-      );
-      const connectable = canConnect(match, member.identity);
-      const details: ChatConnectionProposal = {
-        kind: "connect_app",
-        source: match.source,
-        id: match.id,
-        name: match.name,
-        offered: match.offered,
-        connected,
-        canConnect: connectable,
-      };
-      let summary: string;
-      if (connected) {
-        summary = `${match.name} is already connected. A card is shown to open its page.`;
-      } else if (!match.offered) {
-        summary = `${match.name} is in the catalog but currently hidden. A card is shown to open its page.`;
-      } else if (connectable) {
-        summary = `Prepared a card to connect ${match.name}. The person can click Connect ${match.name} on the card.`;
-      } else {
-        summary = `${match.name} is in the catalog, but only an organization admin can connect it for the company. A card is shown to open its page.`;
-      }
-      return {
-        output: [{ type: "text" as const, text: summary }],
         details,
       };
     },

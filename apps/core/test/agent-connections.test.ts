@@ -30,6 +30,7 @@ import {
   returnedOf,
   says,
   waitingStep,
+  toolResults,
   toolStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -269,6 +270,63 @@ describe("a chat's connections", setUpTime, () => {
       again: "connect.pending_not_found",
       waiting: [],
       sent: { calls: 1, sent: [invoiceMail] },
+    });
+  });
+
+  it("do nothing for a call the model makes itself of what only a script may call, and say where to make it: there it reads, and its change still waits", async () => {
+    const search = { query: "invoice" };
+    const { person, mail, chat, grant } = await setUp(
+      toolStep("connectionsCall", {
+        connection: "MAIL",
+        action: "mail.search",
+        input: search,
+      }),
+      toolStep("connectionsCall", {
+        connection: "MAIL",
+        action: "mail.send",
+        input: invoiceMail,
+      }),
+      // Another API's, and a name nothing in the chat has.
+      toolStep("appsList", {}),
+      toolStep("mailEverything", {}),
+      calling("MAIL", "mail.search", search),
+      calling("MAIL", "mail.send", invoiceMail),
+      says("It waits for you.")
+    );
+    await grant(mail.id, "MAIL");
+
+    await askDeclining(person, chat, "Find the invoice and send it to Ben.");
+
+    const results = await toolResults(chat.stub, chat.chat.id);
+    const events = await eventsOf(
+      chat.personId,
+      (all) =>
+        all.filter(({ action }) => action === "connection.call").length === 3
+    );
+    expect({
+      told: results.slice(0, 4).map(({ tool, isError, text }) => ({
+        tool,
+        isError,
+        inScript: text.includes(`\`await tools.${tool}(input)\``),
+      })),
+      // Only the scripts' calls are recorded and reach the mail server: the
+      // read, and the change as held, then declined.
+      searched: await mail.searched(),
+      did: await mail.did(),
+      calls: events
+        .filter(({ action }) => action === "connection.call")
+        .map(({ detail }) => String(detail.outcome))
+        .toSorted(),
+    }).toStrictEqual({
+      told: [
+        { tool: "connectionsCall", isError: true, inScript: true },
+        { tool: "connectionsCall", isError: true, inScript: true },
+        { tool: "appsList", isError: true, inScript: true },
+        { tool: "mailEverything", isError: true, inScript: false },
+      ],
+      searched: ["invoice"],
+      did: { calls: 0, sent: [] },
+      calls: ["held", "ok", "refused"],
     });
   });
 
@@ -1147,6 +1205,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
         readTools: 1,
         changeTools: 0,
         account: null,
+        mailbox: null,
         resource: null,
         tools: { "read-others": 1 },
       },
@@ -1206,6 +1265,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
         readTools: 1,
         changeTools: 0,
         account: null,
+        mailbox: null,
         resource: null,
         tools: { "read-others": 1 },
       },
@@ -1414,6 +1474,7 @@ describe(
           readTools: 1,
           changeTools: 1,
           account: null,
+          mailbox: null,
           resource: null,
           tools: { "read-others": 1, "reach-others": 1 },
         },
@@ -1728,6 +1789,7 @@ describe(
           readTools: 0,
           changeTools: 0,
           account: null,
+          mailbox: null,
           resource: null,
           tools: {},
         },

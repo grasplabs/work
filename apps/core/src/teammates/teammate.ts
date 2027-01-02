@@ -10,6 +10,7 @@ import {
   factsMax,
   replyTextMax,
   teammateErrors,
+  teammateInputs,
 } from "@grasp-os/shared/teammates";
 import type {
   Card,
@@ -20,6 +21,7 @@ import type {
   Profile,
   Reason,
   Receipt,
+  Setup,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
@@ -49,6 +51,7 @@ import {
   eraseProfile,
   erasing,
   eventFor,
+  giveWork,
   lookupGone,
   personEdges,
   personIn,
@@ -132,6 +135,7 @@ import {
   bookStands,
   everHeld,
   factsBy,
+  holdsWhole,
   proofHolds,
   stillNoted,
 } from "./knowledge.ts";
@@ -420,6 +424,7 @@ export class Teammate extends CoreObject {
    * Saves the playbook as its owner has it now, as its next version.
    * `learned`: what was written from the one before still stands (`bookStands`).
    * `settle` settles what it asks its owner: it was asked of the one before.
+   * `who` did it, where that is somebody for them.
    */
   #saveBook(
     by: Identity,
@@ -428,11 +433,12 @@ export class Teammate extends CoreObject {
     learned: boolean,
     settle = () => {
       unask(this.#sql);
-    }
+    },
+    who: AuditActor = actorOf(by)
   ) {
     const version = bookOf(this.#sql).version + 1;
     this.#commit(
-      eventFor(actorOf(by), key, "playbook.saved", {
+      eventFor(who, key, "playbook.saved", {
         version,
         ...(learned && { learned }),
       }),
@@ -449,6 +455,64 @@ export class Teammate extends CoreObject {
       }
     );
     return version;
+  }
+  /**
+   * The work its owner `by` gives one that has none yet, kept by `who` for
+   * them as they `said` it in a chat with it (chat/teammate-work.ts). Those
+   * words are its playbook, below what they wrote there themselves: nothing is
+   * made up around them.
+   *
+   * The two are in two stores, and no write holds both. Their words go first,
+   * so a Soul with work always says what that is. Where only they are kept, it
+   * has no set work yet but reads them in its chats as any playbook, and its
+   * owner sees them in its settings, until they ask again or change them:
+   * asked again they stand there once, with what was written under them since
+   * as it is (`holdsWhole`). It is done only where all of it stands
+   * there: a role alone may be one its owner gave it, for other work. Refused
+   * (`teammate.conflict`) only where it has that.
+   */
+  async takeWork(
+    by: Identity,
+    who: AuditActor,
+    {
+      teammateId,
+      role,
+      starter,
+      said,
+    }: Pick<Key, "teammateId"> &
+      Pick<Setup, "role" | "starter"> & { said: string }
+  ): Promise<void> {
+    await this.#serial(async () => {
+      const row = await requireTeammate(
+        this.env,
+        by.userId,
+        { teammateId },
+        "owner"
+      );
+      const { body: wrote } = bookOf(this.#sql);
+      const holds = holdsWhole(wrote, said);
+      if (row.role === role && row.starter === starter && holds) {
+        // Asked again, as its answer was lost.
+        return;
+      }
+      if (row.role !== "") {
+        refuse("conflict");
+      }
+      if (!holds) {
+        const body = wrote.trim() === "" ? said : `${wrote}\n\n${said}`;
+        this.#saveBook(
+          by,
+          { teammateId, generation: row.generation },
+          teammateInputs.savePlaybook.shape.body.safeParse(body).data ??
+            refuse("invalid"),
+          false,
+          undefined,
+          who
+        );
+      }
+      await giveWork(this.env, by, who, row, { role, starter });
+      this.#interrupt();
+    });
   }
   /**
    * What `by` tells it for good (chat/teammate-notes.ts), in the words they

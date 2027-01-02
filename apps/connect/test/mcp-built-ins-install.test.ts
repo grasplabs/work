@@ -261,7 +261,7 @@ describe("installing Grasp's app at its vendor while connecting", () => {
       flows: await flowsNow(),
     }).toStrictEqual({
       finished: {
-        keys: ["connectionId", "returnTo", "startedReads"],
+        keys: ["connectionId", "provider", "returnTo", "startedReads"],
         returnTo: "/connectors/connector:sample-notes",
       },
       connection: { status: "active", tokens: 1 },
@@ -372,6 +372,7 @@ describe("installing Grasp's app at its vendor while connecting", () => {
       elsewhere: [],
       back: {
         connectionId: finished.connectionId,
+        provider: "sample-notes",
         returnTo: "/connectors/connector:sample-notes",
         installed: true,
       },
@@ -394,6 +395,7 @@ describe("installing Grasp's app at its vendor while connecting", () => {
     }).toStrictEqual({
       back: {
         connectionId: finished.connectionId,
+        provider: "sample-notes",
         returnTo: "/connectors/connector:sample-notes",
         installed: false,
       },

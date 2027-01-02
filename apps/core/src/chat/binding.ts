@@ -24,6 +24,9 @@ import type { PlanQuestion } from "../db/chat/schema.ts";
 /** The rows' fixed key: each table holds one at most. */
 const slot = 1;
 
+/** Where the object keeps that the chat's Soul opened it with a question (`ChatBinding.askedFirst`). */
+const askedFirstKey = "askedFirst";
+
 type PlanRow = typeof appPlan.$inferSelect;
 
 /** What Build it makes of a plan's part, by the ID it is made with. */
@@ -110,23 +113,36 @@ export class ChatBindingRecord {
               revision: plan.baseRevision,
               changed: plan.changed,
             },
+      ...(this.askedFirst() ? { askedFirst: true as const } : {}),
     };
+  }
+
+  /** Whether the Soul the chat is with opened it by asking what to help with. */
+  askedFirst(): boolean {
+    return this.#storage.kv.get(askedFirstKey) === true;
   }
 
   /**
    * Makes the chat about `about` (null for nothing in particular), for
-   * good: only once, so one that came first stands.
+   * good: only once, so one that came first stands. With it goes whether the
+   * Soul it is about `askedFirst`.
    */
-  settle(about: ChatAbout | null): void {
-    this.#db
-      .insert(binding)
-      .values({
-        slot,
-        subjectKind: about?.kind ?? null,
-        subjectId: about?.id ?? null,
-      })
-      .onConflictDoNothing()
-      .run();
+  settle(about: ChatAbout | null, askedFirst = false): void {
+    this.#storage.transactionSync(() => {
+      const settled = this.#db
+        .insert(binding)
+        .values({
+          slot,
+          subjectKind: about?.kind ?? null,
+          subjectId: about?.id ?? null,
+        })
+        .onConflictDoNothing()
+        .returning({ slot: binding.slot })
+        .all();
+      if (askedFirst && settled.length > 0) {
+        this.#storage.kv.put(askedFirstKey, true);
+      }
+    });
   }
 
   /**
