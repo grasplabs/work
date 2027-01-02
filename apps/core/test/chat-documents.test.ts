@@ -397,31 +397,36 @@ describe("a document while the agent writes it", slow, () => {
     expect(tab.documentsComing()).toStrictEqual([]);
   });
 
-  it("goes to the page a few times a second at most, and its card at once after it", async () => {
+  it("goes to the page a few times a second, and holds nothing else back", async () => {
     const ann = await member(idp);
-    const markdown = "We open in March. ".repeat(20);
-    const step = toolStep("writeDocument", { ...offer, markdown });
-    const began = Date.now();
-    await fakeProvider(
-      {
-        ...step,
-        toolPause: Array.from({ length: 20 }, (_, at) => ({
-          at: 60 + at * 15,
-          until: scheduler.wait((at + 1) * 100),
-        })),
-      },
-      says("Here it is.")
-    );
-    const chatId = await startChat(ann.api.chats, "Write the offer.");
-    const tab = await openTab(ann.api.chats, chatId);
-    await settled(tab);
-    const updates = tab.received().split('"documents":[{"callId"').length - 1;
+    const written = writesUpTo("The price", "is 100", "It holds");
+    await fakeProvider(written.reply, says("Here it is."), says("In June."));
+    const { chats } = ann.api;
+    const chatId = await startChat(chats, "Write the offer.");
+    const tab = await openTab(chats, chatId);
+    await comes(tab, "The price");
+    // The clock stands still, so the words that come are not due yet.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      written.goesOn(0);
+      await scheduler.wait(1000);
+      await comes(tab, "The price");
 
-    expect(versionsOf(tab.messages()).map(({ holds }) => holds)).toStrictEqual([
-      markdown.trim(),
-    ]);
-    expect(updates).toBeGreaterThan(2);
-    expect(updates).toBeLessThan((Date.now() - began) / 300 + 3);
+      await ask(chats, chatId, "And in June?");
+      await vi.waitFor(() => {
+        expect(tab.queued()).toStrictEqual(["And in June?"]);
+      });
+      await comes(tab, "is 100");
+
+      written.goesOn(1);
+      await scheduler.wait(1000);
+      await comes(tab, "is 100");
+    } finally {
+      clock.mockRestore();
+    }
+    await comes(tab, "It holds");
+    written.goesOn(2);
+    await settled(tab);
   });
 
   it("is gone once the turn is stopped halfway: no version, and nothing the agent can read back", async () => {

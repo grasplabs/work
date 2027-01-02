@@ -122,6 +122,7 @@ import type {
   TurnChat,
   TurnListed,
 } from "../turn.ts";
+import { onlyWritesOn } from "../updates.ts";
 import type { ChatState } from "../updates.ts";
 import { ChatWorkRecord } from "../work.ts";
 import type { CodeRunEnd, QuestionSubject } from "./agent.ts";
@@ -393,8 +394,8 @@ export type Said = Awaited<ReturnType<ChatTranscript["answersAfter"]>>;
  * nothing to do for.
  */
 export interface ConversationSurface {
-  /** What its followers are shown changed: they are sent it. */
-  changed: () => void;
+  /** What its followers are shown changed: they are sent it, less often what only `writes` on at a document. */
+  changed: (writes?: boolean) => void;
   /** Its person's list is told where it stands now, after what was told before. */
   tellList?: () => Promise<void>;
   /** The transcript shows more, committed (`ChatHost.kept`). */
@@ -679,8 +680,11 @@ export class AgentConversation {
         if (now.stopped !== undefined) {
           this.keepStopped(now.stopped);
         }
+        const writes =
+          now.partial !== undefined &&
+          onlyWritesOn(this.shown.partial, now.partial);
         Object.assign(this.shown, now);
-        this.#surface.changed();
+        this.#surface.changed(writes);
         // Whether a turn runs is what its person's list shows too.
         if (now.running !== undefined) {
           this.#keepRunning();

@@ -343,8 +343,8 @@ export class ChatSession extends ConversationObject {
 
   /** How the chat is shown and reached, around its agent (`ConversationSurface`). */
   readonly #surface: ConversationSurface = {
-    changed: () => {
-      this.#watchChanged();
+    changed: (writes) => {
+      this.#watchChanged(writes);
     },
     tellList: async () => {
       this.#tellList();
@@ -438,6 +438,9 @@ export class ChatSession extends ConversationObject {
 
   /** Whether something changed while the flush timer ran, or a flush, or one failed. */
   #flushAgain = false;
+
+  /** Whether more changed since the last flush than the words of a document being written. */
+  #flushSoon = false;
 
   /** When the followers were last sent more of a document being written; none once that went otherwise. */
   #documentSentAt: number | undefined;
@@ -2284,12 +2287,13 @@ export class ChatSession extends ConversationObject {
   /**
    * Sends the chat's followers what changed: at once, then at most every
    * {@link followFlushMs} while it goes on changing
-   * ({@link documentFlushMs} while it writes a document), one flush at a
-   * time, so an answer streaming in costs a few frames a second, its last
+   * ({@link documentFlushMs} where it only `writes` on at a document), one
+   * flush at a time, so an answer streaming in costs a few frames a second, its last
    * change never held back.
    */
-  #watchChanged(): void {
+  #watchChanged(writes = false): void {
     this.#changes += 1;
+    this.#flushSoon ||= !writes;
     if (chatFollowers(this.ctx).length === 0) {
       return;
     }
@@ -2306,6 +2310,7 @@ export class ChatSession extends ConversationObject {
         // its person): each follower goes on from where it got.
         this.#flushesFailed += 1;
         this.#flushAgain = true;
+        this.#flushSoon = true;
         log.warn("chat.follow_unsent", {
           chatSession: this.ctx.id.name,
           ...errorFields(error),
@@ -2325,8 +2330,8 @@ export class ChatSession extends ConversationObject {
       () => {
         this.#flushTimer = undefined;
         if (
+          !this.#flushSoon &&
           this.#documentSentAt !== undefined &&
-          this.conversation.shown.partial?.documents !== undefined &&
           Date.now() - this.#documentSentAt < documentFlushMs
         ) {
           this.#restFlush();
@@ -2396,6 +2401,7 @@ export class ChatSession extends ConversationObject {
     // sent with the turn as it is now, so no follower gets a result an
     // erasure counted meanwhile, nor an answer's end without its message.
     const state = this.#watchState(this.#waitsNow());
+    this.#flushSoon = false;
     this.#documentSentAt =
       state.partial?.documents === undefined ? undefined : Date.now();
     const updates = new Map<
@@ -2424,6 +2430,7 @@ export class ChatSession extends ConversationObject {
       );
       if (shown.more) {
         this.#flushAgain = true;
+        this.#flushSoon = true;
       }
       updates.set(socket, { update, through: shown.through });
     }

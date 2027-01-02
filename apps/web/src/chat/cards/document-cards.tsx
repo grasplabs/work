@@ -16,7 +16,7 @@ import { useDocuments } from "../documents/documents.ts";
 import { SaveButton } from "../documents/save-buttons.tsx";
 import { formatsOf } from "../documents/work-files.ts";
 import type { WorkFormat } from "../documents/work-files.ts";
-import { citable } from "../documents/written.ts";
+import { citable, titleKey } from "../documents/written.ts";
 import type { FoundPages } from "../thread/web-citations.ts";
 import { useGliding } from "./animated-size.ts";
 import { DocumentComing } from "./document-coming.tsx";
@@ -169,13 +169,16 @@ export const DocumentCards = ({
   found: FoundPages;
 }) => {
   const last = coming.at(-1);
+  // One written again is its new words until that is done, in the same place.
+  const again = new Set(coming.map(({ title }) => titleKey(title)));
+  const there = documents.filter(({ title }) => !again.has(titleKey(title)));
   const list = useGliding<HTMLDivElement>(
-    `${documents.length} ${coming.length}`,
+    `${there.length} ${coming.length}`,
     "height"
   );
-  return documents.length + coming.length === 0 ? null : (
+  return there.length + coming.length === 0 ? null : (
     <div data-slot="chat-card" ref={list} {...stylex.props(styles.list)}>
-      {documents.map((document) => (
+      {there.map((document) => (
         <DocumentRow document={document} found={found} key={document.title} />
       ))}
       {coming.map((document) => (

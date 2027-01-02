@@ -339,6 +339,30 @@ describe("work that takes a while, in its chat", () => {
     ).toBe("The move");
   });
 
+  it("shows a document written again once, as its new words, and as it was if that fails", async () => {
+    const before = [
+      asked,
+      replies(2, "", [comparison("call-1", "Take C.")]),
+      result(3, "call-1"),
+    ];
+    const again = { callId: "call-2", title: "suppliers compared" };
+    await thread(before, true, writes({ ...again, markdown: "Take D." }));
+    await comes("Take D.");
+    expect(openers()).toHaveLength(0);
+    act(() => {
+      root?.unmount();
+    });
+    await thread(
+      [
+        ...before,
+        { ...replies(4, "", [{ ...again, markdown: "Take" }]), end: "failed" },
+      ],
+      true
+    );
+    expect(coming()).toBeNull();
+    expect(openers()).toHaveLength(1);
+  });
+
   it("keeps the document in place until its call is done, and lets it go once the turn stopped", async () => {
     const stored = [asked, replies(2, "", [comparison("call-1", "Take C.")])];
     await thread(stored, true);

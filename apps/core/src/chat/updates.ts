@@ -108,6 +108,16 @@ export const partialUpdate = (
   };
 };
 
+/** Whether `now` is `shown` with no more than further words of the documents it writes. */
+export const onlyWritesOn = (
+  shown: ChatPartial | null,
+  now: ChatPartial | null
+): boolean =>
+  shown?.documents !== undefined &&
+  shown.documents.length === now?.documents?.length &&
+  JSON.stringify({ ...shown, documents: [] }) ===
+    JSON.stringify({ ...now, documents: [] });
+
 /**
  * What a follower is sent once, with a window of the chat (transcript.ts
  * `window`), which it takes in place of the messages it had.

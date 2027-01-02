@@ -49,7 +49,7 @@ describe("the parts of a document being written", () => {
 describe("the documents an answer is writing", () => {
   const document = { callId: "a", title: "Plan", markdown: "All of it." };
   const partial = { text: "", code: [], tools: [], reasoning: "" };
-  const stored = [{ id: 2, documents: [document] }];
+  const stored = [{ id: 2, documents: [document], end: "done" as const }];
 
   it("stay from their first words until their call has its result", () => {
     const coming = { ...document, markdown: "All" };
@@ -69,6 +69,15 @@ describe("the documents an answer is writing", () => {
     expect(
       comingIn({ ...live, results: [{ id: 1, callId: "a" }] })
     ).toStrictEqual([document]);
+  });
+
+  it("are none of a response that broke off or an earlier turn's, once the answer goes on", () => {
+    const live = { live: true, partial: null, replies: stored, results: [] };
+    expect(
+      comingIn({ ...live, replies: [{ ...stored[0], id: 2, end: "failed" }] })
+    ).toStrictEqual([]);
+    expect(comingIn({ ...live, ranAfter: 2 })).toStrictEqual([]);
+    expect(comingIn({ ...live, ranAfter: 1 })).toStrictEqual([document]);
   });
 
   it("are none once it stopped, and none for a core that doesn't say", () => {

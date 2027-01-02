@@ -994,7 +994,7 @@ export const AnswerRow = ({
     talks
   );
   const documents = documentsIn(replies, results);
-  const coming = comingIn(turn);
+  const coming = comingIn({ ...turn, ranAfter: context.ranAfter });
   const found = webPagesOf(replies, results);
   const cited = citedAnswer(body, found, turn.live);
   const written = copyText !== "";
