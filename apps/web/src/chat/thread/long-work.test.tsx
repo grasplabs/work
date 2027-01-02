@@ -4,6 +4,7 @@ import type {
   ChatPartial,
   ChatWriting,
 } from "@grasp-os/shared/chat";
+import type { ChatPlanNeed } from "@grasp-os/shared/chat-plans";
 import type {
   ChatDocumentWritten,
   ChatWorkWritten,
@@ -17,7 +18,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -64,6 +65,7 @@ const result = (
     waits?: number;
     empty?: boolean;
     wrote?: ChatWorkWritten;
+    planNeeds?: ChatPlanNeed[];
   } = {}
 ): ChatMessage => ({
   id,
@@ -74,6 +76,7 @@ const result = (
   at,
   ...(more.empty === true ? { steps: [] } : {}),
   ...(more.wrote === undefined ? {} : { wrote: more.wrote }),
+  ...(more.planNeeds === undefined ? {} : { planNeeds: more.planNeeds }),
   ...(more.done === undefined
     ? {}
     : {
@@ -98,22 +101,28 @@ const thread = async (
   running = false,
   partial: ChatPartial | null = null
 ) => {
+  const view: { show?: (next: readonly ChatMessage[]) => void } = {};
+  const Page = () => {
+    const [shown, setShown] = useState(messages);
+    useEffect(() => {
+      view.show = setShown;
+    }, []);
+    return (
+      <ChatThread
+        chatId="chat-1"
+        held={new Map()}
+        loaded
+        messages={shown}
+        onRetry={undefined}
+        partial={partial}
+        running={running}
+        sourceNames={new Map()}
+        tools={[]}
+      />
+    );
+  };
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => (
-        <ChatThread
-          chatId="chat-1"
-          held={new Map()}
-          loaded
-          messages={messages}
-          onRetry={undefined}
-          partial={partial}
-          running={running}
-          sourceNames={new Map()}
-          tools={[]}
-        />
-      ),
-    }),
+    routeTree: createRootRoute({ component: Page }),
     history: createMemoryHistory(),
     context: { core: {} },
   });
@@ -128,6 +137,14 @@ const thread = async (
     );
     await router.load();
   });
+  return {
+    /** The messages as they are next, in the page that is open. */
+    show: (next: readonly ChatMessage[]): void => {
+      act(() => {
+        view.show?.(next);
+      });
+    },
+  };
 };
 
 const press = async (target: HTMLElement | undefined) => {
@@ -443,8 +460,20 @@ describe("work that takes a while, in its chat", () => {
       markdown: "One page",
     };
     const stored = { ...replies(2, ""), calls: true as const, planned };
-    await thread([asked, stored], true);
+    const { show } = await thread([asked, stored], true);
     await comes("One page");
+    // Its card at once in their place, also while the answer goes on.
+    const needs = {
+      source: "native",
+      provider: "microsoft",
+      name: "Outlook",
+      parts: ["app"],
+    } satisfies ChatPlanNeed;
+    show([asked, stored, result(3, "call-1", { planNeeds: [needs] })]);
+    expect(coming()).toBeNull();
+    expect(
+      document.querySelector('[data-slot="message-after"]')?.textContent
+    ).toContain("Each contact");
     act(() => {
       root?.unmount();
     });

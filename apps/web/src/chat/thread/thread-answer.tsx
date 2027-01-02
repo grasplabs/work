@@ -782,7 +782,12 @@ const answerStateOf = (
     status: answerStatusOf({
       live,
       // Before anything shows, the working line says what Grasp does.
-      shows: shows || replies.some(({ soul }) => soul !== undefined),
+      shows:
+        shows ||
+        replies.some(
+          ({ soul, planned, appPlan }) =>
+            soul !== undefined || planned !== undefined || appPlan !== undefined
+        ),
       end,
       providerMissing,
     }),
