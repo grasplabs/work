@@ -1,5 +1,6 @@
 import {
   chatFileMaxBytes,
+  chatFileTextMaxBytes,
   chatPictureMaxBytes,
   chatPictureMaxPixels,
   chatFilesMax,
@@ -51,7 +52,7 @@ export const agentErrors = defineErrorFamily({
     "This code run has ended, so its APIs don't answer any more.",
   "agent.file_unsupported":
     "This file can't be attached. You can attach PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), Markdown, text, CSV and JSON files, and PNG, JPEG, WebP and GIF images.",
-  "agent.file_too_large": `This file is too large. A file can be up to ${chatFileMaxBytes / 1024 / 1024} MB with up to 1 MB of text, and an image up to ${chatPictureMaxBytes / 1024 / 1024} MB and ${chatPictureMaxPixels} pixels on each side.`,
+  "agent.file_too_large": `This file is too large. A file can be up to ${chatFileMaxBytes / 1024 / 1024} MB with up to ${chatFileTextMaxBytes / 1024 / 1024} MB of text, and an image up to ${chatPictureMaxBytes / 1024 / 1024} MB and ${chatPictureMaxPixels} pixels on each side.`,
   "agent.search_unavailable":
     "Searching your chats isn't available right now. Your chats are all still here.",
   "agent.too_many_files": `A message can carry up to ${chatFilesPerQuestionMax} files, and a chat up to ${chatFilesMax}. Start a new chat to attach more.`,

@@ -2,6 +2,7 @@ import { fromBase64 } from "@grasp-os/runtime/connector";
 import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatFileMaxBytes,
+  chatFileTextMaxBytes,
   chatFileTypeOf,
   chatFileTypes,
   chatPictureMaxBytes,
@@ -46,9 +47,6 @@ import { runFileTypeShown } from "../workflows/office-files.ts";
 //   its chat's name (file-store.ts), which only core reads,
 //   once the chat's own object said it is its person's, and goes with the
 //   chat and with them.
-
-/** Most text a chat file keeps, in bytes of UTF-8: what the extractor gives. */
-export const chatFileTextMaxBytes = 1024 * 1024;
 
 /** A file to attach, as the page sends it: a name and its bytes. */
 const chatFileInputSchema = z.strictObject({
