@@ -28,7 +28,7 @@ import type { ReactNode } from "react";
 
 import { formatDuration, formatList } from "../../format.ts";
 import { useAdmin } from "../../hooks/use-admin.ts";
-import { RoutineLine } from "../approvals/routine-request.tsx";
+import { NothingNewLine, RoutineLine } from "../approvals/routine-request.tsx";
 import { SecretRequestCard } from "../approvals/secret-request-card.tsx";
 import { AppPlanCard } from "../cards/app-plan-card.tsx";
 import type { ThreadAppPlan } from "../cards/app-plan-card.tsx";
@@ -346,6 +346,28 @@ const saidBefore = (
   ...(hello === undefined ? [] : [hello]),
 ];
 
+/** That a routine's run ended with nothing to tell, in place of an answer: its last step did that alone, and no step said a word. */
+const QuietEnd = ({
+  turn: { replies, partial },
+  results,
+}: {
+  turn: AnswerTurn;
+  results: AnswerContext["results"];
+}) => {
+  const calls = replies.at(-1)?.tools ?? [];
+  return partial === null &&
+    replies.every(({ text }) => text.trim() === "") &&
+    calls.length > 0 &&
+    calls.every(
+      ({ tool, callId }) =>
+        tool === "nothingNew" && results.get(callId)?.failed === false
+    ) ? (
+    <MessageAfter>
+      <NothingNewLine />
+    </MessageAfter>
+  ) : null;
+};
+
 /** What an answer holds under its one line: its words, how it ended, and what its steps saved. */
 const AnswerBody = ({
   turn,
@@ -459,7 +481,7 @@ const AnswerBody = ({
               ];
         })
       )}
-      {/* What the person said to a routine it proposed. */}
+      {/* What became of a routine it made or proposed. */}
       {stepped.flatMap((reply) =>
         reply.tools.flatMap(({ callId }) => {
           const answer = context.results.get(callId)?.routine;
@@ -472,6 +494,7 @@ const AnswerBody = ({
               ];
         })
       )}
+      <QuietEnd results={context.results} turn={turn} />
       {/* The reply it wrote to a mail pasted here, under its words: not before the last, or they push it down.
           One written again left its place further up, so it is here at once: gone meanwhile, the page
           jumped, and the draft and Send in sight were another mail's. */}

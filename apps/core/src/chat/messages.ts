@@ -224,7 +224,7 @@ const renameOf = (
 };
 
 /**
- * The routine a Soul proposed and what the person said to it
+ * The routine a Soul proposed and what became of it
  * (routine-proposals.ts), for the chat's line.
  */
 const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {

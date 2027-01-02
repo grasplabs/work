@@ -49,8 +49,9 @@ export const readAloneName = "readAlone" satisfies DedicatedToolName;
  */
 export const listRoutinesName = "listRoutines" satisfies DedicatedToolName;
 export const proposeRoutineName = "proposeRoutine" satisfies DedicatedToolName;
-/** And the tool of a routine's own turn, for what it answered the time before. */
+/** And the tools of a routine's own turn: for what it answered the time before, and to end without an answer. */
 export const answerBeforeName = "answerBefore" satisfies DedicatedToolName;
+export const nothingNewName = "nothingNew" satisfies DedicatedToolName;
 
 /**
  * The tool that asks another Soul of the person's for a part of the work

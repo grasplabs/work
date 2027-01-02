@@ -12352,6 +12352,10 @@ msgstr "Heeft een nieuw beveiligingsadvies voor goedgekeurde pakketten gevonden"
 msgid "Found in {source}"
 msgstr "Gevonden in {source}"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Found nothing new"
+msgstr "Niets nieuws gevonden"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
@@ -19198,6 +19202,10 @@ msgstr "Er is nu niets wat jou nodig heeft."
 msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
 msgstr "Zolang hij gepauzeerd is, start er niets nieuws. Geplande tijden die voorbijgaan worden overgeslagen, en e-mails en gebeurtenissen die binnenkomen vervallen en starten ook later niet. Als je hem hervat, komen ze niet terug."
 
+#: src/chat/approvals/routine-request.tsx
+msgid "Nothing new this time"
+msgstr "Deze keer niets nieuws"
+
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."
 msgstr "Niets nieuws: er is geen beheerder nodig."
@@ -21220,6 +21228,10 @@ msgstr "Maak drie varianten van de titelslide van onze pitch, elk in een andere 
 msgid "Prepared a decision for review"
 msgstr "Een beslissing voorbereid ter beoordeling"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Prepared a routine"
+msgstr "Routine voorbereid"
+
 #: src/activity/audit-words.ts
 msgid "Prepared a Soul’s draft"
 msgstr "Concept van een Soul voorbereid"
@@ -21231,6 +21243,10 @@ msgstr "Eigen MCP {name} voorbereid"
 #: ../research/client/results.tsx
 msgid "Prepared on {date}"
 msgstr "Opgesteld op {date}"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Preparing a routine"
+msgstr "Routine voorbereiden"
 
 #: src/chat/thread/tool-lines.ts
 msgid "Preparing custom MCP {name}"
@@ -21450,10 +21466,6 @@ msgctxt "skills"
 msgid "Proposed"
 msgstr "Voorgesteld"
 
-#: src/chat/thread/tool-lines.ts
-msgid "Proposed a routine"
-msgstr "Een routine voorgesteld"
-
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Een versie van de eigen connector van het bedrijf voorgesteld"
@@ -21465,10 +21477,6 @@ msgstr "Voorgestelde instructies"
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
 msgstr "Pakketten voorgesteld"
-
-#: src/chat/thread/tool-lines.ts
-msgid "Proposing a routine"
-msgstr "Een routine voorstellen"
 
 #: src/settings/ai-provider-fields.tsx
 msgid "Provider default"
@@ -34334,6 +34342,10 @@ msgstr "Zou live draaien. In deze test niet aangeroepen. Voorbeeldantwoord: {ans
 #: src/chat/thread/reactions.tsx
 msgid "Wow"
 msgstr "Wauw"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Wrapping up"
+msgstr "Afronden"
 
 #: src/connections/connector-prompts.ts
 msgid "Write a one-page brief on our biggest customer from the documents we keep on them"

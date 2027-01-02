@@ -545,7 +545,7 @@ export type ChatMessage =
        * plan that needs none.
        */
       planNeeds?: ChatPlanNeed[];
-      /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
+      /** What became of a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
       /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
       note?: NoteProposal;
@@ -956,6 +956,11 @@ export interface ChatQuestion {
    * question goes, in the same call, never one there already.
    */
   start?: ChatStart;
+  /**
+   * The IANA time zone of the page it is asked on: where the agent makes a
+   * routine of it at once, the routine runs by that clock.
+   */
+  timeZone?: string;
   /**
    * Puts the chat in Plan mode (`ChatMode`), only one about an App: its
    * turns only read and plan. Core offers them no tool that changes

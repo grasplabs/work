@@ -118,7 +118,12 @@ import {
   turnToldSchema,
   chatSaidSchema,
 } from "./transcript.ts";
-import type { ChatFacts, SaidPage, TurnTold } from "./transcript.ts";
+import type {
+  ChatFacts,
+  ChatListed,
+  SaidPage,
+  TurnTold,
+} from "./transcript.ts";
 import { stopReason } from "./turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./turn.ts";
 
@@ -276,6 +281,13 @@ const passesKeyPrefix = "passes:";
 const asksKeyPrefix = "asks:";
 
 /**
+ * A chat whose routine had nothing to tell (`ChatListed.quiet`), as
+ * `quiet:<chat>`: what its own object last told, as `cutOffKeyPrefix`, for
+ * the routine to go by the answer before it (`Routines.quiet`).
+ */
+const quietKeyPrefix = "quiet:";
+
+/**
  * A chat with a teammate its person asked in, or allowed what lets it go
  * on by itself (`goOn`), whose end they haven't seen,
  * or which asks them something still, as `awaited:<chat>`: what their Home
@@ -309,6 +321,7 @@ const chatKeyPrefixes = [
   cutOffKeyPrefix,
   passesKeyPrefix,
   asksKeyPrefix,
+  quietKeyPrefix,
   awaitedKeyPrefix,
   askedByKeyPrefix,
   asksOfKeyPrefix,
@@ -428,6 +441,7 @@ export class Workspace extends CoreObject {
     },
     chat: (id) => this.#routineChat(id),
     cutOff: (id) => this.#cutOffAlone(id),
+    quiet: (id) => this.#marked(quietKeyPrefix, id),
     startChat: (...started) => {
       this.startChat(...started);
     },
@@ -1688,8 +1702,9 @@ export class Workspace extends CoreObject {
    * nothing. With its turn (`turn`): whether one runs, from under way to
    * its end, or waits on its person's decision, as of the call; and a title
    * for its first question, kept only while the chat is still called
-   * after that question (`TurnTold.title`). `listed` is null while the
-   * chat holds no message. `false` for a chat not here (gone, being
+   * after that question (`TurnTold.title`). One that ended with nothing to
+   * tell (`ChatListed.quiet`) counts as seen, so nothing calls its person to
+   * it. `listed` is null while the chat holds no message. `false` for a chat not here (gone, being
    * deleted, or another Workspace's): it has no list row to keep it on.
    */
   chatChanged(
@@ -1727,27 +1742,7 @@ export class Workspace extends CoreObject {
           this.#search.add(chat.id, id, foldOf(text));
         }
       }
-      // A plan in an answer new to the list names the chat after it
-      // (`ChatListed.named`), once, whatever it was called.
-      const named =
-        now?.named !== undefined &&
-        (now.lastAnswerId ?? 0) > (chat.lastAnswerId ?? 0)
-          ? { title: now.named }
-          : {};
-      const moved =
-        now !== null &&
-        now.lastMessageId > (chat.lastMessageId ?? 0) &&
-        this.#db
-          .update(chats)
-          .set({
-            lastMessageId: now.lastMessageId,
-            lastAnswerId: now.lastAnswerId,
-            lastAt: new Date(Math.max(now.lastAt, chat.lastAt.getTime())),
-            ...named,
-          })
-          .where(eq(chats.id, chat.id))
-          .returning({ id: chats.id })
-          .all().length > 0;
+      const moved = now !== null && this.#keepListed(chat, now);
       const turned =
         told !== undefined &&
         this.#keepTurnTold(chat.id, {
@@ -1794,6 +1789,42 @@ export class Workspace extends CoreObject {
       void this.#armCatchUp();
     }
     return true;
+  }
+
+  /**
+   * Keeps where `chat` stands (`chatChanged`), only when newer than what is
+   * kept: whether it is. Within a transaction.
+   */
+  #keepListed(chat: Chat, now: ChatListed): boolean {
+    // A plan in an answer new to the list names the chat after it
+    // (`ChatListed.named`), once, whatever it was called.
+    const named =
+      now.named !== undefined &&
+      (now.lastAnswerId ?? 0) > (chat.lastAnswerId ?? 0)
+        ? { title: now.named }
+        : {};
+    const moved =
+      now.lastMessageId > (chat.lastMessageId ?? 0) &&
+      this.#db
+        .update(chats)
+        .set({
+          lastMessageId: now.lastMessageId,
+          lastAnswerId: now.lastAnswerId,
+          lastAt: new Date(Math.max(now.lastAt, chat.lastAt.getTime())),
+          // Nothing to tell, so nothing they have yet to see.
+          ...(now.quiet ? { readUpTo: now.lastMessageId } : {}),
+          ...named,
+        })
+        .where(eq(chats.id, chat.id))
+        .returning({ id: chats.id })
+        .all().length > 0;
+    if (moved && now.quiet) {
+      this.ctx.storage.kv.put(`${quietKeyPrefix}${chat.id}`, true);
+      this.#routines.quiet(chat.id);
+    } else if (moved) {
+      this.ctx.storage.kv.delete(`${quietKeyPrefix}${chat.id}`);
+    }
+    return moved;
   }
 
   /**

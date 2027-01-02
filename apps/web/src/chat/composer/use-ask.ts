@@ -30,6 +30,7 @@ import { onItsWay } from "../../core/newer-build.ts";
 import { useCoreAction } from "../../core/use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../../core/use-core-reach.ts";
 import { failureText } from "../../errors/error-words.ts";
+import { ownTimeZone } from "../../workflows/schedule.ts";
 import { activeChat, setActiveChat, startAfresh } from "../active-chat.ts";
 import type { ChatSlot } from "../active-chat.ts";
 import { pictureType } from "../chat-files.tsx";
@@ -705,6 +706,7 @@ export const useAsk = (
         ...(fileIds.length === 0 ? {} : { files: fileIds }),
         ...(named.length === 0 ? {} : { mentions: named }),
         ...(start === undefined ? {} : { start }),
+        timeZone: ownTimeZone(),
         key,
       });
       if (starter?.restore !== true) {

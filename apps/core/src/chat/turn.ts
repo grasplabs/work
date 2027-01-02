@@ -144,6 +144,8 @@ export const questionSchema = z.strictObject({
    * (harness.ts).
    */
   viewing: chatSubjectSchema.optional(),
+  /** The page's (`ChatQuestion.timeZone`), as it says it: one core doesn't know holds up no question, only what goes by it (routine-proposals.ts `mayAtOnce`). */
+  timeZone: z.string().max(64).optional(),
   /**
    * What the person picked with `/` or `@` in it, as core found each for them
    * (`ChatsApi.send`), by name: never the page's word for a name.

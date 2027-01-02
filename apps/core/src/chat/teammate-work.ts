@@ -64,8 +64,9 @@ import type { AgentScope } from "./assistant/scope.ts";
 //   they said to it alone. It is a few words, with no figure, date, link or
 //   address, also where they said it. A name in it only the model can tell: it
 //   is told to leave those out, and its owner sees the role and can change it.
-// - Nothing runs or is connected by it: a routine and an app each wait for a
-//   yes of their own (routine-proposals.ts, assistant/connecting.ts).
+// - Nothing runs or is connected by it: a routine is made only as they ask for
+//   one in a chat (routine-proposals.ts), and an app waits for a yes of its
+//   own (assistant/connecting.ts).
 
 const kept = soulDefinitionSchema.pick({
   role: true,

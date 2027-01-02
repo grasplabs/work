@@ -12352,6 +12352,10 @@ msgstr "Hat einen neuen Sicherheitshinweis zu genehmigten Paketen gefunden"
 msgid "Found in {source}"
 msgstr "Gefunden in {source}"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Found nothing new"
+msgstr "Nichts Neues gefunden"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
@@ -19198,6 +19202,10 @@ msgstr "Im Moment braucht nichts Ihre Aufmerksamkeit."
 msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
 msgstr "Solange er pausiert ist, startet nichts Neues. Geplante Zeitpunkte in dieser Zeit werden übersprungen, und eingehende E-Mails und Ereignisse verfallen und starten auch später nicht. Wenn Sie ihn fortsetzen, kommen sie nicht zurück."
 
+#: src/chat/approvals/routine-request.tsx
+msgid "Nothing new this time"
+msgstr "Diesmal nichts Neues"
+
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."
 msgstr "Nichts Neues: Es braucht keinen Admin."
@@ -21220,6 +21228,10 @@ msgstr "Bereite drei Varianten der Titelfolie unseres Pitches vor, jede in einem
 msgid "Prepared a decision for review"
 msgstr "Eine Entscheidung zur Prüfung vorbereitet"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Prepared a routine"
+msgstr "Routine vorbereitet"
+
 #: src/activity/audit-words.ts
 msgid "Prepared a Soul’s draft"
 msgstr "Entwurf eines Souls vorbereitet"
@@ -21231,6 +21243,10 @@ msgstr "Eigenen MCP-Server {name} vorbereitet"
 #: ../research/client/results.tsx
 msgid "Prepared on {date}"
 msgstr "Erstellt am {date}"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Preparing a routine"
+msgstr "Routine wird vorbereitet"
 
 #: src/chat/thread/tool-lines.ts
 msgid "Preparing custom MCP {name}"
@@ -21450,10 +21466,6 @@ msgctxt "skills"
 msgid "Proposed"
 msgstr "Vorgeschlagen"
 
-#: src/chat/thread/tool-lines.ts
-msgid "Proposed a routine"
-msgstr "Eine Routine vorgeschlagen"
-
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Eine Version des eigenen Connectors des Unternehmens vorgeschlagen"
@@ -21465,10 +21477,6 @@ msgstr "Vorgeschlagene Anweisungen"
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
 msgstr "Pakete vorgeschlagen"
-
-#: src/chat/thread/tool-lines.ts
-msgid "Proposing a routine"
-msgstr "Routine wird vorgeschlagen"
 
 #: src/settings/ai-provider-fields.tsx
 msgid "Provider default"
@@ -34334,6 +34342,10 @@ msgstr "Würde live laufen. In diesem Test nicht aufgerufen. Beispielantwort: {a
 #: src/chat/thread/reactions.tsx
 msgid "Wow"
 msgstr "Wow"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Wrapping up"
+msgstr "Wird abgeschlossen"
 
 #: src/connections/connector-prompts.ts
 msgid "Write a one-page brief on our biggest customer from the documents we keep on them"

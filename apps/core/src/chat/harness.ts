@@ -122,6 +122,7 @@ import {
   runPart,
   withhold,
 } from "./assistant/chat-agent.ts";
+import type { ChatAgent } from "./assistant/chat-agent.ts";
 import type {
   ChatCodeRuns,
   CodeRunOpening,
@@ -180,10 +181,12 @@ import type { Reaction } from "./reactions.ts";
 import { chatRefOf } from "./ref.ts";
 import {
   carryOut,
+  nothingNew,
   proposeRoutine,
   RoutineDecided,
   routineCheckpoint,
 } from "./routine-proposals.ts";
+import { byThemselves } from "./routines-rpc.ts";
 import {
   builtKind,
   cutAttempt,
@@ -3491,7 +3494,11 @@ export class ChatHarness {
     try {
       await this.#synced();
       const said = await this.#host.transcript.said();
-      await carryOut(this.#env, by, ask.item, { approve, timeZone, said });
+      await carryOut(this.#env, byThemselves(by), ask.item, {
+        approve,
+        timeZone,
+        said,
+      });
       await this.#conversation.commit(async (tx) => {
         const told = await tx.signal(held.taskId, RoutineDecided, id, {
           approve,
@@ -4717,6 +4724,20 @@ export class ChatHarness {
     });
   }
 
+  /** What ends a routine's own turn without an answer; none in any other. */
+  #quietEnd({
+    routine,
+  }: TurnRequest["context"]): Pick<ChatAgent, "nothingNew"> {
+    return routine === true
+      ? {
+          nothingNew: nothingNew(async () => {
+            await this.#synced();
+            return await this.#host.transcript.mayEndQuiet();
+          }),
+        }
+      : {};
+  }
+
   /**
    * Installs the chat's extension with what the turn runs with: `turn`,
    * `history`, the transcript as the turn starts, and `asked`, its model
@@ -4941,6 +4962,11 @@ export class ChatHarness {
         this.#heard(id);
       },
     });
+    /** What the person typed in the chat, up to what runs now. */
+    const typedHere = async () => {
+      await this.#synced();
+      return await this.#host.transcript.said();
+    };
     // As the routine's, only where its card is.
     const proposed =
       request.context.reviews === undefined ||
@@ -5045,23 +5071,39 @@ export class ChatHarness {
           : {
               routine: proposeRoutine(
                 env,
-                scope.personId,
+                scope,
                 request.context.routines,
-                waited,
-                async (brief) => {
-                  await this.#synced();
-                  const [{ hidesRead }, typed] = await Promise.all([
-                    import("./assistant/web.ts"),
-                    this.#host.transcript.said(),
-                  ]);
-                  return (
-                    // No word of a picture can be looked up.
-                    this.#host.own.webReads.readAttachment() ||
-                    (await hidesRead(this.#conversation, request, brief, typed))
-                  );
+                request.context,
+                {
+                  waited,
+                  said: typedHere,
+                  readOthers: async () => {
+                    await this.#synced();
+                    return (
+                      this.#host.own.webReads.readUntrusted() ||
+                      (await this.#host.transcript.holdsOthersWords())
+                    );
+                  },
+                  hides: async (brief, shown) => {
+                    const [{ hidesRead }, typed] = await Promise.all([
+                      import("./assistant/web.ts"),
+                      typedHere(),
+                    ]);
+                    return (
+                      // No word of a picture can be looked up.
+                      this.#host.own.webReads.readAttachment() ||
+                      (await hidesRead(
+                        this.#conversation,
+                        request,
+                        brief,
+                        `${typed}\n${shown}`
+                      ))
+                    );
+                  },
                 }
               ),
             }),
+        ...this.#quietEnd(request.context),
         ...proposed,
         ...(request.context.helpers === undefined
           ? {}
