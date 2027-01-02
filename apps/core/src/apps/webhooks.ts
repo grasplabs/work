@@ -418,17 +418,10 @@ const payloadOf = (
 const deliveriesPerDrain = queriesPerInvocationMax / 10;
 
 /**
- * How long each turn a drain took keeps the next drain of its minute away,
- * counted from the drain's start: a hundred, the whole minute. So a backlog
- * goes out at about 100 a minute over all webhooks, as by the minute alone,
- * however fast they answer and however often a drain is asked for, and a
- * lone new delivery behind it can wait for the next minute. Only that
- * minute's own drain comes sooner, so the first two can follow close on each
- * other. A turn that finds nothing, each webhook's last, counts too: a drain
- * that sent seven to one webhook took eight turns, the most that cost no
- * more than the clock's own gap (`clockSoonGapMs`).
+ * How long what was sent counts against `deliveriesPerDrain` for the drains
+ * after it (`sentLately`), the minute's own too.
  */
-const deliveryPaceMs = 600;
+const deliveryPaceMs = clockPeriods.minute;
 
 /** How many webhooks a drain sends to at once, one delivery each. */
 const webhooksAtOnce = 5;
@@ -591,6 +584,8 @@ const forgetSettled = async (env: Env): Promise<void> => {
 export interface WebhookDrainOptions {
   /** How long it goes on sending: checked before each delivery. */
   budgetMs?: number;
+  /** How many turns it takes, at most. */
+  turns?: number;
   /** How many failed attempts give a delivery up. */
   maxAttempts?: number;
 }
@@ -700,10 +695,10 @@ const webhooksDue = async (
 
 /**
  * Sends the webhook deliveries that are due (`claimedNext`) until none
- * are, the budget is spent or `deliveriesPerDrain` turns were taken: how many
- * turns it took, those that found nothing included. Webhooks take turns in
- * `webhooksAtOnce` places: one has a delivery sent, then waits for its next
- * turn behind the others, or, if it failed, for the next drain. One place serves those that failed
+ * are, the budget is spent or `turns` were taken: how many were
+ * delivered. Webhooks take turns in `webhooksAtOnce` places: one has
+ * a delivery sent, then waits for its next turn behind the others, or, if
+ * it failed, for the next drain. One place serves those that failed
  * before first, the others only when nothing else waits: so receivers
  * that are down take little of the healthy ones' time, and one that is
  * back is found.
@@ -713,14 +708,16 @@ export const drainWebhookDeliveries = async (
   {
     budgetMs = defaultBudgetMs,
     maxAttempts = defaultMaxAttempts,
+    turns = deliveriesPerDrain,
   }: WebhookDrainOptions = {}
 ): Promise<number> => {
   const ends = Date.now() + budgetMs;
   await forgetSettled(env);
   const { healthy, failing } = await webhooksDue(env);
   let taken = 0;
+  let delivered = 0;
   const takeTurns = async (first: string[], then: string[]): Promise<void> => {
-    while (Date.now() < ends && taken < deliveriesPerDrain) {
+    while (Date.now() < ends && taken < turns) {
       const webhook = first.shift() ?? then.shift();
       if (webhook === undefined) {
         return;
@@ -734,6 +731,9 @@ export const drainWebhookDeliveries = async (
       }
       // oxlint-disable-next-line no-await-in-loop -- as above
       const outcome = await deliver(env, delivery, lease, maxAttempts);
+      if (outcome?.outcome === "delivered") {
+        delivered += 1;
+      }
       if (outcome === undefined || outcome.outcome === "delivered") {
         healthy.push(webhook);
       }
@@ -746,25 +746,50 @@ export const drainWebhookDeliveries = async (
         : takeTurns(healthy, failing));
     })
   );
-  return taken;
+  return delivered;
 };
 
 /**
- * The clock's task: a drain, and when the next one may come, where it may
- * be before the next minute but not as soon as it is asked for. That is
- * while a webhook whose receiver answers has more waiting, or after a drain
- * that took so many that the next waits longer (`deliveryPaceMs`). What
- * failed waits for its minute.
+ * How many deliveries were settled, or failed and wait, in the last
+ * `deliveryPaceMs`: each was sent in it, or ended in it.
+ */
+const sentLately = async (env: Env): Promise<number> => {
+  const db = drizzle(env.DB);
+  const since = Date.now() - deliveryPaceMs;
+  const [settled, failed] = await Promise.all([
+    db.$count(
+      appWebhookDeliveries,
+      gte(appWebhookDeliveries.deliveredAt, new Date(since))
+    ),
+    db.$count(
+      appWebhookDeliveries,
+      and(
+        isNull(appWebhookDeliveries.deliveredAt),
+        sql`${failedAt} >= ${since}`
+      )
+    ),
+  ]);
+  return settled + failed;
+};
+
+/**
+ * The clock's task: a drain of what may still be sent, and when the next one
+ * comes, where that is before the next minute: while a webhook whose
+ * receiver answers has more waiting. What failed waits for its minute.
+ *
+ * All webhooks together are sent at most `deliveriesPerDrain` in any
+ * `deliveryPaceMs`, by every drain, the minute's own too: no faster than by
+ * the minute alone, so a receiver's own limit is met no sooner. Behind a
+ * backlog a lone new delivery can wait up to about that long. Read from the
+ * deliveries themselves, so nothing the clock forgets lets more through or
+ * holds any back.
  */
 export const sendDueWebhooks = async (env: Env): Promise<Date | undefined> => {
-  const started = Date.now();
-  const taken = await drainWebhookDeliveries(env);
+  await drainWebhookDeliveries(env, {
+    turns: deliveriesPerDrain - (await sentLately(env)),
+  });
   const { healthy } = await webhooksDue(env);
-  const soonest = Date.now() + clockSoonGapMs;
-  const paced = started + taken * deliveryPaceMs;
-  return healthy.length > 0 || paced > soonest
-    ? new Date(Math.max(soonest, paced))
-    : undefined;
+  return healthy.length > 0 ? new Date(Date.now() + clockSoonGapMs) : undefined;
 };
 
 /** A signed-in person's `apps.webhooks`. */

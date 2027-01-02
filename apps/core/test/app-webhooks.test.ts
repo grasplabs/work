@@ -955,28 +955,43 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     }
   );
 
-  it("keeps the next drain away as long as what the last one took is worth, a hundred for a minute, and comes back for no more than waits", async () => {
+  it("sends at most a hundred in any minute, the minute's own drain too, and the rest as soon as they may go", async () => {
     const builder = await personApi("builder");
     const { app } = await notesApp(builder);
     const { webhook } = await builder.api.apps.webhooks.add(app, {
       url: receiver(),
       events: ["published"],
     });
-    const now = minuteAhead() + 1000;
-    at(now);
-    const after = async (count: number): Promise<number | undefined> => {
-      if (count > 0) {
-        await queueFor(app, webhook.id, { count });
-      }
+    const { webhook: down } = await builder.api.apps.webhooks.add(app, {
+      url: receiver("/status/503"),
+      events: ["published"],
+    });
+    const minute = minuteAhead();
+    const drains: { settled: number; again: number | undefined }[] = [];
+    at(minute + 50_000);
+    await queueFor(app, down.id, { count: 1 });
+    await queueFor(app, webhook.id, { count: 120 });
+    // The second is the next minute's own.
+    for (const seconds of [50, 61, 109, 111]) {
+      const now = minute + seconds * 1000;
+      at(now);
+      // oxlint-disable-next-line no-await-in-loop -- one drain after another
       const next = await sendDueWebhooks(env);
-      return next === undefined ? undefined : next.getTime() - now;
-    };
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const deliveries = await deliveriesOf(webhook.id);
+      drains.push({
+        settled: deliveries.filter(({ settled }) => settled > 0).length,
+        again: next === undefined ? undefined : next.getTime() - now,
+      });
+    }
 
-    await expect(after(120)).resolves.toBe(60_000);
-    // The twenty left; a drain that finds nothing is one taken too.
-    await expect(after(0)).resolves.toBe(12_600);
-    await expect(after(49)).resolves.toBe(30_000);
-    await expect(after(7)).resolves.toBeUndefined();
+    // One of the first hundred went to the receiver that is down.
+    expect(drains).toStrictEqual([
+      { settled: 99, again: 5000 },
+      { settled: 99, again: 5000 },
+      { settled: 99, again: 5000 },
+      { settled: 120, again: undefined },
+    ]);
   });
 
   it("tries a failing receiver again under the same ID, and gives a delivery up after its last try, audited", async () => {

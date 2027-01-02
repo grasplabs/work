@@ -51,9 +51,9 @@ import type { FunctionRequest } from "./functions/functions.ts";
 //   not once a minute: a webhook that failed rests until the next minute
 //   (webhooks.ts `webhooksDue`), and each failed delivery keeps its backoff.
 // - A receiver flooded: a webhook is sent one delivery at a time, the next
-//   once it answered. All the organization's webhooks together are sent about
-//   100 a minute while a backlog lasts (webhooks.ts `deliveryPaceMs`): one
-//   drain of a hundred, as the minute alone gave.
+//   once it answered. All the organization's webhooks together are sent at
+//   most a hundred in any minute (webhooks.ts `sendDueWebhooks`), as the
+//   minute alone gave.
 
 /**
  * How long a form's submission told, and a delivery settled, is kept:
