@@ -157,6 +157,9 @@ const useComingKind = ({
       }),
     };
   }
+  if (kind === "soul") {
+    return { mark: kind, about: t`Soul` };
+  }
   if (kind === "sheet") {
     return { mark: kind, about: kinds[format ?? "excel"] };
   }
@@ -170,11 +173,17 @@ const ComingRow = ({ document }: { document: ChatWriting }) => {
   const { t } = useLingui();
   const { mark, about } = useComingKind(document);
   const { kind, title } = document;
-  return title === undefined ? null : (
-    <section
-      aria-label={kind === "plan" ? t`Plan: ${title}` : t`Document: ${title}`}
-      {...stylex.props(styles.row)}
-    >
+  if (title === undefined) {
+    return null;
+  }
+  let label = t`Document: ${title}`;
+  if (kind === "plan") {
+    label = t`Plan: ${title}`;
+  } else if (kind === "soul") {
+    label = t`Soul: ${title}`;
+  }
+  return (
+    <section aria-label={label} {...stylex.props(styles.row)}>
       <DocumentMark document={mark} />
       <span {...stylex.props(styles.title)}>{title}</span>
       {about === undefined ? null : (
@@ -189,8 +198,8 @@ const ComingRow = ({ document }: { document: ChatWriting }) => {
 const noneComing: readonly ChatWriting[] = [];
 
 /**
- * The documents of one answer, as a card, what it is writing (`coming`, a plan too)
- * last, the newest with its words under it. `found`: the pages its web
+ * The documents of one answer, as a card, what it is writing (`coming`, a
+ * plan or a Soul too) last, the newest with its words under it. `found`: the pages its web
  * searches found, which they may cite.
  */
 export const DocumentCards = ({
@@ -206,7 +215,9 @@ export const DocumentCards = ({
   // One written again is its new words until that is done, in the same place.
   const again = new Set(
     coming.flatMap(({ kind, title }) =>
-      title === undefined || kind === "plan" ? [] : [titleKey(title)]
+      title === undefined || kind === "plan" || kind === "soul"
+        ? []
+        : [titleKey(title)]
     )
   );
   const there = documents.filter(({ title }) => !again.has(titleKey(title)));

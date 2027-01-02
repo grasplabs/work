@@ -26046,6 +26046,7 @@ msgstr "Sorteer mijn ongelezen Gmail op wat mij nodig heeft, en schrijf korte an
 #: src/activity/audit-event.tsx
 #: src/apps/app-data.tsx
 #: src/chat/approvals/routine-request.tsx
+#: src/chat/cards/document-cards.tsx
 msgid "Soul"
 msgstr "Soul"
 
@@ -26058,6 +26059,10 @@ msgstr "Soul"
 msgctxt "words a workflow step is searched by, apart by spaces"
 msgid "soul teammate"
 msgstr "soul teamgenoot collega"
+
+#: src/chat/cards/document-cards.tsx
+msgid "Soul: {title}"
+msgstr "Soul: {title}"
 
 #: src/activity/audit-log.tsx
 #: src/activity/pending.tsx

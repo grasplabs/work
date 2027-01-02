@@ -446,6 +446,53 @@ describe("work that takes a while, in its chat", () => {
     expect(coming()).toBeNull();
   });
 
+  it("shows a Soul as it is written, as plain text, until its card is there or it is refused", async () => {
+    const playbook = "# Name the *week*.\nAsk first.";
+    await thread(
+      [asked],
+      true,
+      writes({
+        callId: "call-1",
+        kind: "soul",
+        title: "Fay",
+        markdown: playbook,
+      })
+    );
+    await comes(playbook);
+    expect(
+      document.querySelector('section[aria-label="Soul: Fay"]')?.textContent
+    ).toBe("FaySoul");
+    const stored = {
+      ...replies(2, ""),
+      calls: true as const,
+      soul: {
+        callId: "call-1",
+        name: "Fay",
+        role: "Writes our quotes",
+        starter: "quotes" as const,
+        playbook,
+      },
+    };
+    const shown = async (...results: ReturnType<typeof result>[]) => {
+      act(() => {
+        root?.unmount();
+      });
+      await thread([asked, stored, ...results], true);
+      return {
+        coming: coming() !== null,
+        card: document.body.textContent?.includes("How Fay works"),
+      };
+    };
+    await expect(shown()).resolves.toStrictEqual({ coming: true, card: false });
+    await expect(
+      shown(result(3, "call-1", { failed: true }))
+    ).resolves.toStrictEqual({ coming: false, card: false });
+    await expect(shown(result(3, "call-1"))).resolves.toStrictEqual({
+      coming: false,
+      card: true,
+    });
+  });
+
   it("shows a document written again once, as its new words, and as it was if that fails", async () => {
     const before = [
       asked,

@@ -603,8 +603,9 @@ const appNamed = (parts: unknown): string | undefined =>
 
 /**
  * What a call writes for its person to read, as far as its arguments came:
- * a document, a spreadsheet, or a plan (`writeAppPlan`, `proposePlan`, whose
- * App names it). Nothing for any other, and before its first words.
+ * a document, a spreadsheet, a plan (`writeAppPlan`, `proposePlan`, whose
+ * App names it), or a Soul, never by a name it would be refused for.
+ * Nothing for any other, and before its first words.
  */
 const writtenBy = (
   name: string,
@@ -624,6 +625,15 @@ const writtenBy = (
           ...(format === undefined ? {} : { format }),
           markdown: rows,
         };
+  }
+  if (name === proposeSoulName) {
+    return typeof args.playbook === "string"
+      ? {
+          kind: "soul",
+          title: soulProposalSchema.shape.name.safeParse(args.name).data,
+          markdown: args.playbook,
+        }
+      : undefined;
   }
   if (typeof markdown !== "string") {
     return undefined;

@@ -178,6 +178,32 @@ describe("a response's tool calls", () => {
     ]);
   });
 
+  it("show a Soul being proposed by how it works, and never a name it would be refused for", () => {
+    const soul = { role: "Writes our quotes", starter: "quotes" };
+    const shown = partialOf(
+      response(
+        {
+          name: "proposeSoul",
+          arguments: { ...soul, name: "Fay", playbook: "Name the week" },
+        },
+        {
+          name: "proposeSoul",
+          arguments: { ...soul, name: "Shitty", playbook: "Name the week" },
+        },
+        { name: "proposeSoul", arguments: { ...soul, name: "Fay" } }
+      )
+    );
+    expect(shown.documents).toStrictEqual([
+      {
+        callId: "call_0",
+        title: "Fay",
+        kind: "soul",
+        markdown: "Name the week",
+      },
+      { callId: "call_1", kind: "soul", markdown: "Name the week" },
+    ]);
+  });
+
   it("show each document being written from its first words on, whatever its bounds, and no other work", () => {
     const shown = partialOf(
       response(

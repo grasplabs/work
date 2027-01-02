@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useDeferredValue } from "react";
 import type { ComponentProps } from "react";
 
+import { prose } from "../../home/tray-styles.ts";
 import { partsOf } from "../documents/coming.ts";
 import { openingOf } from "../documents/work-files.ts";
 import { citedAnswer } from "../thread/web-citations.ts";
@@ -59,7 +60,16 @@ export const DocumentComing = ({
   found: FoundPages;
 }) => {
   // Apart from the chat around it, and after what the person types meanwhile.
-  const parts = partsOf(useDeferredValue(markdown));
+  const words = useDeferredValue(markdown);
+  if (kind === "soul") {
+    // Plain text, as its card shows it.
+    return (
+      <div data-slot="document-coming" inert {...stylex.props(styles.window)}>
+        <p {...stylex.props(prose.text, styles.part)}>{words}</p>
+      </div>
+    );
+  }
+  const parts = partsOf(words);
   // The one before the last fills the room while that has only begun.
   const from = Math.max(0, parts.length - 2);
   return (

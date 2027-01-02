@@ -30,14 +30,23 @@ export const comingIn = ({
 }: {
   live: boolean;
   partial: ChatPartial | null;
-  replies: readonly Pick<Answer, "id" | "documents" | "end" | "proposing">[];
+  replies: readonly Pick<
+    Answer,
+    "id" | "documents" | "end" | "proposing" | "proposingSoul"
+  >[];
   results: readonly Pick<Result, "id" | "callId">[];
   ranAfter?: number | undefined;
 }): readonly ChatWriting[] => {
   if (!live || partial !== null) {
     return partial?.documents ?? [];
   }
-  const { id: last = 0, documents = [], end, proposing } = replies.at(-1) ?? {};
+  const {
+    id: last = 0,
+    documents = [],
+    end,
+    proposing,
+    proposingSoul,
+  } = replies.at(-1) ?? {};
   if (end !== "done" || last <= ranAfter) {
     return [];
   }
@@ -51,6 +60,17 @@ export const comingIn = ({
             title:
               proposing.parts.find(({ kind }) => kind === "app")?.name ?? "",
             markdown: proposing.markdown,
+          },
+        ];
+  const souls =
+    proposingSoul === undefined
+      ? []
+      : [
+          {
+            callId: proposingSoul.callId,
+            kind: "soul" as const,
+            title: proposingSoul.name,
+            markdown: proposingSoul.playbook,
           },
         ];
   const works = documents.flatMap((document): ChatWriting[] => {
@@ -74,7 +94,7 @@ export const comingIn = ({
       },
     ];
   });
-  return [...works, ...plans];
+  return [...works, ...plans, ...souls];
 };
 
 /** A part is at least this long: more than the place its end is shown in holds. */

@@ -7,6 +7,7 @@ import {
   ListChecksIcon,
   MonitorIcon,
   TableIcon,
+  UserSparklesIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -39,6 +40,9 @@ const markOf = (
   }
   if (document === "plan") {
     return { icon: ListChecksIcon, look: styles.unknown };
+  }
+  if (document === "soul") {
+    return { icon: UserSparklesIcon, look: styles.unknown };
   }
   if (document === "sheet" || isChatSheet(document)) {
     return { icon: TableIcon, look: styles.sheet };
