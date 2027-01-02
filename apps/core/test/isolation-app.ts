@@ -138,7 +138,7 @@ export const isolationFiles = (label = "one"): TestApp =>
     },
     {
       "server/notes.ts": `/* oxlint-disable promise/avoid-new, no-promise-executor-return, no-extend-native, func-names, typescript/consistent-type-definitions, unicorn/no-await-expression-member, unicorn/no-array-sort, no-await-in-loop, prefer-destructuring, promise/prefer-await-to-then, unicorn/no-useless-undefined, unicorn/error-message, promise/no-promise-in-callback, guard-for-in, unicorn/consistent-function-scoping, prefer-object-spread, class-methods-use-this, no-new-func, max-classes-per-file, no-empty-function, typescript/no-unsafe-return, typescript/no-unsafe-argument, typescript/no-unsafe-assignment -- what the isolation tests run, as they wrote it */
-import { AppError, v } from "@grasp-os/sdk/app";
+import { KnownError, v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -271,7 +271,7 @@ export const fail = query({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
-    throw new AppError("isolation.failed", \`Failed for \${(await ctx.auth.getUser()).id}.\`);
+    throw new KnownError("isolation.failed", \`Failed for \${(await ctx.auth.getUser()).id}.\`);
   },
 });
 
@@ -303,7 +303,7 @@ export const hold = action({
       }
       await wait(200);
     }
-    throw new AppError("hold.not_released", "Nobody released the call.");
+    throw new KnownError("hold.not_released", "Nobody released the call.");
   },
 });
 
@@ -406,7 +406,7 @@ export const writeHeld = mutation({
       }
       await wait(100);
     }
-    throw new AppError("hold.not_released", "Nobody released the write.");
+    throw new KnownError("hold.not_released", "Nobody released the write.");
   },
 });
 
@@ -424,7 +424,7 @@ export const clockHeld = mutation({
     for (let polls = 0; polls < 200 && shared.letGo !== true; polls += 1) {
       await wait(20);
     }
-    throw new AppError("isolation.clocked", "Clocked.", {
+    throw new KnownError("isolation.clocked", "Clocked.", {
       before,
       after: [Date.now(), performance.now()],
     });
@@ -514,7 +514,7 @@ export const poison = query({
       });
     }),
     attempt(() => {
-      loose(AppError.prototype).leaked = "by the first caller";
+      loose(KnownError.prototype).leaked = "by the first caller";
     }),
     attempt(() => {
       Object.defineProperty(crypto.subtle, "digest", { value: () => "forged" });
@@ -541,7 +541,7 @@ export const probe = query({
   handler: () => [
     String(shared.poisoned ?? "clean"),
     String(loose({}).polluted ?? "clean"),
-    String(loose(AppError.prototype).leaked ?? "clean"),
+    String(loose(KnownError.prototype).leaked ?? "clean"),
   ],
 });
 

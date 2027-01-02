@@ -11,6 +11,14 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Server functions throw KnownError
+
+Surface: 5600ace3e4c263db
+
+- `import { AppError } from "@grasp-os/sdk/app"` → `import { KnownError } from "@grasp-os/sdk/app"`.
+- `throw new AppError(code, message, details)` → `throw new KnownError(code, message, details)`. Update `instanceof AppError` → `instanceof KnownError` too.
+- Behaviour: `error.name` is now `"KnownError"`.
+
 ## The SDK's own type files are in folders
 
 Surface: 1b1c219ba1960a80

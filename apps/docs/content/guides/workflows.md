@@ -282,7 +282,7 @@ A `workflow/1` document declares `$schema` as `https://joingrasp.app/schemas/wor
 From the validated JSON document, Grasp generates two outputs at build time. One is a sealed execution table that the host enforces on every step, and the other is readable TypeScript targeting `@grasp-os/sdk/workflow` (what runs and what exports produce). You inspect the generated TypeScript rather than editing it by hand.
 
 ```ts invoice-workflow.ts
-import { AppError, defineWorkflow, v } from "@grasp-os/sdk/workflow";
+import { KnownError, defineWorkflow, v } from "@grasp-os/sdk/workflow";
 
 export default defineWorkflow({
   args: v.object({ mailbox: v.string(), email: v.string(), total: v.number() }),
@@ -290,7 +290,10 @@ export default defineWorkflow({
   bindings: { connectors: { mail: { sendMail: "users.sendMail" } } },
   handler: async (ctx, args) => {
     if (args.total > 1000) {
-      throw new AppError("billing.too_large", "The invoice is over the limit.");
+      throw new KnownError(
+        "billing.too_large",
+        "The invoice is over the limit."
+      );
     }
     await ctx.connections.mail.sendMail(
       {
@@ -586,7 +589,7 @@ Until a result is recorded, a step can execute more than once. Grasp retries aut
 
 For [SDK connectors](/guides/connectors), Grasp passes the same idempotency key on every attempt, which the connector handler reads from `ctx.call.key` to deduplicate writes or look up prior effects with `find`. Other servers receive no key, so Grasp never retries a write whose outcome is unknown.
 
-Step failures carry a `code` (such as `connect.rate_limited`), a `message` and optional `details`. A `try` step's `catch` branches on `code` for recoverable failures. A failed `waitForEvent` (for example, after permission is revoked or the runner becomes inactive), `workflow.loop_limit` and `workflow.failed_after_effect` end the run even inside a `try`. An event timeout returns `{ timedOut: true }`. A `raise` step fails the run with a workflow-owned `AppError` code in the workflow's own namespace (such as `billing.too_large`), never a platform namespace.
+Step failures carry a `code` (such as `connect.rate_limited`), a `message` and optional `details`. A `try` step's `catch` branches on `code` for recoverable failures. A failed `waitForEvent` (for example, after permission is revoked or the runner becomes inactive), `workflow.loop_limit` and `workflow.failed_after_effect` end the run even inside a `try`. An event timeout returns `{ timedOut: true }`. A `raise` step fails the run with a workflow-owned `KnownError` code in the workflow's own namespace (such as `billing.too_large`), never a platform namespace.
 
 ### Calling an App's functions
 

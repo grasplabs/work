@@ -923,8 +923,8 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
     });
   });
 
-  it("fails the run with a raise no catch takes, its error as long as an `AppError`'s may be", async () => {
-    // 250 emoji: the most code units an `AppError`'s message holds.
+  it("fails the run with a raise no catch takes, its error as long as a `KnownError`'s may be", async () => {
+    // 250 emoji: the most code units a `KnownError`'s message holds.
     const message = "\u{1F600}".repeat(250);
     const { source, sealed: withTable } = await generated([
       {

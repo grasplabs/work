@@ -1,8 +1,8 @@
 import {
-  appErrorCodePattern,
-  appErrorDetailsMaxBytes,
-  appErrorMessageMaxLength,
-  isAppErrorCode,
+  knownErrorCodePattern,
+  knownErrorDetailsMaxBytes,
+  knownErrorMessageMaxLength,
+  isKnownErrorCode,
   reservedErrorNamespaces,
 } from "@grasp-os/shared/function-limits";
 import { isPlainObject } from "@grasp-os/shared/json";
@@ -10,17 +10,11 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import { valueLimits } from "./value-descriptor.ts";
 import type { JsonValue } from "./value-descriptor.ts";
 
-// `AppError`: how a server function fails on purpose, with a code its
-// callers can branch on and a message people can read. It is a domain
-// outcome (a note that isn't there, a limit the business sets), not a
-// defect: the host answers it to the caller as it is, adding what only
-// the host knows (the category, whether to retry, the request ID), and
-// never what App code didn't put in it (no cause, no stack).
-//
-// Its parts are checked as it is built, and again by the host, which
-// trusts nothing that crosses from App code: a code in one of the
-// platform's namespaces (`data.*`, `auth.*`, ...) can't be thrown, so an
-// App can't pass its failure off as the platform's.
+// A server function or workflow throws a KnownError for a domain failure
+// its caller can handle. The host checks the parts again when they cross
+// an isolate boundary. Only the code, message and optional details reach
+// the caller. Platform namespaces are reserved so a domain failure cannot
+// pass for a platform failure.
 
 const encoder = new TextEncoder();
 
@@ -73,45 +67,47 @@ const jsonCopy = (value: unknown, depth = 1): JsonValue | undefined => {
 
 /**
  * `details` as an error may carry them: a JSON copy of at most
- * `appErrorDetailsMaxBytes` bytes, or undefined when they are anything
+ * `knownErrorDetailsMaxBytes` bytes, or undefined when they are anything
  * else (too large, not JSON).
  */
-export const appErrorDetailsOf = (details: unknown): JsonValue | undefined => {
+export const knownErrorDetailsOf = (
+  details: unknown
+): JsonValue | undefined => {
   const copy = jsonCopy(details);
   if (copy === undefined) {
     return undefined;
   }
   const text = JSON.stringify(copy);
-  return encoder.encode(text).byteLength <= appErrorDetailsMaxBytes
+  return encoder.encode(text).byteLength <= knownErrorDetailsMaxBytes
     ? copy
     : undefined;
 };
 
-/** Which part of an `AppError` can't be as given, and why. */
-export interface AppErrorProblem {
+/** Which part of a `KnownError` can't be as given, and why. */
+export interface KnownErrorProblem {
   readonly part: "code" | "message" | "details";
   readonly reason: string;
 }
 
 /**
- * Why `new AppError(code, message, details)` would throw, or undefined
+ * Why `new KnownError(code, message, details)` would throw, or undefined
  * when it builds: the one set of rules an error is held to, by its
  * constructor and by whatever accepts an error before it is thrown (a
  * workflow's raise, checked when it is published).
  */
-export const appErrorProblemOf = (
+export const knownErrorProblemOf = (
   code: unknown,
   message: unknown,
   details?: unknown
-): AppErrorProblem | undefined => {
-  if (!isAppErrorCode(code)) {
+): KnownErrorProblem | undefined => {
+  if (!isKnownErrorCode(code)) {
     const namespace =
       typeof code === "string" ? code.slice(0, code.indexOf(".")) : "";
     return {
       part: "code",
       reason:
         typeof code === "string" &&
-        appErrorCodePattern.test(code) &&
+        knownErrorCodePattern.test(code) &&
         reservedErrorNamespaces.has(namespace)
           ? `code can't be in the platform's \`${namespace}\` namespace.`
           : "code is two or more dotted lower-case segments, e.g. `note.not_found`.",
@@ -120,48 +116,47 @@ export const appErrorProblemOf = (
   if (
     typeof message !== "string" ||
     message.length === 0 ||
-    message.length > appErrorMessageMaxLength
+    message.length > knownErrorMessageMaxLength
   ) {
     return {
       part: "message",
-      reason: `message is between 1 and ${appErrorMessageMaxLength} characters.`,
+      reason: `message is between 1 and ${knownErrorMessageMaxLength} characters.`,
     };
   }
-  if (details !== undefined && appErrorDetailsOf(details) === undefined) {
+  if (details !== undefined && knownErrorDetailsOf(details) === undefined) {
     return {
       part: "details",
-      reason: `details are JSON of at most ${appErrorDetailsMaxBytes} bytes, ${valueLimits.depth} levels deep.`,
+      reason: `details are JSON of at most ${knownErrorDetailsMaxBytes} bytes, ${valueLimits.depth} levels deep.`,
     };
   }
   return undefined;
 };
 
 /**
- * A server function's domain failure: `code` is stable and dotted, e.g.
- * `note.not_found`, and never in a platform namespace (`data`, `auth`,
- * `query`, ...); `message` is safe to show, at most 500 code units;
- * `details`, when given, are JSON of at most 16 KiB. Built wrongly, it
- * throws a `TypeError` instead, which its caller sees as an unexpected
- * failure.
+ * A domain failure in a server function or workflow. Use a stable dotted
+ * code such as `note.not_found` outside platform namespaces. The message
+ * must be safe to show and at most 500 code units long. Optional details
+ * must fit in 16 KiB of JSON. Invalid arguments throw a `TypeError`,
+ * which the caller sees as an unexpected failure.
  *
  * ```ts
- * if (!note) throw new AppError("note.not_found", "The note is unavailable.");
+ * if (!note) throw new KnownError("note.not_found", "The note is unavailable.");
  * ```
  */
-export class AppError extends Error {
+export class KnownError extends Error {
   readonly code: string;
   readonly details?: JsonValue;
 
   constructor(code: string, message: string, details?: JsonValue) {
     // Typed loosely: JavaScript callers pass anything.
-    const problem = appErrorProblemOf(code, message, details);
+    const problem = knownErrorProblemOf(code, message, details);
     if (problem !== undefined) {
-      throw new TypeError(`An AppError ${problem.reason}`);
+      throw new TypeError(`A KnownError ${problem.reason}`);
     }
     const copied =
-      details === undefined ? undefined : appErrorDetailsOf(details);
+      details === undefined ? undefined : knownErrorDetailsOf(details);
     super(message);
-    this.name = "AppError";
+    this.name = "KnownError";
     this.code = code;
     if (copied !== undefined) {
       this.details = copied;

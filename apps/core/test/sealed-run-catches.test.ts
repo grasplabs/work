@@ -121,14 +121,14 @@ describe("a sealed run's catches, raises, retries and sleeps on the run host", (
   it("fails a run with a raise only as its build seals it, whatever its code says", async () => {
     expect({
       sealedCode: await runRaising(
-        'throw new AppError("test.stop", "In the code\'s own words.");'
+        'throw new KnownError("test.stop", "In the code\'s own words.");'
       ),
       unsealedCode: await runRaising(
-        'throw new AppError("test.other", "Not a raise of the build.");'
+        'throw new KnownError("test.other", "Not a raise of the build.");'
       ),
       // Its own catch takes it in its code: no step failed.
       caughtInCode: await runRaising(
-        'try { throw new AppError("test.stop", "Stopped."); } catch (thrown) { return thrown.code; }'
+        'try { throw new KnownError("test.stop", "Stopped."); } catch (thrown) { return thrown.code; }'
       ),
       // A raise has no step of its own.
       asStep: await runRaising(
@@ -589,7 +589,7 @@ const fetched = ${taskStep("fetch", '(() => { rounds += 1; if (rounds < 3) throw
 ${enterPause("Date.now() + 1000")}
 ${sleepPause("until")}
 try {
-  throw new AppError("test.stop", "Stopped.");
+  throw new KnownError("test.stop", "Stopped.");
 } catch (thrown) {
   return { fetched, caught: thrown.code, rounds };
 }`);

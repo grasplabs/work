@@ -44,7 +44,7 @@ import type {
 // result a `const` named after its step (`const invoice = await
 // ctx.connections.stripe.invoices.create({ … }, { step: "invoice" })`), an
 // `if` an `if`, a loop a `for … of`, a `try` a `try`, a raise a thrown
-// `AppError`, an end a `return`, a prepared value a `const` with no call. Every `ctx` call journals itself under the step it names, so
+// `KnownError`, an end a `return`, a prepared value a `const` with no call. Every `ctx` call journals itself under the step it names, so
 // no wrapper and no thunk stands around it; expressions are evaluated in
 // the code as written, again on replay, which reads the same journaled
 // values (workflow.ts's threat model). The line map (`spans`,
@@ -1079,11 +1079,11 @@ class Generator {
           : { details: z.json().parse(step.error.details) }),
       },
     });
-    this.#imports.add("AppError");
+    this.#imports.add("KnownError");
     const { code, message, details } = step.error;
     const parts = [code, message, ...(details === undefined ? [] : [details])];
     this.#guarded(step, depth, (at) => {
-      this.#line(at, `throw new AppError(${parts.map(literal).join(", ")});`);
+      this.#line(at, `throw new KnownError(${parts.map(literal).join(", ")});`);
     });
   }
 

@@ -786,12 +786,3 @@ export const appErrors = defineErrorFamily({
   "app.preview_no_sample":
     "This part only works on Live. Draft has no made-up data for it, so nothing was read or sent.",
 });
-
-/**
- * The most an App's error carries to its caller besides its code (its
- * details: the version, the method and the App's own message), as UTF-8
- * JSON, in bytes. The App's message is cut to fit, never sent whole: an
- * error reaches a page, which is held to what it may receive whatever
- * the App throws.
- */
-export const appErrorDetailsBytes = 16 * 1024;

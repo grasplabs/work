@@ -7,7 +7,7 @@
  */
 
 export {
-  AppError,
+  KnownError,
   defineWorkflow,
   sensitiveParam,
   v,

@@ -6,7 +6,7 @@ import type { SealedTask } from "@grasp-os/workflow-schema/sealed";
 import type { StepError } from "./sealed-isolate.ts";
 
 // The failures of a JSON workflow's steps as its `try` tasks' catches see
-// them (spec 13.7): each an `AppError`-shaped failure, `{ code, message,
+// them (spec 13.7): each a `KnownError`-shaped failure, `{ code, message,
 // step }`, mapped once, here, from what the host knows of the failure,
 // never from what the isolate threw. Threat model, and how each is closed:
 //
@@ -23,10 +23,10 @@ import type { StepError } from "./sealed-isolate.ts";
 //   cancellation isn't a failure at all: the engine never settles the
 //   call it suspends.
 // - A workflow passing its own error off as the host's. A raise is the
-//   workflow's own `AppError`, thrown by its code, never a step's
-//   failure: `AppError` refuses a code in the platform's namespaces, the
-//   format's check refuses one, and the host fails a run with an
-//   `AppError` only of a code its build seals as a raise (sealed-run.ts,
+//   workflow's own `KnownError`, thrown by its code, never a step's
+//   failure: `KnownError` refuses a code in the platform's namespaces, the
+//   format's check refuses one, and the host fails a run with a
+//   `KnownError` only of a code its build seals as a raise (sealed-run.ts,
 //   `raisedFailure`). So a failure of a platform code a catch sees is
 //   always the host's.
 // - A module relabelling a failure. What a step failed with is what the

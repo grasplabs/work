@@ -115,7 +115,7 @@ export class App extends DurableObject {
   fail() {
     throw Object.assign(new TypeError(value), { details: { retryAfterMs: 5 } });
   }
-  // Details as long as core keeps an App error's (\`appErrorDetailsBytes\`,
+  // Details as long as core keeps an App error's (\`knownErrorDetailsMaxBytes\`,
   // 16 KiB), or past it.
   failDetailed() {
     const note = "d".repeat(${JSON.stringify(name)} === "detailed" ? 12_000 : 20_000);

@@ -2,7 +2,7 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import { peopleAlias } from "@grasp-os/shared/notifications";
 import type { ReadRequest, WriteRequest } from "@grasp-os/shared/store-reads";
 
-import { AppError } from "../../common/app-error.ts";
+import { KnownError } from "../../common/known-error.ts";
 import type { JsonValue } from "../../common/value-descriptor.ts";
 import { inspectApp } from "../app.ts";
 import type { AppBinding } from "../bindings/binding-types.ts";
@@ -35,16 +35,16 @@ const unknownFunction = (): Error =>
   });
 
 /**
- * A called function's domain failure as this code's own `AppError` class,
+ * A called function's domain failure as this code's own `KnownError` class,
  * which App code catches with `instanceof`: the host sends it as an error
- * named `AppError`, which crossing an isolate leaves a plain `Error`.
+ * named `KnownError`, which crossing an isolate leaves a plain `Error`.
  * Anything else as it came.
  */
-const asAppError = (error: unknown): unknown => {
+const asKnownError = (error: unknown): unknown => {
   if (
     !(error instanceof Error) ||
-    error.name !== "AppError" ||
-    error instanceof AppError
+    error.name !== "KnownError" ||
+    error instanceof KnownError
   ) {
     return error;
   }
@@ -54,7 +54,7 @@ const asAppError = (error: unknown): unknown => {
     // SAFETY: the constructor checks every part, and throws for any it
     // refuses, which leaves the error as it came.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    return new AppError(code as string, error.message, details as JsonValue);
+    return new KnownError(code as string, error.message, details as JsonValue);
   } catch {
     return error;
   }
@@ -179,7 +179,7 @@ export const runFunction = async (
       try {
         return await channel.call(kind, calledPath(paths, reference), callArgs);
       } catch (error) {
-        throw asAppError(error);
+        throw asKnownError(error);
       }
     };
   // The directory, each read of which the host answers on its own.

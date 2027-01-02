@@ -1,4 +1,4 @@
-import { isAppErrorCode } from "@grasp-os/shared/function-limits";
+import { isKnownErrorCode } from "@grasp-os/shared/function-limits";
 import { isRecord } from "@grasp-os/shared/json";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { plural } from "@lingui/core/macro";
@@ -858,7 +858,7 @@ export const useKindParts = (): ((
         data: [],
         read: readIn("error", "code"),
         write: (text, each) =>
-          isAppErrorCode(text.trim())
+          isKnownErrorCode(text.trim())
             ? errorPart("code")(text, each)
             : {
                 invalid: t`Two or more dotted lower-case words, like invoice.rejected.`,

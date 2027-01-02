@@ -95,10 +95,10 @@ import type {
  */
 
 // Workflow code imports only this module (and its generated helpers), so
-// it gets `v` and `AppError` from here: a workflow declares its values and
+// it gets `v` and `KnownError` from here: a workflow declares its values and
 // raises its errors as an App does.
 export { v } from "../common/values.ts";
-export { AppError } from "../common/app-error.ts";
+export { KnownError } from "../common/known-error.ts";
 export { WorkflowError } from "./workflow-error.ts";
 export { sensitiveParam } from "./workflow-params.ts";
 // What only the code generated from a workflow/1 document calls

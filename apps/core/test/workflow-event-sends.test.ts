@@ -1,5 +1,5 @@
 import {
-  AppError,
+  KnownError,
   defineApp,
   defineSchema,
   defineTable,
@@ -173,7 +173,7 @@ const markThenFail = mutation({
       runId: args.runId,
       data: { jobId: "job-1" },
     });
-    throw new AppError("desk.refused", "Not now.");
+    throw new KnownError("desk.refused", "Not now.");
   },
 });
 

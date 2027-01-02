@@ -274,12 +274,12 @@ import { tookNothing } from "./teammate-calls.ts";
 //   `when`); the host computes the backoff and the limits itself,
 //   recorded (`retryDecided`). Declining a retry only fails the step
 //   sooner, to the catch that takes it.
-// - A raise forged. A raise is the workflow's own `AppError`, thrown by
+// - A raise forged. A raise is the workflow's own `KnownError`, thrown by
 //   its code: the run fails with it only when its code is one a raise of
 //   the build seals, with that raise's sealed message (`raisedFailure`);
-//   an `AppError` of any other code fails the run as the platform's
+//   a `KnownError` of any other code fails the run as the platform's
 //   unexpected failure, and no code of the platform's namespaces is ever
-//   a raise's (the format's check, and `AppError` itself).
+//   a raise's (the format's check, and `KnownError` itself).
 // - Waking early, or a replay waiting otherwise. A literal wait sleeps
 //   exactly its sealed length; a deadline's wait until exactly the
 //   deadline its task's enter step recorded, at most a year ahead. The
@@ -927,12 +927,12 @@ const failedAfterEffect: StepError = {
 
 /**
  * What a run whose code failed with `error` fails with, by what `build`
- * seals as its raises: an `AppError` of a code one of its raises throws,
+ * seals as its raises: a `KnownError` of a code one of its raises throws,
  * with that raise's sealed message (never the isolate's words); nothing
  * for any other code, which the run's own mapping takes
  * (`SealedRun.runFailure`). So a workflow raises only what its build
  * seals, and passes nothing off as the platform's: a raise's code is
- * never in a platform namespace (the format's check, and `AppError`).
+ * never in a platform namespace (the format's check, and `KnownError`).
  */
 const raisedFailure = (
   build: LoadedBuild,
@@ -945,7 +945,7 @@ const raisedFailure = (
   return raise === undefined
     ? undefined
     : {
-        name: "AppError",
+        name: "KnownError",
         message: raise.error.message,
         code: raise.error.code,
       };
@@ -1542,8 +1542,8 @@ class SealedRun implements SealedRunKind {
    * What the run fails with when its code fails with `error`, which only
    * the isolate reports, so nothing of it is trusted but what the host
    * can hold to the build: the failure pending that no catch may take, as
-   * the engine journaled it (its code threw it on, or failed past it); an
-   * `AppError` of a code its build seals as a raise, as sealed
+   * the engine journaled it (its code threw it on, or failed past it); a
+   * `KnownError` of a code its build seals as a raise, as sealed
    * (`raisedFailure`); one of the few codes the SDK itself fails a run's
    * code with outside a step (`sdkFailures`), in the platform's words; and
    * anything else as the platform's unexpected failure (`isolateFailure`):

@@ -38,7 +38,7 @@ export type * from "../common/value-types.ts";
 export { defineApp } from "./app.ts";
 export type { App, AppConfig, AppBindings } from "./app-types.ts";
 
-export { AppError } from "../common/app-error.ts";
+export { KnownError } from "../common/known-error.ts";
 export { currencyDecimals } from "../common/value-catalog.ts";
 export { defineMigration } from "./migration.ts";
 export type {

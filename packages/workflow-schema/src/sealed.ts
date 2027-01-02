@@ -1,8 +1,8 @@
 import {
-  appErrorCodeMaxLength,
-  appErrorCodePattern,
-  appErrorMessageMaxLength,
-  isAppErrorCode,
+  knownErrorCodeMaxLength,
+  knownErrorCodePattern,
+  knownErrorMessageMaxLength,
+  isKnownErrorCode,
   resourceAliasPattern,
 } from "@grasp-os/shared/function-limits";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
@@ -201,11 +201,11 @@ const sealedListenSchema = z.strictObject({
     .optional(),
 });
 
-/** An `AppError` code, as a catch takes one and a raise fails with one. */
+/** A `KnownError` code, as a catch takes one and a raise fails with one. */
 const errorCodeSchema = z
   .string()
-  .max(appErrorCodeMaxLength)
-  .regex(appErrorCodePattern);
+  .max(knownErrorCodeMaxLength)
+  .regex(knownErrorCodePattern);
 
 /**
  * A try task's catch, as the host decides it: the code a failure must
@@ -250,14 +250,14 @@ const sealedTaskSchema = z.discriminatedUnion("kind", [
     ...taskBase,
     kind: z.literal("raise"),
     /**
-     * The workflow's own `AppError` its code throws, literal: a run that
-     * fails with an `AppError` of a code no raise seals fails as the
+     * The workflow's own `KnownError` its code throws, literal: a run that
+     * fails with a `KnownError` of a code no raise seals fails as the
      * platform's, never with that code.
      */
     error: z.strictObject({
       // Never in a platform namespace: a raise is the workflow's own.
-      code: errorCodeSchema.refine((code) => isAppErrorCode(code)),
-      message: z.string().min(1).max(appErrorMessageMaxLength),
+      code: errorCodeSchema.refine((code) => isKnownErrorCode(code)),
+      message: z.string().min(1).max(knownErrorMessageMaxLength),
       details: z.json().optional(),
     }),
   }),

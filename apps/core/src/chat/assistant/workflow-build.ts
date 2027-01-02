@@ -750,8 +750,8 @@ expression that skips it (its result is then \`null\`).
   "linear" | "exponential", when? }, do?: [steps] } }\`: the catch takes a failure of the code \`code\`
   (\`connect.rate_limited\`, or one the workflow raises), any when it names none, while \`when\` holds;
   at most one \`try\` with a \`retry\` around any step;
-- \`raise\`: \`{ error: { code, message, details? } }\` fails the run with the workflow's own error, an
-  \`AppError\`: \`code\` dotted lower-case segments in a namespace of its own (\`invoice.rejected\`), never
+- \`raise\`: \`{ error: { code, message, details? } }\` fails the run with the workflow's own error, a
+  \`KnownError\`: \`code\` dotted lower-case segments in a namespace of its own (\`invoice.rejected\`), never
   the platform's (\`workflow\`, \`connect\`, \`permission\`...).
 - \`end\`: \`{ result? }\` ends the run here as completed, from inside any branch, loop, try or catch: for a valid
   outcome with nothing left to do (declined, a duplicate), where \`raise\` is for an error. \`result\` is what the run
