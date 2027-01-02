@@ -647,8 +647,8 @@ const writtenBy = (
         };
   }
   if (name === changeDocumentName) {
-    // Its title comes first: whole once what it changes begins.
     return typeof title !== "string" ||
+      title === "" ||
       (args.edits === undefined && args.cells === undefined)
       ? undefined
       : { kind: "change", title, markdown: changeComing(args.edits) };

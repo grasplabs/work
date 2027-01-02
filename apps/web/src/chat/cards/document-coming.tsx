@@ -82,10 +82,6 @@ export const DocumentComing = ({
       </div>
     );
   }
-  // A change is on its line without its new words: before they come, and once stored.
-  if (words === "") {
-    return null;
-  }
   const parts = partsOf(words);
   // The one before the last fills the room while that has only begun.
   const from = Math.max(0, parts.length - 2);

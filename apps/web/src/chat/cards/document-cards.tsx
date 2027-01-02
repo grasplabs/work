@@ -146,15 +146,20 @@ const useComingKind = ({
 }: ChatWriting): {
   mark: ComponentProps<typeof DocumentMark>["document"];
   about: string | undefined;
+  /** What a change's document is called, where that is known. */
+  named?: string;
 } => {
   const { t } = useLingui();
   const documents = useDocuments();
   if (kind === "change") {
     const changed = documents?.referred(title);
-    return {
-      mark: changed,
-      about: changed === undefined ? undefined : kinds[formatsOf(changed)[0]],
-    };
+    return changed === undefined
+      ? { mark: undefined, about: undefined }
+      : {
+          mark: changed,
+          about: kinds[formatsOf(changed)[0]],
+          named: changed.title,
+        };
   }
   if (kind === "plan") {
     return {
@@ -179,8 +184,9 @@ const useComingKind = ({
 /** One being written, on the line it will have once its title came: nothing to open or save yet. */
 const ComingRow = ({ document }: { document: ChatWriting }) => {
   const { t } = useLingui();
-  const { mark, about } = useComingKind(document);
-  const { kind, title } = document;
+  const { mark, about, named } = useComingKind(document);
+  const { kind } = document;
+  const title = named ?? document.title;
   if (title === undefined) {
     return null;
   }
@@ -231,7 +237,8 @@ export const DocumentCards = ({
             titleKey(later.title ?? "") === titleKey(title)
         )
   );
-  const last = coming.at(-1);
+  // A change is on its line without words before they come, and once stored.
+  const last = coming.findLast(({ markdown }) => markdown !== "");
   // One written again is its new words until that is done, in the same place.
   const again = new Set(
     coming.flatMap(({ kind, title }) =>
@@ -242,7 +249,7 @@ export const DocumentCards = ({
   );
   const there = documents.filter(({ title }) => !again.has(titleKey(title)));
   const list = useGliding<HTMLDivElement>(
-    `${there.length} ${lines.length}`,
+    `${there.length} ${lines.length} ${last === undefined}`,
     "height"
   );
   return there.length + lines.length === 0 ? null : (

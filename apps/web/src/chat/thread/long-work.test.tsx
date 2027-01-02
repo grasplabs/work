@@ -404,13 +404,14 @@ describe("work that takes a while, in its chat", () => {
       expect(line()).not.toBeNull();
     });
     expect(coming()).toBeNull();
-    // A heading alone isn't the document's title, and two changes are one line.
+    // A heading alone isn't the document's title, and more changes are one line, over the newest words.
     show(
       [asked],
       true,
       writes(
         { ...change, markdown: "in April" },
-        { ...change, callId: "call-2", markdown: "## Costs in April" }
+        { ...change, callId: "call-2", markdown: "## Costs in April" },
+        { ...change, callId: "call-3", markdown: "" }
       )
     );
     await comes("Costs in April");
@@ -446,7 +447,7 @@ describe("work that takes a while, in its chat", () => {
       {
         ...replies(4, ""),
         calls: true,
-        changes: [{ callId: "call-2", title: "The move" }],
+        changes: [{ callId: "call-2", title: "the move" }],
       },
     ];
     const show = await thread(stored, true);
