@@ -16,7 +16,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import type * as PptxPreviewModule from "pptx-preview";
+import { init } from "pptx-preview";
 import { use, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -136,15 +136,8 @@ const styles = stylex.create({
   zoomed: (zoom: number) => ({ zoom }),
 });
 
-/** pptx-preview, as its module gives it. */
-type PptxPreview = typeof PptxPreviewModule;
-
 /** A deck's previewer, as pptx-preview makes one. */
-type Previewer = ReturnType<PptxPreview["init"]>;
-
-/** pptx-preview, loaded once it is needed. */
-const loadPptxPreview = async (): Promise<PptxPreview> =>
-  await import("pptx-preview");
+type Previewer = ReturnType<typeof init>;
 
 /** The deck drawn: its stage's previewer, how many slides it has, and each slide drawn small. */
 interface Deck {
@@ -164,7 +157,6 @@ const drawDeck = async (
 ): Promise<Deck | undefined> => {
   try {
     const bytes = plainSlides(file);
-    const { init } = await loadPptxPreview();
     const previewer = init(stage, {
       width: stageWidth,
       height: stageHeight,

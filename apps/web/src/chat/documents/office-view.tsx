@@ -5,8 +5,12 @@ import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { IWorkbookData } from "@univerjs/presets";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
+import { isFileGone } from "../../errors/error-reports.ts";
+import type * as DocxViewerModule from "../../frame/artifact-viewer/viewers/docx-viewer.tsx";
+import type * as PptxViewerModule from "../../frame/artifact-viewer/viewers/pptx-viewer.tsx";
+import type * as SpreadsheetViewerModule from "../../frame/artifact-viewer/viewers/spreadsheet-viewer.tsx";
 import {
   ViewerFailed,
   ViewerLoading,
@@ -22,49 +26,69 @@ import { inExcel } from "./xlsx-file.ts";
 // slides, a spreadsheet's grid (frame/artifact-viewer/viewers), each drawn
 // from the very file that is saved, and loaded only as one opens.
 
-// Outside any component: the React Compiler doesn't compile `import()`.
-const DocxViewer = lazy(async () => {
-  const { DocxViewer: viewer } =
-    await import("../../frame/artifact-viewer/viewers/docx-viewer.tsx");
-  return { default: viewer };
-});
-const PptxViewer = lazy(async () => {
-  const { PptxViewer: viewer } =
-    await import("../../frame/artifact-viewer/viewers/pptx-viewer.tsx");
-  return { default: viewer };
-});
-const SpreadsheetViewer = lazy(async () => {
-  const { SpreadsheetViewer: viewer } =
-    await import("../../frame/artifact-viewer/viewers/spreadsheet-viewer.tsx");
-  return { default: viewer };
-});
-
-/** What a viewer draws of a version. */
+/** What a viewer draws of a version, and the viewer. */
 type Made =
-  | { kind: "word" | "slides"; bytes: ArrayBuffer }
-  | { kind: "sheet"; snapshot: IWorkbookData }
+  | {
+      kind: "word";
+      bytes: ArrayBuffer;
+      Viewer: typeof DocxViewerModule.DocxViewer;
+    }
+  | {
+      kind: "slides";
+      bytes: ArrayBuffer;
+      Viewer: typeof PptxViewerModule.PptxViewer;
+    }
+  | {
+      kind: "sheet";
+      snapshot: IWorkbookData;
+      Viewer: typeof SpreadsheetViewerModule.SpreadsheetViewer;
+    }
+  /** A file of Grasp's own a new release took away: the page loads anew. */
+  | { kind: "gone"; error: unknown }
   | { kind: "failed" };
 
-/** Makes what a viewer draws. Outside the component: the React Compiler doesn't compile `try`. */
+/**
+ * Makes what a viewer draws while its viewer loads beside it. Outside the
+ * component: the React Compiler compiles neither `try` nor `import()`.
+ */
 const madeOf = async (
   { document, found }: Version,
   locale: string
 ): Promise<Made> => {
   try {
     if (isChatSheet(document)) {
-      const { snapshotOf } = await import("./sheet-snapshot.ts");
+      const [{ snapshotOf }, { SpreadsheetViewer }] = await Promise.all([
+        import("./sheet-snapshot.ts"),
+        import("../../frame/artifact-viewer/viewers/spreadsheet-viewer.tsx"),
+      ]);
       return {
         kind: "sheet",
         snapshot: snapshotOf(document, document.language ?? locale),
+        Viewer: SpreadsheetViewer,
       };
     }
-    const file = await officeFileOf(document, found, locale);
-    return {
-      kind: isSlides(document) ? "slides" : "word",
-      bytes: await file.arrayBuffer(),
+    const bytesOf = async () => {
+      const file = await officeFileOf(document, found, locale);
+      return await file.arrayBuffer();
     };
-  } catch {
-    return { kind: "failed" };
+    if (isSlides(document)) {
+      const [bytes, { PptxViewer }] = await Promise.all([
+        bytesOf(),
+        import("../../frame/artifact-viewer/viewers/pptx-viewer.tsx"),
+      ]);
+      return { kind: "slides", bytes, Viewer: PptxViewer };
+    }
+    const [bytes, { DocxViewer }] = await Promise.all([
+      bytesOf(),
+      import("../../frame/artifact-viewer/viewers/docx-viewer.tsx"),
+    ]);
+    return { kind: "word", bytes, Viewer: DocxViewer };
+  } catch (error) {
+    // Offline looks like a missing script to the browser: reloading there
+    // would drop the open chat onto the browser's offline page.
+    return isFileGone(error) && navigator.onLine
+      ? { kind: "gone", error }
+      : { kind: "failed" };
   }
 };
 
@@ -159,24 +183,26 @@ export const OfficeView = ({
       gone = true;
     };
   }, [drawn, locale]);
-  const loading = <ViewerLoading label={t`Opening the document`} />;
   if (made === undefined) {
-    return loading;
+    return <ViewerLoading label={t`Opening the document`} />;
+  }
+  if (made.kind === "gone") {
+    throw made.error;
   }
   if (made.kind === "failed") {
     return <ViewerFailed />;
   }
   return (
-    <Suspense fallback={loading}>
+    <>
       {made.kind === "word" ? (
-        <DocxViewer bytes={made.bytes} onLink={onLink} title={title} />
+        <made.Viewer bytes={made.bytes} onLink={onLink} title={title} />
       ) : null}
       {made.kind === "slides" ? (
-        <PptxViewer bytes={made.bytes} title={title} />
+        <made.Viewer bytes={made.bytes} title={title} />
       ) : null}
       {made.kind === "sheet" ? (
         <>
-          <SpreadsheetViewer
+          <made.Viewer
             onSheet={onTab}
             sheet={tab}
             snapshot={made.snapshot}
@@ -188,6 +214,6 @@ export const OfficeView = ({
         </>
       ) : null}
       {question}
-    </Suspense>
+    </>
   );
 };
