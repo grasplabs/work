@@ -1,6 +1,8 @@
 /* oxlint-disable no-template-curly-in-string -- expressions are JavaScript source, template literals among them */
 
+import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import {
+  expressionTypeRequest,
   brainEntityType,
   brainMemoryType,
   brainTypes,
@@ -10,6 +12,7 @@ import {
   filesTypes,
   runFileType,
 } from "@grasp-os/workflow-schema/expression-scope";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { baselineKitTypes } from "../build-harness.ts";
@@ -72,6 +75,43 @@ const placesOf = (
   );
 
 describe("type-checking a workflow's expressions", () => {
+  it("checks collected fields in callbacks and requires a guard for a skipped loop", () => {
+    const checked = checkWorkflow({
+      $schema: workflowSchemaUrl,
+      steps: [
+        {
+          id: "invoices",
+          type: "forEach",
+          items: { $expr: "[1, 2]" },
+          if: { $expr: "true" },
+          do: [],
+          collect: { total: { $expr: "item" } },
+        },
+        {
+          id: "report",
+          type: "value",
+          value: {
+            valid: { $expr: "invoices?.map((x) => x.total)" },
+            typo: { $expr: "invoices?.map((x) => x.amount)" },
+            skipped: { $expr: "invoices.length" },
+          },
+        },
+      ],
+    });
+    if (!checked.ok) {
+      throw new Error(JSON.stringify(checked.problems));
+    }
+    const request = expressionTypeRequest(checked.workflow, () => {});
+    const { expressions } = typed(request.scope, request.expressions);
+    expect(expressions["/steps/1/value/valid"]).toStrictEqual([]);
+    expect(expressions["/steps/1/value/typo"]).toMatchObject([
+      { code: "TS2339" },
+    ]);
+    expect(expressions["/steps/1/value/skipped"]).toMatchObject([
+      { code: "TS18047" },
+    ]);
+  });
+
   it("checks each expression under every guard around it that passes the subset, however many expressions share them", () => {
     const guards = [
       "extract !== undefined",

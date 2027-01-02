@@ -424,11 +424,52 @@ This workflow reads a list of messages, has the model pick out what each asks fo
 
 - **`generate`** asks the workflow's model for a value of the shape `returns`. It needs `bindings.model`.
 - **`decide`** asks 1 to 16 `recipients`, each `person:<user ID>`, `team:<team ID>` or `role:admin`, `role:builder` or `role:user`, and the first answer decides. Its result is `{ timedOut: false, approved, by, payload }`, or `{ timedOut: true }` once `timeout` passes, which is never an approval. The person a run acts for can't answer its decision.
-- **`forEach`** runs `do` for each item in order, with `item` in scope. Only later steps for the same item can read a step inside it. An optional `while` stops the loop once it no longer holds.
+- **`forEach`** runs `do` for each item in order, with `item` in scope. An optional `while` checks each item before its steps run and stops at the first false result. Use `collect` to keep one value per completed item.
 - **`try`** runs its steps, and `catch` takes a failure with the error code `code`, or any failure if it names none, while its `when` holds. `retry` makes the call that failed again, up to `attempts` times in all (1 to 5), with a `constant`, `linear` or `exponential` backoff. `do` lists the steps to run once the attempts are over, with `error` in scope. Without it the run goes on past the failure. At most one `try` with a `retry` can stand around a step.
 - **`wait`** takes `for`, such as `"3 days"`, or `until`, an expression in epoch milliseconds.
 - **`if`** takes `condition`, `then` and an optional `else`.
 - **`raise`** takes `error`, with a `code` in a namespace of the workflow's own, such as `invoice.rejected`, a `message` and optional `details`.
+
+### Collect results from a loop
+
+After each `do`, `collect` can read `item`, earlier results outside the loop and the results of top-level steps in `do`. Give it a single value such as `{ "$expr": "extract" }` or build an object. Later steps read the ordered list by the loop's ID. The steps inside stay local to that item.
+
+For example, with a model binding and a list of invoices in `args.invoices`, these steps extract the total from each invoice and add the totals together.
+
+```json
+[
+  {
+    "id": "invoices",
+    "type": "forEach",
+    "items": { "$expr": "args.invoices" },
+    "do": [
+      {
+        "id": "extract",
+        "type": "generate",
+        "instructions": "Read the invoice total in cents.",
+        "input": { "$expr": "item.text" },
+        "returns": {
+          "kind": "object",
+          "fields": { "total": { "kind": "number" } }
+        }
+      }
+    ],
+    "collect": {
+      "id": { "$expr": "item.id" },
+      "total": { "$expr": "extract.total" }
+    }
+  },
+  {
+    "id": "summary",
+    "type": "value",
+    "value": {
+      "$expr": "invoices.reduce((sum, invoice) => sum + invoice.total, 0)"
+    }
+  }
+]
+```
+
+An empty list or a `while` that stops immediately gives `[]`. If the loop's `if` skips it, its result is `null`. Without `collect`, the loop has no result.
 
 ### Expressions and execution limits
 

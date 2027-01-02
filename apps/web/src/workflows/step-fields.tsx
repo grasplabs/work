@@ -21,7 +21,12 @@ import { ActionFields } from "./connected-action.tsx";
 import { expressionOf } from "./draft-document.ts";
 import { EndingField } from "./ending-field.tsx";
 import { EventField, EventMatch } from "./event-field.tsx";
-import { FieldHead, FieldParts, Section } from "./field-parts.tsx";
+import {
+  FieldHead,
+  FieldParts,
+  RemoveButton,
+  Section,
+} from "./field-parts.tsx";
 import { FormulaEditor } from "./formula-editor.tsx";
 import { useValueKindWords } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
@@ -147,6 +152,8 @@ export interface FieldOf {
   empty?: string;
   /** Its details are worked out here, for later steps to read: calculations too. */
   worksOut?: boolean;
+  /** How to clear an optional value. */
+  remove?: string;
   /** An example of what goes in its words, while there are none; for a time, what an empty one is. */
   example?: string;
   /** How many lines its words have room for at first. */
@@ -571,18 +578,36 @@ const ValueControl = (props: FieldEditorProps) => {
   // has its own, and in a row that opens they have one already.
   const headed =
     field.fold === undefined && (isDetails(value) || Array.isArray(value));
+  const remove =
+    field.remove !== undefined && text.trim() !== "" ? (
+      <RemoveButton
+        label={field.remove}
+        locked={locked}
+        onRemove={() => {
+          props.onCommit("");
+        }}
+      />
+    ) : null;
+  const write = valueWriter(props);
   const editor = (
     <>
       <WorksOut value={field.worksOut === true}>
         <ValueEditor
           add={field.add}
-          data={data}
+          data={field.data ?? data}
           empty={field.empty}
           info={field.description}
           label={field.label}
           locked={locked}
           onLeave={onLeave}
-          onValue={valueWriter(props)}
+          onValue={(next, now) => {
+            const empty =
+              field.remove !== undefined &&
+              isDetails(next) &&
+              Object.keys(next).length === 0;
+            write(empty ? undefined : next, now);
+          }}
+          tools={remove}
           value={value}
         />
       </WorksOut>
@@ -590,7 +615,13 @@ const ValueControl = (props: FieldEditorProps) => {
     </>
   );
   // Under its name as Finish's and End's fields are under theirs.
-  return headed ? <Section label={field.label}>{editor}</Section> : editor;
+  return headed ? (
+    <Section label={field.label} tools={remove}>
+      {editor}
+    </Section>
+  ) : (
+    editor
+  );
 };
 
 /** What a run returns where it finishes, at a Finish step or End: each field the workflow returns. */

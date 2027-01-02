@@ -1,10 +1,11 @@
 import { isRecord } from "@grasp-os/shared/json";
+import { stepHasResult } from "@grasp-os/workflow-schema/format";
 
 import { calculationIn } from "./calculations.ts";
 import { namesApart, recordName } from "./canvas/step-words.ts";
 import { stepAncestors, stepRecordsOf, stepWithId } from "./draft-document.ts";
 import { expressionShape, templateReads } from "./expression-reads.ts";
-import { readablesAt, readDocument } from "./readable-data.ts";
+import { readablesAt, readDocument, stepReadables } from "./readable-data.ts";
 import type { Readable, ReadableSource } from "./readable-data.ts";
 import { shapeOfSchema } from "./sample-values.ts";
 import type { SampleShape } from "./sample-values.ts";
@@ -60,6 +61,8 @@ export interface StepData extends Omit<Readable, "source"> {
   type: JsonRecord | undefined;
   /** It may be missing (`undefined` or `null`) as the step reads it. */
   maybe: boolean;
+  /** For a guarded step's field, whether it may be missing even when the step runs. */
+  maybeWhenRun?: boolean;
   /** Only a value, or only what a rule asks about; both where it isn't said. */
   only?: "value" | "rule";
   /** Its details or items may hold more than `type` says. */
@@ -185,6 +188,7 @@ const optionally = (item: StepData, id: string): StepData => {
     also: [item.expression, ...item.also],
     safe: [],
     maybe: true,
+    maybeWhenRun: item.maybe,
   };
 };
 
@@ -311,29 +315,6 @@ const detailsOf = (item: StepData): StepData[] =>
     return inside.length === 0 ? [part] : inside;
   });
 
-/** A loop's item: one by one its fields where its list says them, with what is inside each, and the whole. */
-const itemData = (
-  readable: Readable,
-  type: JsonRecord | undefined,
-  loose: Pick<StepData, "loose">
-): StepData[] => {
-  const whole: StepData = {
-    ...readable,
-    ...loose,
-    kind: kindIn(type),
-    also: [],
-    type,
-    maybe: false,
-  };
-  return [
-    ...Object.entries(fieldsIn(type)).flatMap(([name, field]) => {
-      const part = partOf(whole, name, field);
-      return [part, ...detailsOf(part)];
-    }),
-    whole,
-  ];
-};
-
 /** What a call answers, by `output`, its JSON Schema: its details one by one, then the whole. */
 const answerData = (
   base: StepData,
@@ -363,213 +344,6 @@ const draftOutput = {
   type: "object",
   properties: { id: { type: "string" }, url: { type: "string" } },
   required: ["id", "url"],
-};
-
-/** What `value`, which a step prepares, is as a descriptor, and whether it may be missing; `before` is what it could read. */
-const preparedType = (
-  value: unknown,
-  before: readonly StepData[]
-): Pick<StepData, "type" | "maybe" | "loose"> => {
-  const kind = typeof value;
-  if (kind === "string" || kind === "number" || kind === "boolean") {
-    return { type: { kind }, maybe: false };
-  }
-  if (Array.isArray(value)) {
-    return { type: { kind: "array", item: { kind: "json" } }, maybe: false };
-  }
-  if (!isRecord(value)) {
-    return { type: undefined, maybe: true };
-  }
-  const source = value.$expr;
-  if (typeof source !== "string") {
-    const fields = Object.entries(value).map(([name, each]) => [
-      name,
-      // oxlint-disable-next-line no-use-before-define -- the two are one step's
-      givenType(preparedType(each, before)),
-    ]);
-    return {
-      type: { kind: "object", fields: Object.fromEntries(fields) },
-      maybe: false,
-    };
-  }
-  const reads = (expression: string): StepData | undefined =>
-    // oxlint-disable-next-line no-use-before-define -- as every control reads it
-    dataOf(before, expression);
-  const item = reads(source);
-  if (item !== undefined) {
-    return item;
-  }
-  if (calculationIn(source, reads) !== undefined) {
-    return { type: { kind: "number" }, maybe: false };
-  }
-  const isWords = templateReads(source) !== undefined;
-  return { type: isWords ? text : undefined, maybe: false };
-};
-
-/** What readable `each` of a step is, as its controls take it; `before` is what steps before it gave. */
-const stepItems = (
-  document: JsonRecord,
-  each: Readable,
-  before: readonly StepData[],
-  called: Called
-): StepData[] => {
-  if (each.source.kind !== "step") {
-    return [];
-  }
-  const { id } = each.source;
-  const step = stepWithId(document, id);
-  if (step === undefined) {
-    return [];
-  }
-  const base = { ...each, also: [], maybe: false };
-  let items: StepData[];
-  if (step.type === "decide") {
-    items = decisionData(each.source, id);
-  } else if (step.type === "waitForEvent") {
-    items = eventData(
-      each.source,
-      id,
-      typeof step.events === "string" &&
-        replyAliases(document).includes(step.events)
-    );
-  } else if (step.type === "generate") {
-    const type =
-      each.name === undefined
-        ? step.returns
-        : fieldsIn(step.returns)[each.name];
-    items = [
-      {
-        ...base,
-        type: isRecord(type) ? type : undefined,
-        maybe: mayMiss(type),
-      },
-    ];
-  } else if (step.type === "value") {
-    const value =
-      each.name !== undefined && isRecord(step.value)
-        ? step.value[each.name]
-        : step.value;
-    const { type, maybe, loose } = preparedType(value, before);
-    items = [
-      {
-        ...base,
-        kind: kindIn(type),
-        type,
-        maybe,
-        ...(loose === true ? { loose: true } : {}),
-        ...(each.name === undefined ? { known: "value" } : {}),
-      },
-    ];
-  } else if (step.brain === undefined) {
-    items = answerData(
-      { ...base, type: undefined },
-      step.teammate === undefined ? called.get(id)?.output : draftOutput,
-      step.into !== undefined
-    );
-  } else {
-    // The Brain answers with an object, never a list to go through.
-    items = [{ ...base, kind: "object", type: undefined }];
-  }
-  return step.if === undefined
-    ? items
-    : items.map((item) => optionally(item, id));
-};
-
-/**
- * What the fields of step `stepId` may read, for its controls; the
- * workflow's result with `null`. With `inside`, as a loop's own rule reads
- * it for each item. `called` says what the calls before it answer. `source`
- * is the draft's text, or its document for who asks of many steps.
- */
-export const stepDataAt = (
-  source: string | JsonRecord,
-  stepId: string | null,
-  inside = false,
-  called: Called = noneCalled
-): StepData[] => {
-  const document = readDocument(source);
-  if (document === undefined) {
-    return [];
-  }
-  const loops = (stepId === null ? [] : stepAncestors(document, stepId, inside))
-    .filter((step) => step.type === "forEach")
-    .toReversed();
-  const readables: Readable[] = readablesAt(document, stepId);
-  if (inside && !readables.some((each) => each.source.kind === "item")) {
-    readables.push({
-      source: { kind: "item" },
-      name: undefined,
-      kind: undefined,
-      expression: "item",
-    });
-  }
-  // Two steps of one name give data of the same names: only this tells it apart.
-  const names = namesApart(
-    stepRecordsOf(document).map((step) => ({
-      id: String(step.id),
-      name: recordName(step),
-    }))
-  );
-  const itemsOf = (each: Readable, before: readonly StepData[]): StepData[] => {
-    if (each.source.kind === "step") {
-      const { source: from } = each;
-      const title = names.get(from.id) ?? from.title;
-      return stepItems(
-        document,
-        { ...each, source: { ...from, title } },
-        before,
-        called
-      );
-    }
-    if (each.source.kind === "item") {
-      // The innermost loop's, whose list is read where that loop stands.
-      const [loop] = loops;
-      const list = isRecord(loop?.items) ? loop.items.$expr : undefined;
-      const read =
-        loop === undefined || typeof list !== "string"
-          ? undefined
-          : stepDataAt(document, String(loop.id), false, called).find(
-              (item) => item.expression === list || item.also.includes(list)
-            );
-      const type = isRecord(read?.type) ? read.type.item : undefined;
-      return itemData(
-        each,
-        isRecord(type) ? type : undefined,
-        read?.loose === true ? { loose: true } : {}
-      );
-    }
-    if (each.source.kind === "error") {
-      return [{ ...each, also: [], type: text, maybe: false }];
-    }
-    const type = declaredType(document, each);
-    return [
-      {
-        ...each,
-        also: [],
-        type,
-        // What the workflow keeps is missing until a run kept it.
-        maybe: each.source.kind === "state" || mayMiss(type),
-      },
-    ];
-  };
-  // In the order they ran, as what a step prepares is what it read before.
-  const items: StepData[] = [];
-  for (const each of readables) {
-    items.push(...itemsOf(each, items));
-  }
-  return [
-    ...items,
-    ...replyAliases(document).map((alias) =>
-      known(
-        { kind: "inbox", alias },
-        "replyAddress",
-        `inbox.${alias}`,
-        [],
-        { kind: "string", optional: true },
-        { only: "value" }
-      )
-    ),
-  ];
 };
 
 /** What `expression` reads, where it is one of `data` as it stands. */
@@ -610,4 +384,307 @@ export const givenType = (
   return item.maybe && type.nullable !== true
     ? { ...type, optional: true }
     : type;
+};
+
+/** What `value`, which a step prepares, is as a descriptor, and whether it may be missing; `before` is what it could read. */
+const preparedType = (
+  value: unknown,
+  before: readonly StepData[]
+): Pick<StepData, "type" | "maybe" | "loose"> => {
+  const kind = typeof value;
+  if (kind === "string" || kind === "number" || kind === "boolean") {
+    return { type: { kind }, maybe: false };
+  }
+  if (Array.isArray(value)) {
+    return { type: { kind: "array", item: { kind: "json" } }, maybe: false };
+  }
+  if (!isRecord(value)) {
+    return { type: undefined, maybe: true };
+  }
+  const source = value.$expr;
+  if (typeof source !== "string") {
+    const fields = Object.entries(value).map(([name, each]) => [
+      name,
+      givenType(preparedType(each, before)),
+    ]);
+    return {
+      type: { kind: "object", fields: Object.fromEntries(fields) },
+      maybe: false,
+    };
+  }
+  const reads = (expression: string): StepData | undefined =>
+    dataOf(before, expression);
+  const item = reads(source);
+  if (item !== undefined) {
+    return item;
+  }
+  // Generate and Prepare data offer named fields individually. A formula
+  // can also read the whole object by its step ID.
+  const fields: [string, JsonRecord][] = [];
+  let guarded = false;
+  for (const field of before) {
+    if (
+      field.source.kind === "step" &&
+      field.source.id === source &&
+      field.name !== undefined
+    ) {
+      // A skipped step gives null for the whole object. Only the
+      // field's own optionality matters once that object is present.
+      guarded ||= field.maybeWhenRun !== undefined;
+      const maybe = field.maybeWhenRun ?? field.maybe;
+      fields.push([field.name, givenType({ ...field, maybe })]);
+    }
+  }
+  if (fields.length > 0) {
+    return {
+      type: { kind: "object", fields: Object.fromEntries(fields) },
+      maybe: guarded,
+    };
+  }
+  if (calculationIn(source, reads) !== undefined) {
+    return { type: { kind: "number" }, maybe: false };
+  }
+  const isWords = templateReads(source) !== undefined;
+  return { type: isWords ? text : undefined, maybe: false };
+};
+
+/** A loop's item: one by one its fields where its list says them, with what is inside each, and the whole. */
+const itemData = (
+  loop: JsonRecord | undefined,
+  before: readonly StepData[]
+): StepData[] => {
+  const list = isRecord(loop?.items) ? loop.items.$expr : undefined;
+  const read = typeof list === "string" ? dataOf(before, list) : undefined;
+  const type = isRecord(read?.type?.item) ? read.type.item : undefined;
+  const whole: StepData = {
+    source: { kind: "item" },
+    expression: "item",
+    name: undefined,
+    ...(read?.loose === true ? { loose: true } : {}),
+    kind: kindIn(type),
+    also: [],
+    type,
+    maybe: mayMiss(type),
+  };
+  return [
+    ...Object.entries(fieldsIn(type)).flatMap(([name, field]) => {
+      const part = partOf(whole, name, field);
+      return [part, ...detailsOf(part)];
+    }),
+    whole,
+  ];
+};
+
+/** What the loop's rule or collected value reads, with its own item in scope. */
+const inLoop = (
+  loop: JsonRecord,
+  before: readonly StepData[],
+  collect: boolean,
+  itemsOf: (
+    each: Readable,
+    before: readonly StepData[],
+    step: JsonRecord
+  ) => StepData[]
+): StepData[] => {
+  // Read the list before rebinding an outer loop's item.
+  const data = before.filter((each) => each.source.kind !== "item");
+  data.push(...itemData(loop, before));
+  if (collect && Array.isArray(loop.do)) {
+    for (const step of loop.do) {
+      if (isRecord(step) && stepHasResult(step)) {
+        for (const each of stepReadables(step)) {
+          data.push(...itemsOf(each, data, step));
+        }
+      }
+    }
+  }
+  return data;
+};
+
+const collectedData = (
+  base: StepData,
+  collected: Pick<StepData, "type" | "maybe" | "loose">
+): StepData => {
+  const item = collected.type ?? { kind: "json" };
+  return {
+    ...base,
+    type: {
+      kind: "array",
+      item: collected.maybe ? { ...item, nullable: true } : item,
+    },
+    ...(collected.loose === true ? { loose: true } : {}),
+  };
+};
+
+/** What readable `each` of a step is, as its controls take it; `before` is what steps before it gave. */
+const stepItems = (
+  document: JsonRecord,
+  each: Readable,
+  before: readonly StepData[],
+  called: Called,
+  step: JsonRecord,
+  afterDo: () => readonly StepData[]
+): StepData[] => {
+  if (each.source.kind !== "step") {
+    return [];
+  }
+  const { id } = each.source;
+  const base = { ...each, also: [], maybe: false };
+  let items: StepData[];
+  if (step.type === "decide") {
+    items = decisionData(each.source, id);
+  } else if (step.type === "waitForEvent") {
+    items = eventData(
+      each.source,
+      id,
+      typeof step.events === "string" &&
+        replyAliases(document).includes(step.events)
+    );
+  } else if (step.type === "generate") {
+    const type =
+      each.name === undefined
+        ? step.returns
+        : fieldsIn(step.returns)[each.name];
+    items = [
+      {
+        ...base,
+        type: isRecord(type) ? type : undefined,
+        maybe: mayMiss(type),
+      },
+    ];
+  } else if (step.type === "forEach") {
+    items = [
+      collectedData(
+        { ...base, type: undefined },
+        preparedType(step.collect, afterDo())
+      ),
+    ];
+  } else if (step.type === "value") {
+    const value =
+      each.name !== undefined && isRecord(step.value)
+        ? step.value[each.name]
+        : step.value;
+    const { type, maybe, loose } = preparedType(value, before);
+    items = [
+      {
+        ...base,
+        kind: kindIn(type),
+        type,
+        maybe,
+        ...(loose === true ? { loose: true } : {}),
+        ...(each.name === undefined ? { known: "value" } : {}),
+      },
+    ];
+  } else if (step.brain === undefined) {
+    items = answerData(
+      { ...base, type: undefined },
+      step.teammate === undefined ? called.get(id)?.output : draftOutput,
+      step.into !== undefined
+    );
+  } else {
+    // The Brain answers with an object, never a list to go through.
+    items = [{ ...base, kind: "object", type: undefined }];
+  }
+  return step.if === undefined
+    ? items
+    : items.map((item) => optionally(item, id));
+};
+
+/**
+ * What the fields of step `stepId` may read, for its controls; the
+ * workflow's result with `null`. Inside a loop, its rule sees the item
+ * and its `collect` also sees the results of its body. `called` says what
+ * earlier calls answer. `source` is the draft's text or its document.
+ */
+export const stepDataAt = (
+  source: string | JsonRecord,
+  stepId: string | null,
+  inside: boolean | "collect" = false,
+  called: Called = noneCalled
+): StepData[] => {
+  const document = readDocument(source);
+  if (document === undefined) {
+    return [];
+  }
+  const loops = (stepId === null ? [] : stepAncestors(document, stepId))
+    .filter((step) => step.type === "forEach")
+    .toReversed();
+  const readables: Readable[] = readablesAt(document, stepId);
+  // Two steps of one name give data of the same names: only this tells it apart.
+  const names = namesApart(
+    stepRecordsOf(document).map((step) => ({
+      id: String(step.id),
+      name: recordName(step),
+    }))
+  );
+  const itemsOf = (
+    each: Readable,
+    before: readonly StepData[],
+    held?: JsonRecord
+  ): StepData[] => {
+    if (each.source.kind === "step") {
+      const { source: from } = each;
+      const title = names.get(from.id) ?? from.title;
+      const step = held ?? stepWithId(document, from.id);
+      return step === undefined
+        ? []
+        : stepItems(
+            document,
+            { ...each, source: { ...from, title } },
+            before,
+            called,
+            step,
+            () => inLoop(step, before, true, itemsOf)
+          );
+    }
+    if (each.source.kind === "item") {
+      // The innermost loop's, whose list is read where that loop stands.
+      const [loop] = loops;
+      return itemData(
+        loop,
+        loop === undefined
+          ? []
+          : stepDataAt(document, String(loop.id), false, called)
+      );
+    }
+    if (each.source.kind === "error") {
+      return [{ ...each, also: [], type: text, maybe: false }];
+    }
+    const type = declaredType(document, each);
+    return [
+      {
+        ...each,
+        also: [],
+        type,
+        // What the workflow keeps is missing until a run kept it.
+        maybe: each.source.kind === "state" || mayMiss(type),
+      },
+    ];
+  };
+  // In the order they ran, as what a step prepares is what it read before.
+  const items: StepData[] = [];
+  for (const each of readables) {
+    items.push(...itemsOf(each, items));
+  }
+  const loop =
+    inside !== false && stepId !== null
+      ? stepWithId(document, stepId)
+      : undefined;
+  const available =
+    loop?.type === "forEach"
+      ? inLoop(loop, items, inside === "collect", itemsOf)
+      : items;
+  return [
+    ...available,
+    ...replyAliases(document).map((alias) =>
+      known(
+        { kind: "inbox", alias },
+        "replyAddress",
+        `inbox.${alias}`,
+        [],
+        { kind: "string", optional: true },
+        { only: "value" }
+      )
+    ),
+  ];
 };

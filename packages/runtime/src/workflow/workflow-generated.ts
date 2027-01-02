@@ -22,9 +22,10 @@ export const own: (value: unknown, name: string) => Read = ownField;
  * Check each computed slot before the SDK walks it or sends it to the
  * host. A reduction can add a level per item even with a single literal.
  * Walk iteratively so even very deep data fails inside the step's catch.
+ * Count the enclosing list when checking an item a loop collects.
  */
-export const expressionValue = <Value>(value: Value): Value => {
-  const pending: [unknown, number][] = [[value, 1]];
+export const expressionValue = <Value>(value: Value, around = 0): Value => {
+  const pending: [unknown, number][] = [[value, around + 1]];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [held, depth] = next;
     if (depth > valueDepth) {

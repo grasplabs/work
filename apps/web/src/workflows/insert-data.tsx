@@ -135,7 +135,7 @@ export interface ShownData extends NamedData {
 export const useStepData = (): ((
   source: string,
   stepId: string | null,
-  inside?: boolean,
+  inside?: boolean | "collect",
   called?: Called
 ) => ShownData[]) => {
   const { t } = useLingui();

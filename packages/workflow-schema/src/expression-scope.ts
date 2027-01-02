@@ -8,7 +8,7 @@ import {
   brainActions,
   eachStep,
   isValueList,
-  resultStepTypes,
+  stepHasResult,
 } from "./format.ts";
 import type {
   BrainAction,
@@ -158,18 +158,15 @@ const guardsOf = (
       const each = rebinding(inside, "item");
       guards.set(`${at}/while`, each);
       const holds = sourceOf(step.while);
-      guardsOf(
-        step.do,
-        `${at}/do`,
+      const iteration =
         holds === undefined
           ? each
           : [
               ...each,
               { source: holds, reads: reads.get(`${at}/while`) ?? noReads },
-            ],
-        reads,
-        guards
-      );
+            ];
+      guards.set(`${at}/collect`, iteration);
+      guardsOf(step.do, `${at}/do`, iteration, reads, guards);
     } else if (step.type === "try") {
       guardsOf(step.try, `${at}/try`, inside, reads, guards);
       const when = sourceOf(step.catch.when);
@@ -361,11 +358,9 @@ export const expressionTypeRequest = (
   checked: CheckedWorkflow,
   output: (step: Step) => ValueDescriptor | undefined
 ): ExpressionTypeRequest => {
-  const steps = eachStep(checked.document.steps).flatMap(
-    ({ step, pointer }) => {
-      if (!resultStepTypes.has(step.type)) {
-        return [];
-      }
+  const steps = eachStep(checked.document.steps)
+    .filter(({ step }) => stepHasResult(step))
+    .map(({ step, pointer }) => {
       let type: string;
       if (step.type === "decide") {
         type = decisionType;
@@ -375,6 +370,8 @@ export const expressionTypeRequest = (
         );
       } else if (step.type === "value") {
         type = preparedType(step.value);
+      } else if (step.type === "forEach" && step.collect !== undefined) {
+        type = `readonly (${preparedType(step.collect)})[]`;
       } else if (step.type === "call" && "files" in step) {
         type = filesTypes[step.action];
       } else if (step.type === "call" && "brain" in step) {
@@ -402,10 +399,10 @@ export const expressionTypeRequest = (
       }
       // A step its `if` skips is `null`, as the generated `const` is.
       return [
-        [step.id, step.if === undefined ? type : `(${type}) | null`] as const,
-      ];
-    }
-  );
+        step.id,
+        step.if === undefined ? type : `(${type}) | null`,
+      ] as const;
+    });
   const guards = new Map<string, readonly Guard[]>();
   guardsOf(checked.document.steps, "/steps", [], checked.reads, guards);
   const expressions: Record<

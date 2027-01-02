@@ -671,6 +671,7 @@ const forEachStep = stepBase.extend({
   items: expression,
   /** Goes on to each next item only while this holds. */
   while: expression.optional(),
+  collect: value.optional(),
   get do(): z.ZodArray<z.ZodPipe<typeof knownType, typeof step>> {
     // oxlint-disable-next-line no-use-before-define -- a list of steps holds steps
     return steps;
@@ -1000,8 +1001,8 @@ export type DecideStep = z.infer<typeof decideStep>;
 
 /**
  * Runs `do` for each of `items`, one item at a time, in order: `item` is
- * in scope in its steps and in `while`. A step inside it is read only by
- * the steps after it in the same item.
+ * in scope in its steps and in `while`. Optional `collect` reads the item
+ * and its steps' results after `do` and gives the loop an ordered list.
  *
  * Every item visited counts toward the run's loop limit, even if none
  * of its steps run. Steps have their own ceiling (forEachDescription).

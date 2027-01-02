@@ -25,6 +25,7 @@ import {
   wordSnippet,
 } from "./formula-suggestions.ts";
 import type { ShownData } from "./insert-data.tsx";
+import { stepDataAt } from "./step-data.ts";
 
 // What a formula's field offers as it is typed, and that taking or leaving
 // it never saves the formula half written or closes the panel round it.
@@ -109,6 +110,61 @@ const offered = (text: string, asked = false, from = data): string[] => {
 };
 
 describe("what a formula may go on with", () => {
+  it("offers collected fields in map and reduce callbacks", () => {
+    const collected = stepDataAt(
+      {
+        steps: [
+          {
+            id: "invoices",
+            type: "forEach",
+            items: { $expr: "[1]" },
+            do: [],
+            collect: { total: 1 },
+          },
+        ],
+      },
+      null
+    ).map((item) => dataOf(item.expression, "Invoices", item));
+    for (const start of [
+      "invoices.map((x) => x.",
+      "invoices.reduce((sum, x) => sum + x.",
+    ]) {
+      expect(offered(`${start}|`, false, collected)).toContain(
+        `${start}total|`
+      );
+    }
+  });
+
+  it("reads fields safely when a collected step can be skipped", () => {
+    const collected = stepDataAt(
+      {
+        steps: [
+          {
+            id: "invoices",
+            type: "forEach",
+            items: { $expr: "[0, 1]" },
+            do: [
+              {
+                id: "extract",
+                type: "generate",
+                if: { $expr: "item > 0" },
+                returns: {
+                  kind: "object",
+                  fields: { total: { kind: "number" } },
+                },
+              },
+            ],
+            collect: { $expr: "extract" },
+          },
+        ],
+      },
+      null
+    ).map((item) => dataOf(item.expression, "Invoices", item));
+    expect(offered("invoices.map((x) => x.|", false, collected)).toContain(
+      "invoices.map((x) => x?.total|"
+    );
+  });
+
   it("offers data by how it is read, then by a word of its name, never what only a rule asks about", () => {
     expect({
       read: offered("args.cl|"),

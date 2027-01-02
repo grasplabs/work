@@ -1306,6 +1306,17 @@ describe("a step's data, as rules and among words", () => {
       beforeStop: [approve, pay, when("!approve.approved", [stop])],
       onlyLate: [approve, when("approve.timedOut", [stop]), pay],
       looped: [approve, loopOf([pay])],
+      // The collection reads the answer only after the write has run.
+      collectedAfter: [
+        approve,
+        {
+          ...loopOf([
+            { id: "price", type: "value", value: 5 },
+            when("price > 0", [pay]),
+          ]),
+          collect: { $expr: yes },
+        },
+      ],
       tried: [approve, tryOf([pay], "try")],
       caught: [tryOf([approve, when(yes, [], [stop])], "try"), pay],
       caughtAfter: [approve, tryOf([when(yes, [], [stop])], "try"), pay],
@@ -1384,6 +1395,11 @@ describe("a step's data, as rules and among words", () => {
       stoppedOtherwise: [approve, when("!approve.approved", [stop]), pay],
       stoppedInLoop: [approve, loopOf([when(yes, [], [stop])]), pay],
       byAnotherStep: [approve, reads, when("read.ok", [pay])],
+      byList: [
+        approve,
+        { ...loopOf([]), collect: { ok: { $expr: yes } } },
+        when("each.some(row => row.ok)", [pay]),
+      ],
       byComment: [approve, when("approve.payload.comment === 'ok'", [pay])],
       opposite: [
         when(urgent, [approve]),
@@ -1406,6 +1422,7 @@ describe("a step's data, as rules and among words", () => {
       "beforeStop: pay",
       "onlyLate: pay",
       "looped: pay",
+      "collectedAfter: pay",
       "tried: pay",
       "caught: pay",
       "caughtAfter: pay",

@@ -381,7 +381,14 @@ const reachedBy = (
   while (names.size > before) {
     before = names.size;
     for (const each of steps) {
-      if (mentions(ownFields(each), ({ name }) => names.has(name))) {
+      const { collect, ...fields } = ownFields(each);
+      const reached = ({ name }: RootRead) => names.has(name);
+      // A collection reads the answer after the body has run. It can
+      // affect later steps through the list, never the body itself.
+      if (each.type === "forEach" && mentions(collect, reached)) {
+        names.add(String(each.id));
+      }
+      if (mentions(fields, reached)) {
         for (const held of stepsIn([each])) {
           names.add(String(held.id));
           if (held.state !== undefined) {
