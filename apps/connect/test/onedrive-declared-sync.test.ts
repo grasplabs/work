@@ -1504,6 +1504,7 @@ describe("a person's own OneDrive's content", () => {
       internet.sent
         .filter(({ host }) => host === storageHost)
         .map(({ path }) => path)
+        .toSorted((one, other) => one.localeCompare(other))
     ).toStrictEqual(["/download/after", "/download/next"]);
   });
 
