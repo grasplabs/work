@@ -78,10 +78,8 @@ const language = z
 export const chatDocumentSchema = z
   .strictObject({
     title,
-    // Before its words, as the model writes them in this order: what they
-    // become is known while they come.
-    format: z.enum(chatTextFormats).optional(),
     markdown: z.string().trim().min(1).max(chatDocumentLimits.markdownLength),
+    format: z.enum(chatTextFormats).optional(),
     language: language.optional(),
     changed: changed.optional(),
   })

@@ -424,8 +424,8 @@ export const modelScripts = {
         writtenSlowly(
           calls("write-1", "writeDocument", {
             title: documentsWritten.plan,
-            format: "word",
             markdown: officePlan,
+            format: "word",
             language: "en",
           }),
           60,
@@ -459,8 +459,8 @@ export const modelScripts = {
       }),
       calls("write-3", "writeDocument", {
         title: documentsWritten.slides,
-        format: "powerpoint",
         markdown: officeSlides,
+        format: "powerpoint",
         language: "en",
       }),
       says(

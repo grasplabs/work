@@ -141,7 +141,7 @@ const ComingRow = ({ document }: { document: ChatWriting }) => {
   const { title, format } = document;
   return (
     <section aria-label={t`Document: ${title}`} {...stylex.props(styles.row)}>
-      <DocumentMark document={document} />
+      <DocumentMark document={format === undefined ? undefined : document} />
       <span {...stylex.props(styles.title)}>{title}</span>
       {format === undefined ? null : (
         <span {...stylex.props(styles.about)}>{kinds[format]}</span>

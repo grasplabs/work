@@ -1,9 +1,11 @@
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import { applyPartial } from "@grasp-os/shared/chat";
 import { chatDocumentLimits } from "@grasp-os/shared/chat-task";
 import { chatToolPreviewChars } from "@grasp-os/shared/chat-tools";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatMessageOf, partialOf } from "../src/chat/messages.ts";
+import { partialUpdate } from "../src/chat/updates.ts";
 
 // A response's tool calls as the thread shows them, beside its code steps:
 // where each stands among the code steps, and, while the response is
@@ -151,5 +153,28 @@ describe("a response's tool calls", () => {
     expect(partialOf(response(code("return 1;")))).not.toHaveProperty(
       "documents"
     );
+  });
+
+  it("sends only a document's new words, which a page or a core without them leaves out", () => {
+    const before = partialOf(response(code("return 1;")));
+    const writing = (markdown: string) => ({
+      ...before,
+      documents: [{ callId: "call_1", title: "Plan", markdown }],
+    });
+    const shown = writing("We open");
+    const now = writing("We open in March");
+    const update = partialUpdate(shown, now);
+    const unaware = partialUpdate(shown, before);
+    expect(applyPartial(shown, update)).toStrictEqual(now);
+
+    // An open page from before a release finds all it knew of as it was,
+    // and a new one takes a core's from before it.
+    expect(update).toStrictEqual({
+      ...unaware,
+      documents: [
+        { callId: "call_1", title: "Plan", from: 7, markdown: " in March" },
+      ],
+    });
+    expect(applyPartial(shown, unaware)).toStrictEqual(before);
   });
 });

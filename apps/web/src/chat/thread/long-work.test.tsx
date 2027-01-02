@@ -318,14 +318,13 @@ describe("work that takes a while, in its chat", () => {
     });
   });
 
-  it("shows slides being written as their words, and their title once", async () => {
+  it("shows slides being written as their words, their title once, and no kind of file until it is known", async () => {
     await thread(
       [asked],
       true,
       writes({
         callId: "call-1",
         title: "The move",
-        format: "powerpoint",
         markdown:
           "# The move\n\nIn March\n\n---\n\n## Costs\n\n- Twelve desks\n-",
       })
@@ -334,9 +333,10 @@ describe("work that takes a while, in its chat", () => {
     const words = coming()?.textContent ?? "";
     expect(words).toContain("In March");
     expect(words).not.toMatch(/The move|---|#/u);
-    expect(coming()?.closest("[data-slot=chat-card]")?.textContent).toContain(
-      "PowerPoint"
-    );
+    expect(
+      document.querySelector('section[aria-label="Document: The move"]')
+        ?.textContent
+    ).toBe("The move");
   });
 
   it("keeps the document in place until its call is done, and lets it go once the turn stopped", async () => {

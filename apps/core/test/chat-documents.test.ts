@@ -397,6 +397,33 @@ describe("a document while the agent writes it", slow, () => {
     expect(tab.documentsComing()).toStrictEqual([]);
   });
 
+  it("goes to the page a few times a second at most, and its card at once after it", async () => {
+    const ann = await member(idp);
+    const markdown = "We open in March. ".repeat(20);
+    const step = toolStep("writeDocument", { ...offer, markdown });
+    const began = Date.now();
+    await fakeProvider(
+      {
+        ...step,
+        toolPause: Array.from({ length: 20 }, (_, at) => ({
+          at: 60 + at * 15,
+          until: scheduler.wait((at + 1) * 100),
+        })),
+      },
+      says("Here it is.")
+    );
+    const chatId = await startChat(ann.api.chats, "Write the offer.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+    const updates = tab.received().split('"documents":[{"callId"').length - 1;
+
+    expect(versionsOf(tab.messages()).map(({ holds }) => holds)).toStrictEqual([
+      markdown.trim(),
+    ]);
+    expect(updates).toBeGreaterThan(2);
+    expect(updates).toBeLessThan((Date.now() - began) / 300 + 3);
+  });
+
   it("is gone once the turn is stopped halfway: no version, and nothing the agent can read back", async () => {
     const ann = await member(idp);
     const written = writesUpTo("The price");
