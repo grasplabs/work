@@ -286,6 +286,7 @@ const opened = async (
     models?: readonly string[];
     efforts?: Record<string, ModelEfforts>;
     soul?: () => Promise<Soul>;
+    onAttach?: (fileId: string) => void;
     removeFile?: (chatId: string, fileId: string) => Promise<void>;
   }
 ) => {
@@ -333,6 +334,7 @@ const opened = async (
       if (failure !== undefined) {
         throw failure;
       }
+      more?.onAttach?.(id);
       return await Promise.resolve({ id, name: file.name, type: "csv" });
     },
     removeFile: async (chatId: string, fileId: string) => {
@@ -1096,6 +1098,40 @@ const leaves = async () => {
   dock.opensAtOnce = false;
 };
 
+const photoFile = () =>
+  new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" });
+
+const attachAndSend = async (
+  file: File = photoFile(),
+  words = "What is this?"
+) => {
+  await act(async () => {
+    seen.chat?.composer.onAttach?.([file]);
+    await Promise.resolve();
+  });
+  await typed(words);
+  await sent();
+};
+
+const editWithModel = async (model: string) => {
+  await press(buttonNamed("Edit"));
+  act(() => {
+    seen.chat?.composer.onModel(model);
+  });
+  await sent();
+};
+
+const failFirstSend = (failure: Error): (() => Promise<void>) => {
+  let sends = 0;
+  return async () => {
+    sends += 1;
+    await Promise.resolve();
+    if (sends === 1) {
+      throw failure;
+    }
+  };
+};
+
 describe("a chat's own page", () => {
   afterEach(leaves);
 
@@ -1840,60 +1876,123 @@ describe("a chat's own page", () => {
       undefined,
       { models: ["anthropic/claude-sonnet-5-5"] }
     );
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([
-        new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" }),
-      ]);
-      await Promise.resolve();
-    });
-    await typed("What is this?");
-    await sent();
+    await attachAndSend();
 
     expect(attachedBytes).toStrictEqual([400]);
   });
 
-  it("uploads the original photo under a new key and retires the unused scaled copy when editing a failed send for a full-detail model", async () => {
+  it("uploads the original photo under a new key and retires the unused scaled copy before attaching when editing a failed send at the chat's file cap", async () => {
     stubDrawing(4032, 3024, 400);
-    let sends = 0;
+    // One slot left in the chat: a replacement only fits once the unused
+    // superseded ready copy is retired before attaching it.
+    const live = new Set<string>();
     const { attachedBytes, attachedWith, removedFiles, named } = await opened(
       "chat-photo-switch",
       undefined,
       undefined,
-      async () => {
-        sends += 1;
-        await Promise.resolve();
-        if (sends === 1) {
-          throw modelErrors.create("model.provider_unavailable");
-        }
-      },
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
       undefined,
       undefined,
-      { models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"] }
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        onAttach: (id) => {
+          if (live.size >= 1) {
+            throw agentErrors.create("agent.too_many_files");
+          }
+          live.add(id);
+        },
+        removeFile: async (_chatId, id) => {
+          live.delete(id);
+          await Promise.resolve();
+        },
+      }
     );
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([
-        new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" }),
-      ]);
-      await Promise.resolve();
-    });
-    await typed("What is this?");
-    await sent();
-    await press(buttonNamed("Edit"));
-    act(() => {
-      seen.chat?.composer.onModel("openai/gpt-5");
-    });
-    await sent();
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
 
     expect({
       bytes: attachedBytes,
       sameKey: attachedWith[0] === attachedWith[1],
       removed: removedFiles,
+      live: [...live],
       named,
     }).toStrictEqual({
       bytes: [400, 1000],
       sameKey: false,
       removed: ["file-1"],
+      live: ["file-2"],
       named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("keeps the superseded ready file ID across a transient retirement failure so retry frees the last slot", async () => {
+    stubDrawing(4032, 3024, 400);
+    const live = new Set<string>();
+    let removes = 0;
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-transient-retire",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      [undefined, droppedUnder()],
+      undefined,
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        onAttach: (id) => {
+          if (live.size >= 1) {
+            throw agentErrors.create("agent.too_many_files");
+          }
+          live.add(id);
+        },
+        removeFile: async (_chatId, id) => {
+          removes += 1;
+          if (removes === 1) {
+            throw droppedUnder();
+          }
+          live.delete(id);
+          await Promise.resolve();
+        },
+      }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+
+    expect({
+      bytes: attachedBytes,
+      removed: removedFiles,
+      live: [...live],
+      named,
+    }).toStrictEqual({
+      bytes: [400, 1000, 1000],
+      removed: ["file-1", "file-1"],
+      live: ["file-3"],
+      named: [["file-1"], ["file-3"]],
+    });
+  });
+
+  it("does not reuse a retired ready file ID when its replacement fails and the person switches back", async () => {
+    stubDrawing(4032, 3024, 400);
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-failed-replace",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      [undefined, internalErrors.create("internal.unexpected")],
+      undefined,
+      { models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"] }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+    await editWithModel("anthropic/claude-sonnet-5-5");
+
+    expect({
+      bytes: attachedBytes,
+      removed: removedFiles,
+      named,
+    }).toStrictEqual({
+      bytes: [400, 1000, 400],
+      removed: ["file-1"],
+      named: [["file-1"], ["file-3"]],
     });
   });
 
@@ -1908,19 +2007,8 @@ describe("a chat's own page", () => {
       undefined,
       { models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"] }
     );
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([
-        new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" }),
-      ]);
-      await Promise.resolve();
-    });
-    await typed("What is this?");
-    await sent();
-    await press(buttonNamed("Edit"));
-    act(() => {
-      seen.chat?.composer.onModel("openai/gpt-5");
-    });
-    await sent();
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
 
     expect({
       bytes: attachedBytes,
@@ -1958,14 +2046,7 @@ describe("a chat's own page", () => {
       undefined,
       { models: ["anthropic/claude-sonnet-5-5"] }
     );
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([
-        new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" }),
-      ]);
-      await Promise.resolve();
-    });
-    await typed("What is this?");
-    await sent();
+    await attachAndSend();
     // Auto-retry ran once (bytes changed 1000 -> 400 under a new key);
     // the second drop leaves Try again, which reuses that key for the same 400 bytes.
     await press(buttonNamed("Try again"));
@@ -1985,30 +2066,16 @@ describe("a chat's own page", () => {
 
   it("reuses a ready scaled photo on an unchanged retry without uploading again or retiring it", async () => {
     stubDrawing(4032, 3024, 400);
-    let sends = 0;
     const { attachedBytes, removedFiles, named } = await opened(
       "chat-photo-retry-same",
       undefined,
       undefined,
-      async () => {
-        sends += 1;
-        await Promise.resolve();
-        if (sends === 1) {
-          throw agentErrors.create("agent.busy");
-        }
-      },
+      failFirstSend(agentErrors.create("agent.busy")),
       undefined,
       undefined,
       { models: ["anthropic/claude-sonnet-5-5"] }
     );
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([
-        new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" }),
-      ]);
-      await Promise.resolve();
-    });
-    await typed("What is this?");
-    await sent();
+    await attachAndSend();
     // Even if decoding fails on the retry, the ready file is reused as is.
     vi.stubGlobal("createImageBitmap", async () => {
       await Promise.reject(new DOMException("No", "InvalidStateError"));
@@ -2029,7 +2096,6 @@ describe("a chat's own page", () => {
   it("never removes a file a sent question already carried when switching models after a lost send answer", async () => {
     stubDrawing(4032, 3024, 400);
     let update: ((next: ChatUpdate) => void) | undefined;
-    let sends = 0;
     const { attachedBytes, removedFiles, named, questions } = await opened(
       "chat-photo-claimed",
       undefined,
@@ -2038,25 +2104,12 @@ describe("a chat's own page", () => {
         update = onUpdate;
         return await Promise.withResolvers<never>().promise;
       },
-      async () => {
-        sends += 1;
-        await Promise.resolve();
-        if (sends === 1) {
-          throw new CoreTimeoutError(5000, { asked: true });
-        }
-      },
+      failFirstSend(new CoreTimeoutError(5000, { asked: true })),
       undefined,
       undefined,
       { models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"] }
     );
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([
-        new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" }),
-      ]);
-      await Promise.resolve();
-    });
-    await typed("What is this?");
-    await sent();
+    await attachAndSend();
     await press(buttonNamed("Edit"));
     // Core actually took the first send and now pushes it carrying file-1.
     act(() => {
@@ -2103,18 +2156,11 @@ describe("a chat's own page", () => {
 
   it("still sends the replacement photo when core refuses retiring the superseded one", async () => {
     stubDrawing(4032, 3024, 400);
-    let sends = 0;
     const { attachedBytes, removedFiles, named } = await opened(
       "chat-photo-retire-refused",
       undefined,
       undefined,
-      async () => {
-        sends += 1;
-        await Promise.resolve();
-        if (sends === 1) {
-          throw modelErrors.create("model.provider_unavailable");
-        }
-      },
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
       undefined,
       undefined,
       {
@@ -2124,19 +2170,8 @@ describe("a chat's own page", () => {
         },
       }
     );
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([
-        new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" }),
-      ]);
-      await Promise.resolve();
-    });
-    await typed("What is this?");
-    await sent();
-    await press(buttonNamed("Edit"));
-    act(() => {
-      seen.chat?.composer.onModel("openai/gpt-5");
-    });
-    await sent();
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
 
     expect({
       bytes: attachedBytes,
@@ -2150,33 +2185,17 @@ describe("a chat's own page", () => {
   });
 
   it("reuses a non-photo file across model switches without attaching twice or retiring it", async () => {
-    let sends = 0;
     const { attachedBytes, removedFiles, named } = await opened(
       "chat-csv-model-switch",
       undefined,
       undefined,
-      async () => {
-        sends += 1;
-        await Promise.resolve();
-        if (sends === 1) {
-          throw modelErrors.create("model.provider_unavailable");
-        }
-      },
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
       undefined,
       undefined,
       { models: ["openai/gpt-5", "anthropic/claude-sonnet-5-5"] }
     );
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([csvFile("rows.csv")]);
-      await Promise.resolve();
-    });
-    await typed("What do these rows say?");
-    await sent();
-    await press(buttonNamed("Edit"));
-    act(() => {
-      seen.chat?.composer.onModel("anthropic/claude-sonnet-5-5");
-    });
-    await sent();
+    await attachAndSend(csvFile("rows.csv"), "What do these rows say?");
+    await editWithModel("anthropic/claude-sonnet-5-5");
 
     expect({
       attaches: attachedBytes.length,

@@ -122,23 +122,35 @@ const problemOf = (file: File): string | undefined => {
 };
 
 /**
+ * Identity of the bytes uploaded for a box file: `"original"` when the
+ * immutable `File` went as-is (so unmodified files need no hashing), or
+ * `"scaled:<sha256>"` when `asRead` produced transformed bytes.
+ */
+type PayloadMark = "original" | `scaled:${string}`;
+
+const payloadMarkOf = async (
+  whole: Uint8Array<ArrayBuffer>,
+  bytes: Uint8Array<ArrayBuffer>
+): Promise<PayloadMark> =>
+  bytes === whole ? "original" : `scaled:${await sha256HexOfBytes(bytes)}`;
+
+/**
  * Where each of the page's box files went, by its ID in the box: the
  * chat, the key it is attached there with (`ChatsApi.attachFile`), the
- * SHA-256 of the bytes that went under that key, whether the question
- * asked a model that scales photos (`scales`) and whether those bytes
- * were scaled (`scaled`), its ID there once core answered, and any
- * earlier unused ready file ID a replacement upload will retire. A send
- * that failed after core took one names it again in the same chat while
- * its payload still fits the next model; one whose answer was lost goes
- * again with the same key only for identical bytes, which core attaches
- * once and checks by SHA-256.
+ * identity of the bytes that went under that key (`payload`), whether
+ * the question asked a model that scales photos (`scales`), its ID there
+ * once core answered, and any earlier unused ready file ID whose
+ * retirement failed transiently (`retire`). A send that failed after
+ * core took one names it again in the same chat while its payload still
+ * fits the next model; one whose answer was lost goes again with the
+ * same key only for identical bytes, which core attaches once and checks
+ * by SHA-256.
  */
 interface AttachedFile {
   chatId: string;
   key: string;
-  sha256: string;
+  payload: PayloadMark;
   scales: boolean;
-  scaled: boolean;
   fileId?: string;
   retire?: string;
 }
@@ -147,6 +159,19 @@ const attachedFiles = new Map<string, AttachedFile>();
 
 /** Where each of the box's files went, by its ID in the box. */
 type Attached = typeof attachedFiles;
+
+/** Shared inputs for attaching a question's carried files to a chat. */
+interface AttachOptions {
+  chatId: string;
+  model: string | undefined;
+  attached: Attached;
+  hold: () => () => void;
+  /** The chat the question starts, which its first file's call makes. */
+  start: ChatStart | undefined;
+  /** Told as each call goes, before its answer: the chat's page may open. */
+  going: () => void;
+  claimed: (fileId: string) => boolean;
+}
 
 /** Whether `fileId` is already carried by a message or queued question core pushed. */
 const isCarried = (
@@ -162,24 +187,31 @@ const isCarried = (
   );
 
 /**
- * Retires an unused ready attachment `fileId` superseded by another upload
- * for the same box file, unless a sent or queued question carries it. Core
- * itself refuses any carried file or one in an active turn; either leaves
- * the replacement send unaffected.
+ * Retires an unused ready attachment `fileId` before a replacement upload
+ * takes its place, unless a sent or queued question carries it. Returns
+ * `true` once it is gone or no longer removable (carried or not found),
+ * and `false` when removal failed transiently so a later retry or discard
+ * can try again without blocking the replacement send.
  */
 const retireUnused = async (
   session: Session,
   chatId: string,
   fileId: string,
   claimed: (id: string) => boolean
-): Promise<void> => {
+): Promise<boolean> => {
   if (claimed(fileId)) {
-    return;
+    return true;
   }
   try {
     await session.chats.removeFile(chatId, fileId);
-  } catch {
-    // Best-effort cleanup: core refuses if claimed or busy, and sweeps stale ones.
+    return true;
+  } catch (error) {
+    // Core refuses a file a question already carried (`agent.file_not_found`)
+    // or one whose chat is gone: stop trying. Ready files aren't swept by
+    // core, so keep the ID on transient failures (e.g. `agent.busy` or a
+    // dropped socket) for the next retry or discard.
+    const code = agentErrors.codeOf(error);
+    return code === "agent.file_not_found" || code === "agent.chat_not_found";
   }
 };
 
@@ -201,25 +233,28 @@ const firstTitleOf = (
   };
 };
 
+/** Whether an unused ready copy fits `willScale` without re-reading the file. */
+const fitsReady = (sameChat: AttachedFile, willScale: boolean): boolean =>
+  sameChat.scales === willScale ||
+  (sameChat.payload === "original" && !willScale);
+
+/** Retires `fileId` if set, returning it only when removal failed transiently. */
+const tryRetire = async (
+  session: Session,
+  chatId: string,
+  fileId: string | undefined,
+  claimed: (id: string) => boolean
+): Promise<string | undefined> =>
+  fileId !== undefined &&
+  !(await retireUnused(session, chatId, fileId, claimed))
+    ? fileId
+    : undefined;
+
 /** Attaches one box file to `chatId`, reusing a ready copy or pending key only when its payload fits. */
 const attachOne = async (
   session: Session,
   { id: boxId, file }: PendingFile,
-  {
-    chatId,
-    model,
-    attached,
-    start,
-    going,
-    claimed,
-  }: {
-    chatId: string;
-    model: string | undefined;
-    attached: Attached;
-    start: ChatStart | undefined;
-    going: () => void;
-    claimed: (fileId: string) => boolean;
-  }
+  { chatId, model, attached, start, going, claimed }: AttachOptions
 ): Promise<string> => {
   const willScale = scalesForModel(model);
   const known = attached.get(boxId);
@@ -227,40 +262,58 @@ const attachOne = async (
   const unused = (id: string | undefined): string | undefined =>
     id !== undefined && !claimed(id) ? id : undefined;
   const ready = unused(sameChat?.fileId);
-  // Same scaling class, or already full size for a model that doesn't scale:
-  // reuse without reading or re-decoding.
+  // Same scaling class, or already the original for a model that doesn't
+  // scale: reuse without reading or re-decoding.
   if (
     sameChat !== undefined &&
     ready !== undefined &&
-    (sameChat.scales === willScale || (!sameChat.scaled && !willScale))
+    fitsReady(sameChat, willScale)
   ) {
+    const stale = unused(sameChat.retire);
+    if (
+      stale !== undefined &&
+      stale !== ready &&
+      (await retireUnused(session, chatId, stale, claimed))
+    ) {
+      const { retire: _retired, ...kept } = sameChat;
+      attached.set(boxId, kept);
+    }
     return ready;
   }
   const whole = new Uint8Array(await file.arrayBuffer());
   const bytes = await asRead(whole, model);
-  const sha256 = await sha256HexOfBytes(bytes);
-  const scaled = bytes !== whole;
+  const payload = await payloadMarkOf(whole, bytes);
   // Switching to a scaling model for a file that doesn't shrink (non-JPEG,
   // small photo, or decode fallback): the ready copy already matches.
-  if (ready !== undefined && sameChat?.sha256 === sha256) {
-    attached.set(boxId, { ...sameChat, scales: willScale, scaled });
+  if (ready !== undefined && sameChat?.payload === payload) {
+    attached.set(boxId, { ...sameChat, scales: willScale });
     return ready;
   }
+  // Retire a superseded unused ready copy before uploading its replacement so
+  // a chat at the 200-file cap has room. Keep the ID in `retire` only if
+  // removal failed transiently, never as a reusable `fileId`.
+  const pendingRetire = await tryRetire(
+    session,
+    chatId,
+    ready ?? unused(sameChat?.retire),
+    claimed
+  );
   // Reuse a pending key only for identical bytes, or core's beginFile
   // refuses the checksum mismatch with agent.invalid_request.
-  const reuseKey =
-    sameChat !== undefined &&
-    sameChat.fileId === undefined &&
-    sameChat.sha256 === sha256;
-  const key = reuseKey ? sameChat.key : crypto.randomUUID();
-  const retire = ready ?? unused(sameChat?.retire);
+  const key =
+    sameChat?.fileId === undefined && sameChat?.payload === payload
+      ? sameChat.key
+      : crypto.randomUUID();
+  const nextRetire = (id?: string) =>
+    pendingRetire !== undefined && pendingRetire !== id
+      ? { retire: pendingRetire }
+      : {};
   attached.set(boxId, {
     chatId,
     key,
-    sha256,
+    payload,
     scales: willScale,
-    scaled,
-    ...(retire === undefined ? {} : { retire }),
+    ...nextRetire(),
   });
   const attaching = session.chats.attachFile(
     chatId,
@@ -273,14 +326,11 @@ const attachOne = async (
   attached.set(boxId, {
     chatId,
     key,
-    sha256,
+    payload,
     scales: willScale,
-    scaled,
     fileId,
+    ...nextRetire(fileId),
   });
-  if (retire !== undefined && retire !== fileId) {
-    await retireUnused(session, chatId, retire, claimed);
-  }
   return fileId;
 };
 
@@ -298,17 +348,7 @@ const attachOne = async (
 const attachAll = async (
   session: Session,
   carried: readonly PendingFile[],
-  options: {
-    chatId: string;
-    model: string | undefined;
-    attached: Attached;
-    hold: () => () => void;
-    /** The chat the question starts, which its first file's call makes. */
-    start: ChatStart | undefined;
-    /** Told as each call goes, before its answer: the chat's page may open. */
-    going: () => void;
-    claimed: (fileId: string) => boolean;
-  }
+  options: AttachOptions
 ): Promise<string[]> => {
   const fileIds: string[] = [];
   const letGo = carried.length > 0 ? options.hold() : undefined;
@@ -757,14 +797,21 @@ export const useAsk = (
     const known = attached.get(id);
     attached.delete(id);
     setFileProblem(undefined);
-    const fileId = known?.fileId ?? known?.retire;
-    if (
-      known !== undefined &&
-      fileId !== undefined &&
-      !(known.chatId === chatId && isCarried(fileId, messages, queued))
-    ) {
+    if (known === undefined) {
+      return;
+    }
+    const ids = [known.fileId, known.retire].filter(
+      (fileId, index, list): fileId is string =>
+        fileId !== undefined &&
+        list.indexOf(fileId) === index &&
+        !(known.chatId === chatId && isCarried(fileId, messages, queued))
+    );
+    if (ids.length > 0) {
       void run(async (session) => {
-        await session.chats.removeFile(known.chatId, fileId);
+        for (const fileId of ids) {
+          // oxlint-disable-next-line no-await-in-loop -- at most two IDs, one chat
+          await session.chats.removeFile(known.chatId, fileId);
+        }
       });
     }
   };
