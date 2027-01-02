@@ -23,6 +23,9 @@ const listOf = (value: unknown): readonly unknown[] =>
 const nameOf = (value: unknown): string =>
   named.safeParse(value).data?.name ?? "";
 
+const columnsOf = (tab: unknown): readonly unknown[] =>
+  listOf(tabParts.safeParse(tab).data?.columns);
+
 /** What a cell holds, before its formula is worked out. */
 const cellText = (cell: unknown): string => {
   const formula = z.object({ formula: z.string() }).safeParse(cell);
@@ -39,35 +42,40 @@ const cellText = (cell: unknown): string => {
 /** `text` on one line that nothing breaks, for a Markdown table: each of its characters only itself. */
 const plain = (text: string): string =>
   text
+    .trimStart()
     .slice(0, cellLength)
     .replace(/\p{Surrogate}$/u, "")
+    .trimEnd()
     .replaceAll(/[!-/:-@[-`{-~]/gu, String.raw`\$&`)
     .replaceAll(/\s+/gu, "\u{A0}");
 
 const line = (cells: readonly string[]): string => `| ${cells.join(" | ")} |`;
 
 /**
- * The newest tab of `tabs` as far as it came; nothing before its columns'
- * names. The last row of one still being written is left out until the next
- * begins: half a number is another number.
+ * The newest tab of `tabs` whose columns' names came, as far as it came;
+ * nothing before there is one. The last row of one still being written is
+ * left out until the next begins: half a number is another number.
  */
 export const sheetComing = (tabs: unknown, whole: boolean): string => {
-  const tab = listOf(tabs).at(-1);
-  const parts = tabParts.safeParse(tab).data;
-  const columns = listOf(parts?.columns).slice(0, columnsShown);
-  if (columns.length === 0) {
+  const all = listOf(tabs);
+  const at = all.findLastIndex((tab) => columnsOf(tab).length > 0);
+  if (at === -1) {
     return "";
   }
-  const name = nameOf(tab);
-  const rows = listOf(parts?.rows);
-  const end = whole ? rows.length : Math.max(0, rows.length - 1);
+  const tab = all[at];
+  const columns = columnsOf(tab).slice(0, columnsShown);
+  const name = plain(nameOf(tab));
+  const rows = listOf(tabParts.safeParse(tab).data?.rows);
+  // One with another after it is written.
+  const end =
+    whole || at < all.length - 1 ? rows.length : Math.max(0, rows.length - 1);
   return [
-    ...(name === "" ? [] : [`**${plain(name)}**`, ""]),
+    ...(name === "" ? [] : [`**${name}**`, ""]),
     line(columns.map((column) => plain(nameOf(column)))),
     line(columns.map(() => "---")),
     ...rows.slice(Math.max(0, end - rowsShown), end).map((row) => {
       const cells = listOf(row);
-      return line(columns.map((_, at) => plain(cellText(cells[at]))));
+      return line(columns.map((_, place) => plain(cellText(cells[place]))));
     }),
   ].join("\n");
 };

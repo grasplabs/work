@@ -415,6 +415,7 @@ describe("work that takes a while, in its chat", () => {
         ({ textContent }) => textContent
       )
     ).toStrictEqual(["What", "Total", "a|b*c*", "=B2*C2"]);
+    expect(coming()?.querySelectorAll("button")).toHaveLength(0);
   });
 
   it("keeps a plan's words while the apps it needs are looked up, until its card is there", async () => {

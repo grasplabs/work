@@ -9,6 +9,9 @@ const rows = Array.from({ length: 2000 }, (_, at) => [at + 1, `€${at}`]);
 const head = String.raw`| No | Price |
 | --- | --- |`;
 
+/** What shows of a tab called `name`. */
+const named = (name: string) => sheetComing([{ name, columns }], false);
+
 describe(sheetComing, () => {
   it("is the columns' names over the newest rows, however many there are, never one still being written", () => {
     expect(sheetComing([{ columns, rows }], false)).toBe(
@@ -25,6 +28,24 @@ describe(sheetComing, () => {
     expect(sheetComing([{ columns: [{ name }] }], false)).toBe(
       `| ${"a".repeat(23)} |\n| --- |`
     );
+  });
+
+  it("stays at the tab before, all of it, until the next has columns", () => {
+    const costs = { name: "Costs", columns, rows: [[1, "€1"]] };
+    const shown = `**Costs**\n\n${head}\n| 1 | €1 |`;
+    expect(sheetComing([costs, {}], false)).toBe(shown);
+    expect(sheetComing([costs, { name: "Ne", columns: [] }], false)).toBe(
+      shown
+    );
+    expect(sheetComing([costs, { columns }], false)).toBe(head);
+  });
+
+  it("has a tab's name bold wherever it is cut off", () => {
+    expect(named(" Costs ")).toBe(`**Costs**\n\n${head}`);
+    expect(named(`${"a".repeat(23)} b`)).toBe(
+      `**${"a".repeat(23)}**\n\n${head}`
+    );
+    expect(named(" ")).toBe(head);
   });
 
   it("takes whatever came so far", () => {
