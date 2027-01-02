@@ -105,7 +105,13 @@ export const useStepCatalog = (
     const settle = async (): Promise<void> => {
       const loaded = await read;
       if (!left && loaded.state === "ready") {
-        setCatalog(loaded.data);
+        // The same one where a later read lists the same: another has every
+        // step on the canvas drawn again.
+        setCatalog((before) =>
+          JSON.stringify([...before]) === JSON.stringify([...loaded.data])
+            ? before
+            : loaded.data
+        );
       }
     };
     void settle();

@@ -51,6 +51,7 @@ import {
   notLoaded,
   nullIfRefused,
   useLastData,
+  useSameRead,
 } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
@@ -1114,6 +1115,9 @@ const WorkflowResourcePage = () => {
   // until the names come.
   const people = useLastData(peopleRead) ?? noPeople;
   const catalog = useStepCatalog(catalogRead);
+  // The canvas draws every step anew for another drawing, though most rereads bring the same.
+  const draft = useSameRead(read.draft);
+  const published = useSameRead(read.published);
   const { identity } = Route.useRouteContext();
   const { workflow } = Route.useParams();
   const { view, section, chat, step, testRun, start } = Route.useSearch();
@@ -1146,9 +1150,11 @@ const WorkflowResourcePage = () => {
           : null
       }
       catalog={catalog}
+      draft={draft}
       handedOver={chat}
       identity={identity}
       names={{ people: people.people, me: identity.userId }}
+      published={published}
       resource={resource.data}
       section={section}
       view={view}

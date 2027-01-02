@@ -28,6 +28,7 @@ import { useSampleWords } from "./sample-fields.tsx";
 import { sampleOf } from "./sample-values.ts";
 import type { SampleDraft, SampleFault } from "./sample-values.ts";
 import { useCalled } from "./test-calls.ts";
+import type { Called } from "./test-calls.ts";
 import { isCertain, showingSteps } from "./test-paths.ts";
 import { stopOf, withStop } from "./test-run.ts";
 import type { On, PastInput, Shown, Tested } from "./test-run.ts";
@@ -39,7 +40,12 @@ import {
   testInputOf,
   testPartsOf,
 } from "./test-samples.ts";
-import type { TestDrafts, TestInput, TypedParts } from "./test-samples.ts";
+import type {
+  TestDrafts,
+  TestInput,
+  TestPart,
+  TypedParts,
+} from "./test-samples.ts";
 import { scopeOf } from "./test-values.ts";
 
 // The state of a draft's test (test-draft.tsx).
@@ -267,6 +273,21 @@ interface OneRun {
   input?: PastInput | undefined;
 }
 
+/**
+ * What a test of the draft is given (`testPartsOf`), read from it again only
+ * once it changed. In a hook of its own and marked: the React Compiler keeps
+ * nothing that a hook is called after while it may still change, nor in a
+ * hook that calls none, and a long workflow read at each render is felt.
+ */
+const useTestParts = (
+  source: string,
+  tasks: readonly DiagramTask[],
+  called: Called
+): readonly TestPart[] => {
+  "use memo";
+  return testPartsOf(source, tasks, called);
+};
+
 /** What the draft's test is given: what each part asks for and holds, kept while the draft is edited, and which of them show. */
 const useSamples = (
   { source }: WorkflowDraft,
@@ -275,7 +296,7 @@ const useSamples = (
 ) => {
   const words = useSampleWords();
   const { called, reading } = useCalled(source, tasks, wanted);
-  const parts = testPartsOf(source, tasks, called);
+  const parts = useTestParts(source, tasks, called);
   const [typed, setTyped] = useState<TypedParts>();
   const fitted = fittedDrafts(parts, typed, words);
   const drafts =

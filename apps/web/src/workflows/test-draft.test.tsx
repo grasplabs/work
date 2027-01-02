@@ -942,6 +942,27 @@ describe("testing a draft from its canvas", () => {
     });
   });
 
+  it("reads the draft again once it is edited, and not for what is typed in its samples", async () => {
+    const { edit } = await opened({ result: null });
+    await press("Test");
+    const parsed = vi.spyOn(JSON, "parse");
+    /** How often the draft's text was read since last asked. */
+    const reads = (source: string): number => {
+      const times = parsed.mock.calls.filter(([text]) => text === source);
+      parsed.mockClear();
+      return times.length;
+    };
+    await type("Message", "Is it there yet?");
+    const typed = reads(draftOf(4, ["reply"]).source);
+    const next = draftOf(5, ["reply", "language"]);
+    await edit(next);
+
+    expect({ typed, edited: reads(next.source) > 0 }).toStrictEqual({
+      typed: 0,
+      edited: true,
+    });
+  });
+
   it("keeps a number as it is typed, says beside it what is wrong as the test starts, and starts afresh only once it is no number any more", async () => {
     const { started, edit } = await opened(
       { result: null },

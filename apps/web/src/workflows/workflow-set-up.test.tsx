@@ -7,6 +7,7 @@ import type {
   ChatUpdate,
   ChatWork,
 } from "@grasp-os/shared/chat";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { DraftRead } from "@grasp-os/shared/drafts";
 import {
@@ -17,7 +18,12 @@ import {
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
+  DiagramTask,
+  WorkflowDiagram,
+} from "@grasp-os/shared/workflow-diagrams";
+import type {
   WorkflowDraft,
+  WorkflowPublishedDiagram,
   WorkflowResource,
   WorkflowResourceVersion,
   WorkflowVersionBinding,
@@ -375,6 +381,8 @@ const opened = async ({
   edit,
   uses,
   waiting = [],
+  published = () => null,
+  catalog,
 }: {
   role?: WorkflowResource["role"];
   watch: Watch;
@@ -388,7 +396,11 @@ const opened = async ({
   uses?: () => BindingApproval[];
   /** The answers its runs wait for from the reader. */
   waiting?: DecisionView[];
-}): Promise<void> => {
+  /** Its live version drawn, as core has it now. */
+  published?: () => WorkflowPublishedDiagram | null;
+  /** What the catalog lists, as core has it now; refused unless given. */
+  catalog?: () => CatalogEntry[];
+}) => {
   let title: string | null = null;
   const known = {
     workflowResources: {
@@ -410,7 +422,7 @@ const opened = async ({
         role === "builder"
           ? await Promise.resolve(definition())
           : await refused(),
-      published: async () => await Promise.resolve(null),
+      published: async () => await Promise.resolve(published()),
       edit,
       members: {
         list: async () =>
@@ -429,6 +441,12 @@ const opened = async ({
                 ]
           ),
       },
+    },
+    connections: {
+      catalog:
+        catalog === undefined
+          ? undefined
+          : async () => await Promise.resolve({ entries: catalog() }),
     },
     versions: {
       list: async () =>
@@ -516,6 +534,15 @@ const opened = async ({
     await router.load();
   });
   await settled();
+  return {
+    /** Reads the page again, as a change made on it or beside it does. */
+    readAgain: async () => {
+      await acted(async () => {
+        await router.invalidate();
+      });
+      await settled();
+    },
+  };
 };
 
 /** Whether the page says `text`, in an element of its own. */
@@ -962,6 +989,140 @@ const escape = async (): Promise<void> => {
   });
   await settled();
 };
+
+/** Two steps as core draws them, and which of them the page drew since last asked. */
+const mailSteps = () => {
+  const drawnNow = new Map<string, number>();
+  let reads = 0;
+  return {
+    /** The steps as a read brings them, the second called `label`. */
+    diagram: (label: string): WorkflowDiagram => {
+      reads += 1;
+      const read = reads;
+      return {
+        tasks: ["Read the mail", label].map((each, index) =>
+          // Read as its card is drawn, and not by what compares two reads.
+          Object.defineProperty<DiagramTask>(
+            {
+              id: `step-${String(index)}`,
+              pointer: `/steps/${String(index)}`,
+              kind: "call",
+              label: each,
+              detail: null,
+              guarded: false,
+              app: { kind: "connection", source: "native", id: "mail" },
+              scopes: [],
+            },
+            "guarded",
+            {
+              enumerable: false,
+              get: () => {
+                drawnNow.set(each, read);
+                return false;
+              },
+            }
+          )
+        ),
+      };
+    },
+    /** Each step drawn, by its name, and whether it was from the last read. */
+    drawn: (): Record<string, boolean> => {
+      const these = Object.fromEntries(
+        [...drawnNow].map(([name, read]) => [name, read === reads])
+      );
+      drawnNow.clear();
+      return these;
+    },
+  };
+};
+
+/** The catalog, which lists the app both steps act in as `name`. */
+const catalogWith = (name: string): CatalogEntry[] => [
+  {
+    source: "native",
+    id: "mail",
+    name,
+    categories: [],
+    toolCount: 2,
+    logo: null,
+    group: "Other",
+    auth: "managed",
+  },
+];
+
+/** What each step on the canvas says: its name, then its app, or its kind without one. */
+const onSteps = (): string[] =>
+  [...document.querySelectorAll("li [data-slot='workflow-canvas-step']")].map(
+    (each) => wordsOf(each)
+  );
+
+describe("a workflow's canvas as its page is read again", () => {
+  beforeEach(begin);
+  afterEach(finish);
+
+  it("draws no step again for a read that says the same, and its steps and their app as they now are for one that doesn't", async () => {
+    const steps = mailSteps();
+    const { watch } = watchSending(update());
+    const now = { version: 1, label: "Send the answer", app: "Mail" };
+    const { readAgain } = await opened({
+      role: "user",
+      watch,
+      live: 1,
+      published: () => ({
+        version: now.version,
+        diagram: steps.diagram(now.label),
+      }),
+      catalog: () => catalogWith(now.app),
+    });
+    const first = { drawn: steps.drawn(), says: onSteps() };
+    await readAgain();
+    const same = { drawn: steps.drawn(), says: onSteps() };
+    // Another version goes live, then the app is called otherwise.
+    now.version = 2;
+    now.label = "Send it to Ada";
+    await readAgain();
+    const published = onSteps();
+    now.app = "Post";
+    await readAgain();
+
+    expect({ first, same, published, renamed: onSteps() }).toStrictEqual({
+      first: {
+        drawn: { "Read the mail": true, "Send the answer": true },
+        says: ["Read the mailMail", "Send the answerMail"],
+      },
+      same: { drawn: {}, says: ["Read the mailMail", "Send the answerMail"] },
+      published: ["Read the mailMail", "Send it to AdaMail"],
+      renamed: ["Read the mailPost", "Send it to AdaPost"],
+    });
+  });
+
+  it("keeps its builder the drawing it has for a read that says the same, and shows what someone else wrote", async () => {
+    await loadExpressionParser();
+    const steps = mailSteps();
+    const { watch } = watchSending(update());
+    const now = { revision: 1, label: "Send the answer" };
+    const { readAgain } = await opened({
+      watch,
+      shared: () => sharedAt(now.revision),
+      definition: () => ({
+        ...definitionAt(now.revision, true),
+        diagram: steps.diagram(now.label),
+      }),
+    });
+    const first = steps.drawn();
+    await readAgain();
+    const same = Object.values(steps.drawn()).includes(true);
+    now.revision = 2;
+    now.label = "Send it to Ada";
+    await readAgain();
+
+    expect({ first, same, written: onSteps() }).toStrictEqual({
+      first: { "Read the mail": true, "Send the answer": true },
+      same: false,
+      written: ["Read the mailDo", "Send it to AdaDo"],
+    });
+  });
+});
 
 describe("a published workflow's page, to its builder", () => {
   beforeEach(begin);
