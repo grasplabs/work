@@ -1925,8 +1925,10 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("keeps the superseded ready file ID across a transient retirement failure so retry frees the last slot", async () => {
+  it("holds the replacement upload when retirement fails transiently, even with room, and retries on reconnect or Try again", async () => {
     stubDrawing(4032, 3024, 400);
+    // Room in the chat, so if retirement's error were swallowed the replacement
+    // would upload immediately and strand file-1 once send succeeded.
     const live = new Set<string>();
     let removes = 0;
     const { attachedBytes, removedFiles, named } = await opened(
@@ -1934,7 +1936,112 @@ describe("a chat's own page", () => {
       undefined,
       undefined,
       failFirstSend(modelErrors.create("model.provider_unavailable")),
-      [undefined, droppedUnder()],
+      undefined,
+      undefined,
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        onAttach: (id) => {
+          live.add(id);
+        },
+        removeFile: async (_chatId, id) => {
+          removes += 1;
+          if (removes === 1) {
+            throw agentErrors.create("agent.busy");
+          }
+          live.delete(id);
+          await Promise.resolve();
+        },
+      }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+    const afterFailedRemove = {
+      bytes: [...attachedBytes],
+      removed: [...removedFiles],
+      live: [...live],
+      named: [...named],
+    };
+    await press(buttonNamed("Try again"));
+
+    expect({
+      afterFailedRemove,
+      bytes: attachedBytes,
+      removed: removedFiles,
+      live: [...live],
+      named,
+    }).toStrictEqual({
+      afterFailedRemove: {
+        bytes: [400],
+        removed: ["file-1"],
+        live: ["file-1"],
+        named: [["file-1"]],
+      },
+      bytes: [400, 1000],
+      removed: ["file-1", "file-1"],
+      live: ["file-2"],
+      named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("never reuses a superseded ready file when removal succeeded on core but its answer was lost and the person switches back", async () => {
+    stubDrawing(4032, 3024, 400);
+    const live = new Set<string>();
+    let removes = 0;
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-lost-remove",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      undefined,
+      undefined,
+      {
+        models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
+        onAttach: (id) => {
+          live.add(id);
+        },
+        removeFile: async (_chatId, id) => {
+          removes += 1;
+          if (!live.has(id)) {
+            throw agentErrors.create("agent.file_not_found");
+          }
+          live.delete(id);
+          if (removes === 1) {
+            throw new CoreTimeoutError(5000, { asked: true });
+          }
+          await Promise.resolve();
+        },
+      }
+    );
+    await attachAndSend();
+    await editWithModel("openai/gpt-5");
+    const afterLostRemove = [...attachedBytes];
+    await editWithModel("anthropic/claude-sonnet-5-5");
+
+    expect({
+      afterLostRemove,
+      bytes: attachedBytes,
+      removed: removedFiles,
+      live: [...live],
+      named,
+    }).toStrictEqual({
+      afterLostRemove: [400],
+      bytes: [400, 400],
+      removed: ["file-1", "file-1"],
+      live: ["file-2"],
+      named: [["file-1"], ["file-2"]],
+    });
+  });
+
+  it("retries a dropped retirement on the next connection without racing the replacement upload", async () => {
+    stubDrawing(4032, 3024, 400);
+    const live = new Set<string>();
+    let removes = 0;
+    const { attachedBytes, removedFiles, named } = await opened(
+      "chat-photo-dropped-retire",
+      undefined,
+      undefined,
+      failFirstSend(modelErrors.create("model.provider_unavailable")),
+      undefined,
       undefined,
       {
         models: ["anthropic/claude-sonnet-5-5", "openai/gpt-5"],
@@ -1963,10 +2070,10 @@ describe("a chat's own page", () => {
       live: [...live],
       named,
     }).toStrictEqual({
-      bytes: [400, 1000, 1000],
+      bytes: [400, 1000],
       removed: ["file-1", "file-1"],
-      live: ["file-3"],
-      named: [["file-1"], ["file-3"]],
+      live: ["file-2"],
+      named: [["file-1"], ["file-2"]],
     });
   });
 
