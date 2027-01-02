@@ -479,30 +479,75 @@ const deltaTimeMs = 8000;
 const deltaSourcesMax = 12;
 
 /**
- * Whether the next page of each of the Brain's sources of `syncTypes` on
- * `connIds` is one of its listing from the start (`syncPositionOf`).
+ * Preflight for `syncBrainDelta` with `listing`: checks only active personal
+ * Brain sync sources the Brain may read, belonging to `ownerUserId` and not
+ * being erased. Answers `notListing` when none exist or any is not on its
+ * listing from the start (`syncPositionOf`), `paused` when any matching source
+ * or its connection is already paused or rate limited, and `listing` otherwise.
  */
-const allListing = async (
+const listingState = async (
   env: Env,
-  connIds: readonly string[],
-  syncTypes: readonly string[],
-  now: number
-): Promise<boolean> => {
-  const named = await drizzle(env.DB)
-    .select()
+  {
+    ownerUserId,
+    connIds,
+    syncTypes,
+    now,
+  }: {
+    ownerUserId: string;
+    connIds: readonly string[];
+    syncTypes: readonly string[];
+    now: number;
+  }
+): Promise<{
+  state: "listing" | "paused" | "notListing";
+  behind: string[];
+}> => {
+  const sources = await drizzle(env.DB)
+    .select({
+      source: eventSources,
+      pausedUntil: connectionTokens.pausedUntil,
+    })
     .from(eventSources)
+    .innerJoin(connections, eq(connections.id, eventSources.connectionId))
+    .leftJoin(
+      connectionTokens,
+      eq(connectionTokens.connectionId, eventSources.connectionId)
+    )
     .where(
       and(
         eq(eventSources.consumer, "brain"),
         among(eventSources.connectionId, connIds),
         among(eventSources.type, syncTypes),
-        isSyncSql()
+        isSyncSql(),
+        consumerMayRead("brain", sourceAtSql),
+        eq(connections.status, "active"),
+        eq(connections.scope, "personal"),
+        eq(connections.ownerUserId, ownerUserId),
+        not(connectionOwnerErased())
       )
     );
+  const behind = [...new Set(sources.map(({ source }) => source.connectionId))];
+  if (sources.length === 0) {
+    return { state: "notListing", behind };
+  }
+  if (
+    sources.some(
+      ({ source, pausedUntil }) =>
+        (pausedUntil !== null && pausedUntil.getTime() > now) ||
+        source.limitedSince !== null
+    )
+  ) {
+    return { state: "paused", behind };
+  }
   const positions = await Promise.all(
-    named.map(async (source) => await syncPositionOf(env, source, now))
+    sources.map(async ({ source }) => await syncPositionOf(env, source, now))
   );
-  return positions.every(({ stream }) => stream === "listing");
+  return {
+    state: positions.every(({ stream }) => stream === "listing")
+      ? "listing"
+      : "notListing",
+    behind,
+  };
 };
 
 /**
@@ -518,7 +563,8 @@ const allListing = async (
  * needs them to sign in again, as nothing of it can be read. One read to its
  * end within the last `pollIntervalMs` is not behind, whoever read it.
  * Asked for listings alone (`listing`), it reads, wakes and returns nothing
- * unless each source named goes on with one. Says whether a read was rate
+ * unless an eligible source named is on one and none is already paused or
+ * rate limited (`notListing` or `paused`). Says whether a read was rate
  * limited (`limited`).
  */
 export const syncBrainDelta = async (
@@ -537,11 +583,30 @@ export const syncBrainDelta = async (
   }
   const db = drizzle(env.DB);
   const now = Date.now();
-  if (
-    named.listing === true &&
-    !(await allListing(env, connIds, syncTypes, now))
-  ) {
-    return { polled: 0, pages: [], behind: connIds, notListing: true };
+  if (named.listing === true) {
+    const preflight = await listingState(env, {
+      ownerUserId: named.ownerUserId,
+      connIds,
+      syncTypes,
+      now,
+    });
+    if (preflight.state === "notListing") {
+      return {
+        polled: 0,
+        pages: [],
+        behind: preflight.behind,
+        notListing: true,
+      };
+    }
+    if (preflight.state === "paused") {
+      return {
+        polled: 0,
+        pages: [],
+        behind: preflight.behind,
+        limited: true,
+        paused: true,
+      };
+    }
   }
   const activePersonalOwner = sql`EXISTS (SELECT 1 FROM ${connections}
     WHERE ${connections.id} = ${eventSources.connectionId}

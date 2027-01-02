@@ -115,8 +115,14 @@ export const readOnDriveListings = async (
       left -= 1;
       continue;
     }
-    // Its daily relist, which connect leaves to the next run: no page was read.
+    // Its daily relist, or a source gone since: connect read no page.
     if (next.notListing === true) {
+      continue;
+    }
+    // Already paused or rate limited before polling: no page was read, and
+    // no other drive of this connector is asked.
+    if (next.paused === true) {
+      limited.add(connector);
       continue;
     }
     left -= 1;

@@ -173,8 +173,16 @@ export interface BrainDeltaResult {
   pages: OutboxedConnectorEvent[];
   /** The connections of which not everything new was read just now. */
   behind: string[];
-  /** That nothing was asked of a vendor: listings alone were wanted (`listing`), and a source named isn't on one. */
+  /**
+   * That nothing was asked of a vendor: listings alone were wanted (`listing`),
+   * and no eligible source named is on one, or one named isn't.
+   */
   notListing?: true;
+  /**
+   * That nothing was asked of a vendor: listings alone were wanted (`listing`),
+   * and a named source or its connection is already paused or rate limited.
+   */
+  paused?: true;
   /** Whether a vendor, or a connection's pause, had a read wait: it asks to be called less. */
   limited?: boolean;
 }

@@ -2261,6 +2261,149 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("declines a listing read for a removed, foreign, shared or erased source without touching its index", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const colleague = {
+      ...owner,
+      userId: "user-colleague-listing",
+      email: "colleague-listing@acme.test",
+    };
+    const erasedUser = {
+      ...owner,
+      userId: "user-erased-listing",
+      email: "erased-listing@acme.test",
+    };
+    const removed = await connected("personal", owner, "removed-key");
+    const otherPersonal = await connected("personal", colleague, "other-key");
+    const shared = await connected("shared", owner, "shared-listing-key");
+    const erased = await connected("personal", erasedUser, "erased-key");
+    await pickSites(shared, ["s1"]);
+    await runs(removed, 1);
+    await runs(otherPersonal, 1);
+    await runs(erased, 1);
+    await syncBrain([otherPersonal, shared, erased]);
+    const now = Date.now();
+    // Pausing another person's connection must never surface as a pause for owner.
+    await env.DB.prepare(
+      "INSERT INTO connection_tokens (connection_id, sealed, access_expires_at, generation, updated_at, paused_until) VALUES (?, '', ?, 0, ?, ?) ON CONFLICT (connection_id) DO UPDATE SET paused_until = excluded.paused_until"
+    )
+      .bind(otherPersonal, now + 60_000, now, now + 60_000)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO erased_people (user_id, began_at) VALUES (?, ?)"
+    )
+      .bind(erasedUser.userId, now)
+      .run();
+
+    let standingCalls = 0;
+    const api = steeredIndexes({
+      standing: async (own, args) => {
+        standingCalls += 1;
+        return await own(...args);
+      },
+    });
+    const ask = async (
+      ownerUserId: string,
+      connectionId: string,
+      sync: string
+    ) =>
+      await api.syncBrainDelta({
+        ownerUserId,
+        connections: [connectionId],
+        syncs: [sync],
+        listing: true,
+      });
+
+    const [whenRemoved, whenOther, whenShared, whenErased] = await Promise.all([
+      ask(owner.userId, removed, notes),
+      ask(owner.userId, otherPersonal, notes),
+      ask(owner.userId, shared, "sample-places/brain-sites"),
+      ask(erasedUser.userId, erased, notes),
+    ]);
+    const expected = { polled: 0, pages: [], behind: [], notListing: true };
+    expect({
+      standingCalls,
+      whenRemoved,
+      whenOther,
+      whenShared,
+      whenErased,
+    }).toStrictEqual({
+      standingCalls: 0,
+      whenRemoved: expected,
+      whenOther: expected,
+      whenShared: expected,
+      whenErased: expected,
+    });
+  });
+
+  it("reports a connection paused between passes in a listing read without asking the vendor", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    await clearOfRelists(personal);
+    await runs(personal, 1);
+    const now = Date.now();
+    await env.DB.prepare(
+      "INSERT INTO connection_tokens (connection_id, sealed, access_expires_at, generation, updated_at, paused_until) VALUES (?, '', ?, 0, ?, ?) ON CONFLICT (connection_id) DO UPDATE SET paused_until = excluded.paused_until"
+    )
+      .bind(personal, now + 60_000, now, now + 60_000)
+      .run();
+
+    const before = sent.length;
+    const whilePaused = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal],
+      syncs: [notes],
+      listing: true,
+    });
+    const sentWhilePaused = sent.length - before;
+
+    // Once the pause expires, the listing reads on normally.
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET paused_until = ? WHERE connection_id = ?"
+    )
+      .bind(now - 1000, personal)
+      .run();
+    const afterPause = await exports.default.syncBrainDelta({
+      ownerUserId: owner.userId,
+      connections: [personal],
+      syncs: [notes],
+      listing: true,
+    });
+    await exports.default.ackBrainPages({
+      done: idsOf(afterPause.pages),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+
+    expect({
+      sentWhilePaused,
+      whilePaused,
+      afterPause: {
+        polled: afterPause.polled,
+        parts: partsOf(afterPause.pages),
+        paused: afterPause.paused,
+        limited: afterPause.limited,
+      },
+    }).toStrictEqual({
+      sentWhilePaused: 0,
+      whilePaused: {
+        polled: 0,
+        pages: [],
+        behind: [personal],
+        limited: true,
+        paused: true,
+      },
+      afterPause: {
+        polled: 1,
+        parts: [["listing", false, ["n3"], []]],
+        paused: undefined,
+        limited: undefined,
+      },
+    });
+  });
+
   it("answers where each source of the Brain's stands in one call, its failures, its connection to connect again, rate limit, next read and last whole one, of the connections asked for alone, never what the app said, nor a workflow's source or a disconnected connection's", async () => {
     const began = Date.now();
     vi.useFakeTimers({ toFake: ["Date"], now: began });

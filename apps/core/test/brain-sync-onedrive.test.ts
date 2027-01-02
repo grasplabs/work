@@ -30,6 +30,7 @@ import {
   setUpTime,
   sharePointHolds,
 } from "./brain-sync-world.ts";
+import { pause } from "./connection-pause.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -310,6 +311,122 @@ describe("personal OneDrive through Microsoft Graph", () => {
       }
     );
     expect(asked).toStrictEqual(["first", "google"]);
+  });
+
+  it(
+    "holds back another OneDrive when the first is paused between passes",
+    setUpTime,
+    async () => {
+      const first = await newDriveOf(30);
+      const second = await newDriveOf(30);
+      const asked: string[] = [];
+      await runOnce(
+        first,
+        connectWith({
+          syncBrainDelta: async (request) => {
+            asked.push(...request.connections);
+            if (asked.length === 1 && request.connections[0] !== undefined) {
+              await pause(request.connections[0], Date.now() + 60_000);
+            }
+            return await env.CONNECT.syncBrainDelta(request);
+          },
+        })
+      );
+      const held = [await heldOf(first), await heldOf(second)];
+      expect({
+        asked: asked.length,
+        held: held.map(({ length }) => length),
+      }).toStrictEqual({ asked: 1, held: [12, 12] });
+    }
+  );
+
+  it("lets an unrelated provider use an unspent slot after a confirmed skip or pause, never after an unconfirmed zero-poll failure", async () => {
+    const run = async (
+      applied: ReturnType<typeof pageOf>[],
+      answer: (connectionId: string) => {
+        polled: number;
+        pages: [];
+        behind: string[];
+        notListing?: true;
+        paused?: true;
+        limited?: boolean;
+      }
+    ) => {
+      const asked: string[] = [];
+      await readOnDriveListings(
+        connectWith({
+          syncBrainDelta: async ({ connections }) => {
+            const id = connections[0] ?? "";
+            asked.push(id);
+            return await Promise.resolve(answer(id));
+          },
+        }),
+        drizzle(env.DB),
+        { left: 100 },
+        "lease",
+        {
+          named: new Set(),
+          personal: new Map(),
+          erasable: new Set(),
+          // One page left of the run's five.
+          polled: {
+            all: true,
+            limited: [],
+            listings: { "microsoft-365/drive": 4 },
+          },
+        },
+        { applied, began: Date.now() }
+      );
+      return asked;
+    };
+
+    const google = {
+      ...pageOf("google-workspace/drive", "ann"),
+      connectionId: "google",
+    };
+    const afterPause = await run(
+      [
+        { ...pageOf("microsoft-365/drive", "ann"), connectionId: "paused" },
+        { ...pageOf("microsoft-365/drive", "bob"), connectionId: "other-ms" },
+        google,
+      ],
+      (id) =>
+        id === "paused"
+          ? {
+              polled: 0,
+              pages: [],
+              behind: [id],
+              limited: true,
+              paused: true,
+            }
+          : { polled: 1, pages: [], behind: [] }
+    );
+    const afterGone = await run(
+      [
+        { ...pageOf("microsoft-365/drive", "ann"), connectionId: "gone" },
+        google,
+      ],
+      (id) =>
+        id === "gone"
+          ? { polled: 0, pages: [], behind: [], notListing: true }
+          : { polled: 1, pages: [], behind: [] }
+    );
+    const afterUnconfirmed = await run(
+      [
+        { ...pageOf("microsoft-365/drive", "ann"), connectionId: "failed" },
+        google,
+      ],
+      (id) =>
+        id === "failed"
+          ? { polled: 0, pages: [], behind: [id] }
+          : { polled: 1, pages: [], behind: [] }
+    );
+
+    expect({ afterPause, afterGone, afterUnconfirmed }).toStrictEqual({
+      afterPause: ["paused", "google"],
+      afterGone: ["gone", "google"],
+      afterUnconfirmed: ["failed"],
+    });
   });
 
   it(
