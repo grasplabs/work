@@ -33,7 +33,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Await, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 import type { ReactNode } from "react";
 
 import { AddConnector } from "../connections/add-connector.tsx";
@@ -691,12 +691,27 @@ const AddMenu = ({ onRequest }: { onRequest: () => void }) => {
   );
 };
 
+/**
+ * The search the list shows: what is `typed`, once the box shows that, as
+ * every letter draws up to `step` rows, which would hold up the next one.
+ * Never an old search in another kind, though: opening one, or going back,
+ * shows it at once.
+ */
+const useListed = (
+  typed: string | undefined,
+  group: ConnectorsSearch["group"]
+): string | undefined => {
+  const lastTyped = useDeferredValue(typed);
+  const lastGroup = useDeferredValue(group);
+  return lastGroup === group ? lastTyped : typed;
+};
+
 const Connectors = () => {
   const { catalog, connections, known, requests, toRevoke, uses } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const {
-    q,
+    q: typed,
     group,
     show,
     connectionError,
@@ -704,6 +719,7 @@ const Connectors = () => {
     connection,
     approval,
   } = Route.useSearch();
+  const q = useListed(typed, group);
   const { t, i18n } = useLingui();
   const listed = connections.state === "ready" ? connections.data : undefined;
   const connectors = connectorsOf(
@@ -776,7 +792,7 @@ const Connectors = () => {
               <div {...stylex.props(overviewStyles.actions)}>
                 {/* Before the search, so nothing moves as it arrives. */}
                 <RequestedConnectors requests={requests} />
-                <Search q={q} />
+                <Search q={typed} />
                 {isAdmin(identity.role) ? (
                   <AddMenu
                     onRequest={() => {

@@ -36,7 +36,13 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 
 import { Route } from "../routes/_shell.connectors.$connector.tsx";
 import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
@@ -414,6 +420,9 @@ let root: Root | undefined;
 /** Goes to `href` in the page drawn last, as a link does. */
 let goTo: ((href: string) => Promise<void>) | undefined;
 
+/** Goes to `href` in the page drawn last, with React left to its own time. */
+let moveTo: ((href: string) => Promise<void>) | undefined;
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -742,7 +751,31 @@ const shown = async (
     });
     await settled();
   };
+  moveTo = async (href) => {
+    const was: unknown = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
+    try {
+      await router.navigate({ href });
+    } finally {
+      Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", was);
+    }
+  };
   return disconnected;
+};
+
+/** Types `text` in `box` as one key does, with React left to its own time. */
+const typeIn = (box: HTMLInputElement, text: string): void => {
+  const was: unknown = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
+  try {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  } finally {
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", was);
+  }
 };
 
 /** The part of the page that lists the access to remove by hand, if it shows. */
@@ -799,6 +832,7 @@ const unmounted = (): void => {
   });
   root = undefined;
   goTo = undefined;
+  moveTo = undefined;
   document.body.innerHTML = "";
   Reflect.deleteProperty(document, "visibilityState");
   brainKept.sources = [];
@@ -1696,6 +1730,75 @@ describe("the Connectors pages, back from a sign-in", () => {
       },
       pillsLeft: { sections: ["Chat"], nothing: false },
       searched: ["Search results"],
+    });
+  });
+
+  it("keeps each letter of a search in the box at once and lists what it finds once for letters typed in a row, never by the last search in another kind", async () => {
+    await shown("/connectors", [], person(), kindsCatalog);
+    const box = document.querySelector<HTMLInputElement>(
+      "input[aria-label='Search connectors']"
+    );
+    const count = document.querySelector("output");
+    if (box === null || count === null) {
+      throw new Error("No search on the page");
+    }
+    /** What a screen reader hears, in turn: how many the list shows. */
+    const said: string[] = [];
+    const heard = new MutationObserver(() => {
+      said.push(count.textContent);
+    });
+    heard.observe(count, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    onTestFinished(() => {
+      heard.disconnect();
+    });
+    const inBox: string[] = [];
+    for (const typed of ["p", "pi", "pip", "pipe"]) {
+      typeIn(box, typed);
+      // The address follows, with no time left to draw the list before the next letter.
+      for (let turn = 0; turn < 50; turn += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one turn after another
+        await Promise.resolve();
+      }
+      inBox.push(box.value);
+    }
+    await settled();
+    const found = { said: [...said], sections: sections() };
+    said.length = 0;
+    await goTo?.("/connectors?group=Chat");
+
+    expect({
+      inBox,
+      found,
+      kind: { said, sections: sections(), box: box.value },
+    }).toStrictEqual({
+      inBox: ["p", "pi", "pip", "pipe"],
+      found: { said: ["1 connector shown"], sections: ["Search results"] },
+      kind: { said: [""], sections: ["Chat"], box: "" },
+    });
+  });
+
+  it("updates the search box at once when the address changes within the same kind, before the list catches up", async () => {
+    await shown("/connectors?q=pipe", [], person(), kindsCatalog);
+    const box = document.querySelector<HTMLInputElement>(
+      "input[aria-label='Search connectors']"
+    );
+    if (box === null) {
+      throw new Error("No search on the page");
+    }
+    await moveTo?.("/connectors");
+    const atOnce = { box: box.value, sections: sections() };
+    await settled();
+
+    expect({
+      atOnce,
+      after: { box: box.value, sections: sections() },
+    }).toStrictEqual({
+      atOnce: { box: "", sections: ["Search results"] },
+      after: { box: "", sections: ["Chat", "More connectors"] },
     });
   });
 
