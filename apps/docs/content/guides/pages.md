@@ -81,6 +81,8 @@ export const Route = createFileRoute("/tasks/$taskId")({
 });
 ```
 
+When a list can show hundreds of rows with buttons or other controls, give each row its own component. Pass the record and a shared handler that takes the record's ID (`<TaskRow key={task._id} onComplete={completeTask} task={task} />`). This lets React reuse controls whose inputs stay the same. Passing a new function, object or array on every update can make a control render again. For short lists, inline rows in `.map()` are fine.
+
 For growing lists, pair a paginated query with `usePaginatedQuery(ref, args, { initialPageSize })`. It subscribes to each loaded page independently so inserts, updates, and deletes never duplicate or drop items across page boundaries, and exposes `items`, `hasMore`, `isLoading`, and `loadMore`.
 
 ## Run mutations and actions
