@@ -220,7 +220,10 @@ const AnswerAfter = ({
       : [{ callId, rename: result.rename }];
   });
   const { appPlan } = reply;
+  // Its place is there before its card is (`proposing`), which then stands at
+  // once where its words were.
   if (
+    reply.proposing === undefined &&
     reply.secretRequest === undefined &&
     reply.planned === undefined &&
     reply.soul === undefined &&
