@@ -329,123 +329,149 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("stops core's upload before the last chunk of a module whose bytes aren't the release's, doesn't retry it, and still lets the client roll back past the migration it never ran", async () => {
-    const live = await importRelease();
-    const { account, clientId } = await liveClient(live);
-    // A release with a new Durable Object migration, which core never runs.
-    const manifest = await importRelease(
-      { notes: "feat(core): new class", core: "export default { core: 9 };" },
-      (entry) => ({
-        ...entry,
-        durableObjectMigrations: [
-          ...entry.durableObjectMigrations,
-          { tag: "v2", new_sqlite_classes: ["Extra"] },
-        ],
-      })
-    );
-    const [module] = manifest.workers.core?.modules ?? [];
-    if (module === undefined) {
-      throw new Error("The test release's core has no module");
-    }
-    // The module in R2 changed since the import: its size the same, its
-    // bytes reversed, read in three chunks.
-    const stored = await env.RELEASES.get(module.r2Key);
-    const bytes = new Uint8Array(
-      (await stored?.arrayBuffer()) ?? []
-    ).toReversed();
-    const third = Math.ceil(bytes.length / 3);
-    const chunks = [0, 1, 2].map((index) =>
-      bytes.slice(index * third, (index + 1) * third)
-    );
-    const store: ReleaseStore = {
-      get: async (...args: Parameters<R2Bucket["get"]>) => {
-        const object = await env.RELEASES.get(...args);
-        if (object === null || args[0] !== module.r2Key) {
-          return object;
-        }
-        await object.body.cancel();
-        return withBody(
-          object,
-          new ReadableStream({
-            start: (controller) => {
-              for (const chunk of chunks) {
-                controller.enqueue(chunk);
-              }
-              controller.close();
-            },
-          }),
-          () => {
-            throw new Error("Read whole");
-          }
-        );
-      },
-      list: async (...args: Parameters<R2Bucket["list"]>) =>
-        await env.RELEASES.list(...args),
-    };
-    // What core's upload sent before it stopped.
-    const sent: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const request = new Request(input, init);
-      if (request.method !== "PUT" || !request.url.endsWith("-core")) {
-        return await cloudflare.fetch(request);
-      }
-      let text = "";
-      try {
-        for await (const chunk of request.body?.pipeThrough(
-          new TextDecoderStream()
-        ) ?? []) {
-          text += chunk;
-        }
-      } finally {
-        sent.push(text);
-      }
-      return await cloudflare.fetch(request.url, {
-        method: request.method,
-        headers: request.headers,
-        body: text,
-      });
-    });
-    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
-      releaseId: manifest.releaseId,
-    });
-
-    const failure = await failing(await attempt(clientId), {
-      ...context,
-      store,
-    });
-
-    const decoder = new TextDecoder();
-    const [first = "", second = "", last = ""] = chunks.map((chunk) =>
-      decoder.decode(chunk)
-    );
-    const { progress } = (await operationOf(clientId)) ?? {};
-    expect({
-      code: codeFrom(failure),
-      // Sent once.
-      sends: sent.length,
-      // What core ran is recorded as it was: v1, never v2.
-      migrated: z
-        .object({ migrated: z.record(z.string(), z.string().nullable()) })
-        .parse(JSON.parse(progress ?? "{}")).migrated.core,
-      ran: [...clientScripts(account)]
-        .filter(([name]) => name.endsWith("-core"))
-        .map(([, script]) => script.migrationTag),
-      rollback: await codeOf(
-        startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
-          rollback: true,
+  it.each([
+    {
+      kind: "small",
+      core: "export default { core: 9 };",
+      streamed: false,
+    },
+    {
+      kind: "large",
+      core: `export default ["${"a".repeat(400_000)}", "${"b".repeat(400_000)}", "${"c".repeat(400_000)}"];`,
+      streamed: true,
+    },
+  ])(
+    "stops core's upload on a $kind module whose bytes aren't the release's, doesn't retry it, and still lets the client roll back past the migration it never ran",
+    async ({ core, streamed }) => {
+      const live = await importRelease();
+      const { account, clientId } = await liveClient(live);
+      // A release with a new Durable Object migration, which core never runs.
+      const manifest = await importRelease(
+        { notes: "feat(core): new class", core },
+        (entry) => ({
+          ...entry,
+          durableObjectMigrations: [
+            ...entry.durableObjectMigrations,
+            { tag: "v2", new_sqlite_classes: ["Extra"] },
+          ],
         })
-      ),
-    }).toStrictEqual({
-      code: "release_blob_mismatch",
-      sends: 1,
-      migrated: "v1",
-      ran: ["v1"],
-      rollback: "started",
-    });
-    // Up to the module's last chunk, and never whole.
-    expect(sent[0]).toContain(`${first}${second}`);
-    expect(sent[0]).not.toContain(`${first}${second}${last}`);
-  });
+      );
+      const [module] = manifest.workers.core?.modules ?? [];
+      if (module === undefined) {
+        throw new Error("The test release's core has no module");
+      }
+      // The module in R2 changed since the import: its size the same, its
+      // bytes reversed, read in three chunks.
+      const stored = await env.RELEASES.get(module.r2Key);
+      const bytes = new Uint8Array(
+        (await stored?.arrayBuffer()) ?? []
+      ).toReversed();
+      const third = Math.ceil(bytes.length / 3);
+      const chunks = [0, 1, 2].map((index) =>
+        bytes.slice(index * third, (index + 1) * third)
+      );
+      const store: ReleaseStore = {
+        get: async (...args: Parameters<R2Bucket["get"]>) => {
+          const object = await env.RELEASES.get(...args);
+          if (object === null || args[0] !== module.r2Key) {
+            return object;
+          }
+          await object.body.cancel();
+          return withBody(
+            object,
+            new ReadableStream({
+              start: (controller) => {
+                for (const chunk of chunks) {
+                  controller.enqueue(chunk);
+                }
+                controller.close();
+              },
+            }),
+            () => {
+              throw new Error("Read whole");
+            }
+          );
+        },
+        list: async (...args: Parameters<R2Bucket["list"]>) =>
+          await env.RELEASES.list(...args),
+      };
+      // What core's upload sent before it stopped.
+      const sent: string[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const request = new Request(input, init);
+        if (request.method !== "PUT" || !request.url.endsWith("-core")) {
+          return await cloudflare.fetch(request);
+        }
+        let text = "";
+        try {
+          for await (const chunk of request.body?.pipeThrough(
+            new TextDecoderStream()
+          ) ?? []) {
+            text += chunk;
+          }
+        } finally {
+          sent.push(text);
+        }
+        return await cloudflare.fetch(request.url, {
+          method: request.method,
+          headers: request.headers,
+          body: text,
+        });
+      });
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        { releaseId: manifest.releaseId }
+      );
+
+      const failure = await failing(await attempt(clientId), {
+        ...context,
+        store,
+      });
+
+      const decoder = new TextDecoder();
+      const [first = "", second = "", last = ""] = chunks.map((chunk) =>
+        decoder.decode(chunk)
+      );
+      const { progress } = (await operationOf(clientId)) ?? {};
+      expect({
+        code: codeFrom(failure),
+        // Sent once.
+        sends: sent.length,
+        // What core ran is recorded as it was: v1, never v2.
+        migrated: z
+          .object({ migrated: z.record(z.string(), z.string().nullable()) })
+          .parse(JSON.parse(progress ?? "{}")).migrated.core,
+        ran: [...clientScripts(account)]
+          .filter(([name]) => name.endsWith("-core"))
+          .map(([, script]) => script.migrationTag),
+        rollback: await codeOf(
+          startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+            rollback: true,
+          })
+        ),
+      }).toStrictEqual({
+        code: "release_blob_mismatch",
+        sends: 1,
+        migrated: "v1",
+        ran: ["v1"],
+        rollback: "started",
+      });
+      // A small module is read ahead and checked whole before any byte goes
+      // out; a large one streams in its turn up to its last chunk, never whole.
+      expect({
+        firstSent: sent[0]?.includes(first) ?? false,
+        prefixSent: sent[0]?.includes(`${first}${second}`) ?? false,
+        wholeSent: sent[0]?.includes(`${first}${second}${last}`) ?? false,
+      }).toStrictEqual({
+        firstSent: streamed,
+        prefixSent: streamed,
+        wholeSent: false,
+      });
+    }
+  );
 
   it("stops before any Cloudflare call when the release's manifest changed in the bucket since its import", async () => {
     const manifest = await importRelease();

@@ -424,7 +424,8 @@ describe("static assets", () => {
 const placed = (
   at: number,
   opened: () => void,
-  before: () => Promise<void>
+  before: () => Promise<void>,
+  cancelled?: () => void
 ): WorkerModule => {
   const module = workerModule(`${at}.js`, "text/plain", String(at));
   return {
@@ -438,6 +439,9 @@ const placed = (
               await before();
               controller.enqueue(encoder.encode(String(at)));
               controller.close();
+            },
+            cancel: () => {
+              cancelled?.();
             },
           },
           // Nothing is read before someone asks for it.
@@ -565,7 +569,217 @@ describe("a script of many modules", () => {
     await expect(upload(modules)).rejects.toThrow(
       "7.js isn't what the release says"
     );
-    expect(opened).toStrictEqual(Array.from({ length: 12 }, (_, at) => at));
+    expect(opened).toContain(7);
+    expect(opened).toStrictEqual(
+      Array.from({ length: opened.length }, (_, at) => at)
+    );
+    expect(opened.length).toBeLessThanOrEqual(11);
+  });
+
+  it("cancels reads ahead when an attempt fails early, before a retry begins", async () => {
+    const count = 8;
+    const openedFirst: number[] = [];
+    const cancelledFirst: number[] = [];
+    let attempt = 0;
+    const openedFour = Promise.withResolvers<true>();
+    const never = Promise.withResolvers<true>().promise;
+    const modules = Array.from({ length: count }, (_, at) =>
+      placed(
+        at,
+        () => {
+          if (attempt === 1) {
+            openedFirst.push(at);
+            if (at === 4) {
+              openedFour.resolve(true);
+            }
+          }
+        },
+        async () => {
+          if (attempt === 1 && at > 0) {
+            await never;
+          }
+          await Promise.resolve();
+        },
+        () => {
+          if (attempt === 1) {
+            cancelledFirst.push(at);
+          }
+        }
+      )
+    );
+    const got: string[][] = [];
+    let cancelledBeforeRetry: number[] = [];
+    const sends = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        attempt += 1;
+        const request = new Request(input, init);
+        if (attempt === 1) {
+          const reader = request.body?.getReader();
+          const drain = (async () => {
+            if (reader === undefined) {
+              return;
+            }
+            for (;;) {
+              // oxlint-disable-next-line no-await-in-loop -- read chunks until cancelled
+              const { done: finished } = await reader.read();
+              if (finished) {
+                break;
+              }
+            }
+          })();
+          await openedFour.promise;
+          await reader?.cancel();
+          await Promise.allSettled([drain]);
+          return new Response("", { status: 500 });
+        }
+        cancelledBeforeRetry = cancelledFirst.toSorted((a, b) => a - b);
+        const form = await request.formData();
+        const texts = [...form.entries()]
+          .filter(([name]) => name !== "metadata")
+          .map(async ([, value]) => await new Response(value).text());
+        got.push(await Promise.all(texts));
+        return Response.json(done);
+      });
+    try {
+      await uploadTargetScript(api, target, { ...release("many"), modules });
+    } finally {
+      sends.mockRestore();
+    }
+    expect(cancelledBeforeRetry).toStrictEqual([1, 2, 3, 4]);
+    expect(openedFirst).toStrictEqual([0, 1, 2, 3, 4]);
+    expect(got).toStrictEqual([modules.map((_, at) => String(at))]);
+  });
+
+  it("cancels reads ahead when aborted, including a stream opened after the abort", async () => {
+    const stop = new AbortController();
+    const opened: number[] = [];
+    const cancelled: number[] = [];
+    const allReady = Promise.withResolvers<true>();
+    let ready = 0;
+    const noteReady = (): void => {
+      ready += 1;
+      if (ready === 4) {
+        allReady.resolve(true);
+      }
+    };
+    const lateOpen = Promise.withResolvers<true>();
+    const lateCancelled = Promise.withResolvers<true>();
+    let latePulled = false;
+    const never = Promise.withResolvers<true>().promise;
+    const modules = Array.from({ length: 10 }, (_, at): WorkerModule => {
+      if (at === 3) {
+        const base = workerModule("3.js", "text/plain", "3");
+        return {
+          ...base,
+          stream: async () => {
+            opened.push(3);
+            noteReady();
+            await lateOpen.promise;
+            return new ReadableStream(
+              {
+                pull: (controller) => {
+                  latePulled = true;
+                  controller.enqueue(encoder.encode("3"));
+                  controller.close();
+                },
+                cancel: () => {
+                  cancelled.push(3);
+                  lateCancelled.resolve(true);
+                },
+              },
+              { highWaterMark: 0 }
+            );
+          },
+        };
+      }
+      return placed(
+        at,
+        () => {
+          opened.push(at);
+        },
+        async () => {
+          if (at < 3) {
+            noteReady();
+            await never;
+          }
+          await Promise.resolve();
+        },
+        () => {
+          cancelled.push(at);
+        }
+      );
+    });
+    const sends = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const request = new Request(input, init);
+        const reader = request.body?.getReader();
+        // Pull the first chunk so the form starts writing and opening ahead.
+        const firstRead = reader?.read();
+        await allReady.promise;
+        stop.abort(new Error("upload timed out"));
+        await Promise.allSettled([reader?.cancel(), firstRead]);
+        request.signal.throwIfAborted();
+        return Response.json(done);
+      });
+    try {
+      await expect(
+        uploadTargetScript(
+          api,
+          target,
+          { ...release("many"), modules },
+          { signal: stop.signal }
+        )
+      ).rejects.toThrow("upload timed out");
+    } finally {
+      sends.mockRestore();
+    }
+    expect(cancelled.toSorted((a, b) => a - b)).toStrictEqual([0, 1, 2]);
+    lateOpen.resolve(true);
+    await Promise.race([lateCancelled.promise, scheduler.wait(50)]);
+    expect(cancelled.toSorted((a, b) => a - b)).toStrictEqual([0, 1, 2, 3]);
+    expect(latePulled).toBeFalsy();
+    expect(opened).toStrictEqual([0, 1, 2, 3]);
+  });
+
+  it("cancels reads ahead behind a module that fails to read and opens no more", async () => {
+    const opened: number[] = [];
+    const cancelled: number[] = [];
+    const openedSix = Promise.withResolvers<true>();
+    const failedThree = Promise.withResolvers<true>();
+    const never = Promise.withResolvers<true>().promise;
+    const modules = Array.from({ length: 12 }, (_, at) =>
+      placed(
+        at,
+        () => {
+          opened.push(at);
+          if (at === 6) {
+            openedSix.resolve(true);
+          }
+        },
+        async () => {
+          if (at === 2) {
+            await failedThree.promise;
+          } else if (at === 3) {
+            await openedSix.promise;
+            failedThree.resolve(true);
+            throw new Error("3.js isn't what the release says");
+          } else if (at >= 4 && at <= 6) {
+            await never;
+          }
+          await Promise.resolve();
+        },
+        () => {
+          cancelled.push(at);
+        }
+      )
+    );
+    await expect(upload(modules)).rejects.toThrow(
+      "3.js isn't what the release says"
+    );
+    expect(opened).toStrictEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(cancelled.toSorted((a, b) => a - b)).toStrictEqual([4, 5, 6]);
   });
 });
 
