@@ -1,4 +1,5 @@
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { valueDepth } from "@grasp-os/shared/value-depth";
 import { workflowErrors } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -661,6 +662,64 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
       sent: [{ to: "a", subject: "passed over" }],
       // The first run of `notify`, in item 1.
       checked: ["notify:task"],
+    });
+  });
+
+  it("catches a reduction that nests too deeply before sending the call to the host", async () => {
+    const { source, sealed: withTable } = await generated(
+      [
+        {
+          id: "guard",
+          type: "try",
+          try: [
+            {
+              id: "notify",
+              type: "call",
+              connection: "mail",
+              action: "mail.send",
+              args: {
+                to: "ops",
+                subject: {
+                  $expr:
+                    'args.rows.reduce((rest, item) => ({ item, rest }), JSON.parse("null"))',
+                },
+              },
+            },
+          ],
+          catch: {
+            do: [
+              {
+                id: "report",
+                type: "call",
+                connection: "mail",
+                action: "mail.send",
+                args: { to: "depth", subject: { $expr: "error.code" } },
+              },
+            ],
+          },
+        },
+      ],
+      undefined,
+      declared.bindings,
+      declared.state,
+      rowsOf({ kind: "number" })
+    );
+    const runId = await waitingRun(sealed);
+    const rows = Array.from({ length: valueDepth + 1 }, (_, i) => i);
+    const ran = await ranAs(runId, source, {
+      engine: retryingEngine(),
+      sealed: (run) => withTable({ ...run, input: { rows } }),
+    });
+    const { sent } = await sealed.mail.did();
+    const checked = await checkedCalls(runId);
+    expect({
+      ran,
+      sent: sent.filter(({ to }) => to === "depth"),
+      checked: checked.map(({ step }) => step),
+    }).toStrictEqual({
+      ran: { ended: null, tampered: [] },
+      sent: [{ to: "depth", subject: "expression.failed" }],
+      checked: ["report:task"],
     });
   });
 

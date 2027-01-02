@@ -436,7 +436,12 @@ class Generator {
       };
     }
     if (this.#workflow.expressions.has(pointer)) {
-      return { code: bare(this.#expression(pointer)), template: this.#slot() };
+      // The host bounds each computed slot independently of its surrounding template.
+      this.#generatedImports.add("expressionValue as $expressionValue");
+      return {
+        code: `$expressionValue${this.#expression(pointer)}`,
+        template: this.#slot(),
+      };
     }
     if (value === null || typeof value !== "object") {
       return { code: literal(value), template: { literal: value } };

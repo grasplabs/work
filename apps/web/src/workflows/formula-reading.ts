@@ -1,3 +1,4 @@
+import { builtinOf, callbackMethods } from "@grasp-os/runtime/expression-calls";
 import { isRecord } from "@grasp-os/shared/json";
 
 import { fieldsIn, mayMiss } from "./step-data.ts";
@@ -21,6 +22,9 @@ type Gives =
   | "texts"
   | "same"
   | "item"
+  | "flat"
+  | "flatMap"
+  | "initial"
   | "list";
 
 /**
@@ -38,6 +42,11 @@ export const methods = {
   startsWith: ["text", 'startsWith("")', 2, "boolean", 2],
   endsWith: ["text", 'endsWith("")', 2, "boolean", 2],
   textIndexOf: ["text", 'indexOf("")', 2, "number", 2],
+  textLastIndexOf: ["text", 'lastIndexOf("")', 2, "number", 2],
+  replace: ["text", 'replace("", "")', 6, "string", 2],
+  replaceAll: ["text", 'replaceAll("", "")', 6, "string", 2],
+  padStart: ["text", "padStart()", 1, "string", 2],
+  padEnd: ["text", "padEnd()", 1, "string", 2],
   textSlice: ["text", "slice(0, )", 1, "string", 2],
   split: ["text", 'split("")', 2, "texts", 2],
   textAt: ["text", "at(0)", 0, "item", 1],
@@ -46,6 +55,7 @@ export const methods = {
   listLength: ["list", "length", 0, "number", 0],
   listIncludes: ["list", "includes()", 1, "boolean", 2],
   listIndexOf: ["list", "indexOf()", 1, "number", 2],
+  listLastIndexOf: ["list", "lastIndexOf()", 1, "number", 2],
   listAt: ["list", "at(0)", 0, "item", 1],
   listSlice: ["list", "slice(0, )", 1, "same", 2],
   listConcat: ["list", "concat()", 1, "same", Infinity],
@@ -56,6 +66,11 @@ export const methods = {
   every: ["list", "every((item) => )", 1, "boolean", 1],
   find: ["list", "find((item) => )", 1, "item", 1],
   findIndex: ["list", "findIndex((item) => )", 1, "number", 1],
+  flat: ["list", "flat()", 0, "flat", 1],
+  flatMap: ["list", "flatMap((item) => )", 1, "flatMap", 1],
+  toSorted: ["list", "toSorted((a, b) => )", 1, "same", 1],
+  toReversed: ["list", "toReversed()", 0, "same", 0],
+  reduce: ["list", "reduce((acc, item) => , 0)", 4, "initial", 2],
   toFixed: ["number", "toFixed(2)", 0, "string", 1],
 } as const satisfies Record<
   string,
@@ -73,14 +88,6 @@ const isMethod = (name: string): name is Method => Object.hasOwn(methods, name);
 /** Every one of them, in the order they are offered. */
 export const allMethods: readonly Method[] =
   Object.keys(methods).filter(isMethod);
-
-/** Whether `method` is given a callback, and nothing else. */
-export const takesCallback = (method: Method): boolean =>
-  methods[method][1].includes("=>");
-
-const callbacks: ReadonlySet<string> = new Set(
-  allMethods.filter(takesCallback).map(methodName)
-);
 
 /** Every name an expression may never read (the runtime's `blockedProperties`). */
 export const blockedNames: ReadonlySet<string> = new Set([
@@ -130,11 +137,42 @@ const itemOf = ({ type }: Shape): Shape => {
   return { type: isRecord(type.item) ? type.item : undefined, maybe: true };
 };
 
+/** An array made by `flat`, `flatMap` or `map`, preserving nullability of flattened entries. */
+const listOf = (
+  owner: Shape,
+  gives: "flat" | "flatMap" | "list",
+  made: () => Shape
+): Shape => {
+  const { type, maybe } =
+    gives === "flat"
+      ? {
+          type: isRecord(owner.type?.item) ? owner.type.item : undefined,
+          maybe: false,
+        }
+      : made();
+  if (gives !== "list" && type?.kind === "array") {
+    // Flattening keeps null/undefined entries rather than dropping them.
+    if (!maybe && !mayMiss(type)) {
+      return { type, maybe: false };
+    }
+    const item = isRecord(type.item)
+      ? { ...type.item, nullable: true }
+      : undefined;
+    return { type: { kind: "array", item }, maybe: false };
+  }
+  if (gives === "flat") {
+    return { ...owner, maybe: false };
+  }
+  // What may be missing as it is made may be as it is read.
+  const item = maybe && type !== undefined ? { ...type, nullable: true } : type;
+  return { type: { kind: "array", item }, maybe: false };
+};
+
 /** What `name` gives of `owner`: a method called, or its length. */
 const givenBy = (
   owner: Shape,
   name: string,
-  /** What a callback makes of each item. */
+  /** What a callback makes of each item, or the initial value of a reduction. */
   made: () => Shape
 ): Shape => {
   const method = methodsOf(owner).find((each) => methodName(each) === name);
@@ -153,12 +191,13 @@ const givenBy = (
     case "item": {
       return itemOf(owner);
     }
+    case "initial": {
+      return made();
+    }
+    case "flat":
+    case "flatMap":
     case "list": {
-      const { type, maybe } = made();
-      // What may be missing as it is made may be as it is read.
-      const item =
-        maybe && type !== undefined ? { ...type, nullable: true } : type;
-      return { type: { kind: "array", item }, maybe: false };
+      return listOf(owner, gives, made);
     }
     case "string":
     case "number":
@@ -178,12 +217,14 @@ interface Token {
   readonly end: number;
   /** The bracket it stands in, by its place; -1 in none. */
   readonly within: number;
+  /** First comma directly in this bracket, between arguments of a call. */
+  separator?: number;
   /** The place of the bracket it opens or closes the other end of. */
   pair?: number;
 }
 
 const lexeme =
-  /(?<space>\s+|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r\u2028\u2029]*[\n\r\u2028\u2029])|(?<text>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(?<cut>["']|\/[*/])|(?<name>[\p{ID_Start}$_][\p{ID_Continue}$]*)|(?<number>\d[\w.]*)|(?<mark>\?\.(?!\d)|=>|\?\?|\|\||.)/suy;
+  /(?<space>\s+|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r\u2028\u2029]*[\n\r\u2028\u2029])|(?<text>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(?<cut>["']|\/[*/])|(?<name>[\p{ID_Start}$_][\p{ID_Continue}$]*)|(?<number>\d[\w.]*)|(?<mark>\?\.(?!\d)|\.{3}|=>|\?\?|\|\||.)/suy;
 
 /** A template's words, up to its end or the `${` of what it reads. */
 const templateWords = /(?:[^`\\$]|\\.|\$(?!\{))*(?<stop>`|\$\{)?/suy;
@@ -204,7 +245,12 @@ const tokensOf = (
   const open: { at: number; template?: number }[] = [];
   const push = (kind: Token["kind"], start: number, end: number): void => {
     const within = open.at(-1)?.at ?? -1;
-    tokens.push({ kind, text: text.slice(start, end), start, end, within });
+    const word = text.slice(start, end);
+    const opener = tokens[within];
+    if (word === "," && opener !== undefined) {
+      opener.separator ??= tokens.length;
+    }
+    tokens.push({ kind, text: word, start, end, within });
   };
   let at = 0;
   /** Reads a template on from `at`, one that began at `start`; false where it doesn't end. */
@@ -290,28 +336,37 @@ const arrowIn = (
 
 /** What a call written already is given: how many, and whether the first is a callback. */
 export interface Given {
-  readonly callback: boolean;
+  readonly parameters: number | undefined;
   readonly count: number;
 }
 
 /** What a name is called with in `after`, the text past it; none where it isn't called. */
-export const givenIn = (after: string): Given | undefined => {
+export const givenIn = (after: string): Given | "invalid" | undefined => {
   const { tokens } = tokensOf(after);
   const [opener, first] = tokens;
   if (opener?.text !== "(") {
     return undefined;
   }
   if (first === undefined || opener.pair === 1) {
-    return { callback: false, count: 0 };
+    return { parameters: undefined, count: 0 };
   }
   // A comma at the end counts as one more: what it is for may still come.
-  const commas = tokens.filter(
-    ({ text, within }) => text === "," && within === 0
-  );
-  return {
-    callback: arrowIn(tokens, 0) !== undefined,
-    count: commas.length + 1,
-  };
+  let count = 1;
+  for (const [index, token] of tokens.entries()) {
+    if (token.within !== 0) {
+      continue;
+    }
+    if (token.text === "...") {
+      return "invalid";
+    }
+    if (token.text === ",") {
+      if (arrowIn(tokens, index) !== undefined) {
+        return "invalid";
+      }
+      count += 1;
+    }
+  }
+  return { parameters: arrowIn(tokens, 0)?.names.length, count };
 };
 
 /** A read of one name after another, quoted ones too (`args["due date"]`). */
@@ -368,16 +423,13 @@ interface Reading {
  */
 const deepest = 64;
 
-/** Reads `text`, a formula up to the caret, over `data`; none among quoted words or in a comment. */
-export const readFormula = (
+/** Resolve chains both up to the caret and in a reduction's initial value past it. */
+const chainsIn = (
   text: string,
-  data: readonly StepData[]
-): Reading | undefined => {
-  const lexed = tokensOf(text);
-  if (lexed.within === undefined) {
-    return undefined;
-  }
-  const { tokens } = lexed;
+  tokens: readonly Token[],
+  data: readonly StepData[],
+  initialAfter?: (call: number) => Shape
+) => {
   const isLink = (at: number): boolean =>
     tokens[at]?.text === "." || tokens[at]?.text === "?.";
   const isName = (at: number): boolean => tokens[at]?.kind === "name";
@@ -390,7 +442,7 @@ export const readFormula = (
   const isCallback = (at: number): boolean =>
     tokens[at]?.text === "(" &&
     isName(at - 1) &&
-    callbacks.has(tokens[at - 1]?.text ?? "") &&
+    callbackMethods.has(tokens[at - 1]?.text ?? "") &&
     isLink(at - 2);
   /** Whether the bracket at `at` holds a key of what is before it (`[0]`), not a list. */
   const isKey = (at: number): boolean =>
@@ -404,6 +456,11 @@ export const readFormula = (
     for (let call = within; call >= 0; call = tokens[call]?.within ?? -1) {
       const arrow = isCallback(call) ? arrowIn(tokens, call) : undefined;
       if (arrow !== undefined && at >= arrow.body) {
+        // A reduction's initial value is outside its callback.
+        const separator = tokens[call]?.separator;
+        if (separator !== undefined && at > separator) {
+          continue;
+        }
         for (const [place, name] of arrow.names.entries()) {
           if (!bound.has(name)) {
             bound.set(name, { call, place });
@@ -471,23 +528,40 @@ export const readFormula = (
       : unknown;
   };
 
+  const initialOf = (call: number): Shape => {
+    const separator = tokens[call]?.separator;
+    const end = tokens[call]?.pair;
+    if (end === undefined) {
+      return initialAfter?.(call) ?? unknown;
+    }
+    return separator === undefined ? unknown : only(separator + 1, end - 1);
+  };
+
   /** What the call whose bracket opens at `from` gives. */
   const callIn = (from: number): Chain | undefined => {
     const name = tokens[from - 1]?.text ?? "";
-    if (!isLink(from - 2)) {
-      return undefined;
-    }
+    const member = isLink(from - 2);
+    const start = member ? from - 3 : from - 1;
+    const fullName = member ? `${tokens[start]?.text}.${name}` : name;
+    const builtin = builtinOf(fullName);
     if (
-      tokens[from - 3]?.text === "JSON" &&
-      !isLink(from - 4) &&
-      boundTo(from - 3) === undefined
+      builtin !== undefined &&
+      (!member || tokens[from - 2]?.text === ".") &&
+      !isLink(start - 1) &&
+      boundTo(start) === undefined
     ) {
-      // Of `undefined`, `JSON.stringify` gives `undefined`, not text.
-      const shape =
-        name === "stringify"
-          ? { type: { kind: "string" }, maybe: true }
-          : unknown;
-      return { from: from - 3, shape };
+      const { gives } = builtin;
+      if (gives === "unknown") {
+        return { from: start, shape: unknown };
+      }
+      const type =
+        gives === "texts"
+          ? { kind: "array", item: { kind: "string" } }
+          : { kind: gives === "optionalText" ? "string" : gives };
+      return { from: start, shape: { type, maybe: gives === "optionalText" } };
+    }
+    if (!member || (name === "flat" && tokens[from]?.pair !== from + 1)) {
+      return undefined;
     }
     // oxlint-disable-next-line no-use-before-define -- as above
     const owner = chainAt(from - 3);
@@ -496,6 +570,9 @@ export const readFormula = (
       : {
           from: owner.from,
           shape: givenBy(owner.shape, name, () => {
+            if (name === "reduce") {
+              return initialOf(from);
+            }
             const arrow = arrowIn(tokens, from);
             const end = arrow && tokens[arrow.inside]?.pair;
             return arrow === undefined || end === undefined
@@ -582,30 +659,75 @@ export const readFormula = (
     return chain;
   };
 
-  /** What a callback's parameter is: an item of the list, its place, or the list. */
-  const paramShape = ({
-    call,
-    place,
-  }: {
-    call: number;
-    place: number;
-  }): Shape => {
-    const list = chainAt(call - 3)?.shape ?? unknown;
-    if (place === 0) {
+  const parameterRole = ({ call, place }: { call: number; place: number }) =>
+    callbackMethods.get(tokens[call - 1]?.text ?? "")?.parameters[place];
+
+  const paramShape = (bound: { call: number; place: number }): Shape => {
+    const role = parameterRole(bound);
+    if (role === "accumulator") {
+      return initialOf(bound.call);
+    }
+    if (role === "item" || role === "list") {
+      const list = chainAt(bound.call - 3)?.shape ?? unknown;
+      if (role === "list") {
+        return { ...list, maybe: false };
+      }
       const { type } = holderOf(list) === "list" ? itemOf(list) : unknown;
       return { type, maybe: mayMiss(type) };
     }
-    if (place === 1) {
-      return { type: { kind: "number" }, maybe: false };
-    }
-    // The list is there, as its method was called; there is no fourth.
-    return place === 2 ? { ...list, maybe: false } : unknown;
+    return role === "index"
+      ? { type: { kind: "number" }, maybe: false }
+      : unknown;
   };
 
-  const { within } = lexed;
+  return {
+    boundAt,
+    chainAt,
+    initialOf,
+    isCallback,
+    isKey,
+    isLink,
+    parameterRole,
+    paramShape,
+  };
+};
+
+/** Read up to the caret, leaving quoted text and comments alone. */
+export const readFormula = (
+  text: string,
+  caret: number,
+  data: readonly StepData[]
+): Reading | undefined => {
+  const { tokens, within } = tokensOf(text.slice(0, caret));
+  if (within === undefined) {
+    return undefined;
+  }
+  // Only a reduction still open at the caret needs the rest of the formula.
+  // Completing a template may collapse its tokens, so match the same opener.
+  let full: { tokens: Token[]; initialOf: (call: number) => Shape } | undefined;
+  const initialAfter = (call: number): Shape => {
+    if (caret === text.length) {
+      return unknown;
+    }
+    if (full === undefined) {
+      const all = tokensOf(text).tokens;
+      full = { tokens: all, initialOf: chainsIn(text, all, data).initialOf };
+    }
+    return full.tokens[call]?.start === tokens[call]?.start
+      ? full.initialOf(call)
+      : unknown;
+  };
+  const {
+    boundAt,
+    chainAt,
+    isCallback,
+    isKey,
+    isLink,
+    parameterRole,
+    paramShape,
+  } = chainsIn(text, tokens, data, initialAfter);
   const last = tokens.at(-1);
-  const typed =
-    last?.kind === "name" && last.end === text.length ? last.text : "";
+  const typed = last?.kind === "name" && last.end === caret ? last.text : "";
   // The name being typed, if one is, stands after its link.
   const at = typed === "" ? 1 : 2;
   const link = isLink(tokens.length - at) ? tokens.at(-at) : undefined;
@@ -623,7 +745,7 @@ export const readFormula = (
     params: new Map(
       [...boundAt(tokens.length, within)].map(([name, bound]) => [
         name,
-        { ...paramShape(bound), each: bound.place === 0 },
+        { ...paramShape(bound), each: parameterRole(bound) === "item" },
       ])
     ),
     names:
