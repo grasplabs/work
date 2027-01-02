@@ -167,8 +167,10 @@ export const nativeItemReads: Readonly<
 /**
  * Each native tool that reads, changes or sends email (its manifest's
  * `mail`), by its connector's provider, then its name: the input
- * property its mailbox is in (its resource), and the input properties
- * holding the addresses it mails. Core holds them to the mail rules: the shared-mailbox
+ * property its mailbox is in (its resource), null for one that takes none,
+ * the one the `place` of it is in that a sync reads by, such as a folder,
+ * and the input properties holding the addresses it mails. Core holds them
+ * to the mail rules: the shared-mailbox
  * pointer (tool-classes.ts), a card's word that the turn read mail
  * (channels/held.ts) and a run's mail stamps (workflows/mail-stamps.ts).
  */
@@ -180,6 +182,7 @@ export const nativeMailTools: Readonly<
         string,
         {
           readonly mailbox: string | null;
+          readonly place?: string;
           readonly recipients: readonly string[];
         }
       >
@@ -198,7 +201,7 @@ export const nativeMailTools: Readonly<
     "gmail.users.threads.get": {"mailbox":"userId","recipients":[]},
   },
   "microsoft": {
-    "me.mailFolders.messages.list": {"mailbox":"folder","recipients":[]},
+    "me.mailFolders.messages.list": {"mailbox":null,"place":"folder","recipients":[]},
     "users.mailFolders.messages.list": {"mailbox":"mailbox","recipients":[]},
     "users.messages.attachments.get": {"mailbox":"mailbox","recipients":[]},
     "users.messages.create": {"mailbox":"mailbox","recipients":["toRecipients","ccRecipients","bccRecipients"]},

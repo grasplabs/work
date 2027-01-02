@@ -69,7 +69,7 @@ export const ownMessage = `${ownMessages}/{message}`;
  * agent (its calls/mailboxes.ts).
  */
 const mailboxNamed =
-  "Name the mailbox in userId by its email address, such as name@company.com: Google's alias me isn't taken.";
+  "Name the mailbox in userId by its email address: Google's alias me isn't taken.";
 
 /** An ID Gmail gives a message. */
 const idArg = v.string().min(1).max(1024).segment();
