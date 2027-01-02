@@ -336,13 +336,16 @@ describe("work that takes a while, in its chat", () => {
         callId: "call-1",
         title: "The move",
         markdown:
-          "# The move\n\nIn March\n\n---\n\n## Costs\n\n- Twelve desks\n-",
+          "# The move\n\nIn March\n\n---\n\n## Costs\n\n```sh\nls desks\n```\n\n- Twelve desks\n-",
       })
     );
     await comes("Twelve desks");
     const words = coming()?.textContent ?? "";
     expect(words).toContain("In March");
     expect(words).not.toMatch(/The move|---|#/u);
+    // Code too: no button that would do nothing.
+    expect(words).toContain("ls desks");
+    expect(coming()?.querySelectorAll("button")).toHaveLength(0);
     expect(
       document.querySelector('section[aria-label="Document: The move"]')
         ?.textContent

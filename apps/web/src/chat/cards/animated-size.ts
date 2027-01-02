@@ -43,7 +43,12 @@ export const useGliding = <T extends HTMLElement>(
         { [side]: `${from}px`, overflow: "clip" },
         { [side]: `${to}px`, overflow: "clip" },
       ],
-      { duration: durations.ui, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      {
+        duration: durations.ui,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        // On a slow device it can begin a frame late: what it goes to must not show first.
+        fill: "backwards",
+      }
     );
   });
   return element;

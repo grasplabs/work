@@ -1,5 +1,15 @@
 import type { ChatWriting } from "@grasp-os/shared/chat";
-import { Markdown } from "@grasp-os/ui/components/markdown";
+import {
+  CodeBlock,
+  CodeBlockContent,
+  CodeBlockHeader,
+  CodeBlockTitle,
+} from "@grasp-os/ui/components/code-block";
+import {
+  Markdown,
+  MarkdownCodeBlockProvider,
+} from "@grasp-os/ui/components/markdown";
+import type { MarkdownCodeBlockRenderer } from "@grasp-os/ui/components/markdown";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useDeferredValue } from "react";
@@ -35,6 +45,18 @@ const Paragraph = ({ children, dir }: ComponentProps<"p">) => (
   </p>
 );
 
+/** Code without Markdown's Copy, Download and Show more, which would do nothing here. */
+const comingCode: MarkdownCodeBlockRenderer = ({ lang, code, closed }) => (
+  <CodeBlock language={lang === "" ? "text" : lang} streaming={!closed}>
+    <CodeBlockHeader>
+      <CodeBlockTitle />
+    </CodeBlockHeader>
+    <CodeBlockContent lineNumbers maxLines={Number.POSITIVE_INFINITY}>
+      {code}
+    </CodeBlockContent>
+  </CodeBlock>
+);
+
 /** The first part without the document's title, which its line says once it came: nothing until that is whole. */
 const withoutTitle = (title: string | undefined, part: string): string => {
   if (part.startsWith("#") && !part.includes("\n")) {
@@ -62,29 +84,31 @@ export const DocumentComing = ({
   const from = Math.max(0, parts.length - 2);
   return (
     <div data-slot="document-coming" inert {...stylex.props(styles.window)}>
-      {parts.slice(from).map((part, at) => {
-        const place = from + at;
-        const writing = place === parts.length - 1;
-        return (
-          <Markdown
-            components={{ p: Paragraph }}
-            headingLevel={3}
-            key={place}
-            live="off"
-            size="sm"
-            style={styles.part}
-            truncated={writing}
-          >
-            {
-              citedAnswer(
-                place === 0 ? withoutTitle(title, part) : part,
-                found,
-                writing
-              ).words
-            }
-          </Markdown>
-        );
-      })}
+      <MarkdownCodeBlockProvider renderCodeBlock={comingCode}>
+        {parts.slice(from).map((part, at) => {
+          const place = from + at;
+          const writing = place === parts.length - 1;
+          return (
+            <Markdown
+              components={{ p: Paragraph }}
+              headingLevel={3}
+              key={place}
+              live="off"
+              size="sm"
+              style={styles.part}
+              truncated={writing}
+            >
+              {
+                citedAnswer(
+                  place === 0 ? withoutTitle(title, part) : part,
+                  found,
+                  writing
+                ).words
+              }
+            </Markdown>
+          );
+        })}
+      </MarkdownCodeBlockProvider>
     </div>
   );
 };
