@@ -30,6 +30,7 @@ import type {
 import type {
   ChatDocumentWritten,
   ChatSteps,
+  ChatTextFormat,
   ChatWorkWritten,
 } from "./chat-task.ts";
 import type { ChatCode, ChatToolCall, ChatToolEvent } from "./chat-tools.ts";
@@ -571,6 +572,20 @@ export interface ChatPartial {
   thinkingMs?: number;
   /** It called a tool of `taskCall`'s so far: words beside it are a progress note. */
   taskCall?: true;
+  /** The documents it writes (`writeDocument`), as far as each came; none for one that writes none. */
+  documents?: ChatWriting[];
+}
+
+/**
+ * A document or slides being written, to read along: no version, and
+ * nothing to open or save, until its call is done.
+ */
+export interface ChatWriting {
+  callId: string;
+  title: string;
+  /** None while it hasn't come. */
+  format?: ChatTextFormat;
+  markdown: string;
 }
 
 /**
@@ -603,6 +618,8 @@ export interface ChatPartialUpdate {
   thinkingMs?: number;
   /** It called a tool of `taskCall`'s so far (`ChatPartial.taskCall`). */
   taskCall?: true;
+  /** Every document it writes, each as its code steps are (`ChatPartial.documents`). */
+  documents?: (ChatWriting & { from: number })[];
 }
 
 /** A text the watcher has, with what an update adds from `from` on. */
@@ -641,6 +658,22 @@ export const applyPartial = (
       ? {}
       : { thinkingMs: update.thinkingMs }),
     ...(update.taskCall === true ? { taskCall: true } : {}),
+    ...(update.documents === undefined
+      ? {}
+      : {
+          documents: update.documents.map(
+            ({ from, markdown, ...document }) => ({
+              ...document,
+              markdown: extended(
+                shown?.documents?.find(
+                  ({ callId }) => callId === document.callId
+                )?.markdown ?? "",
+                from,
+                markdown
+              ),
+            })
+          ),
+        }),
   };
 };
 

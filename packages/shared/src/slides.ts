@@ -17,7 +17,9 @@ const heading = /^ {0,3}#{1,6}[\t ]+(?<words>.*?)(?:[\t ]+#+)?[\t ]*$/u;
 const notesLine = /^notes:[\t ]*(?<words>.*)$/iu;
 
 /** `lines` with whether each stands outside a block of code, where alone it means something. */
-const linesOf = (markdown: string): { line: string; plain: boolean }[] => {
+export const linesOf = (
+  markdown: string
+): { line: string; plain: boolean }[] => {
   let open: string | undefined;
   return markdown.split(/\r\n|\n|\r/u).map((line) => {
     const { mark, rest = "" } = fence.exec(line)?.groups ?? {};

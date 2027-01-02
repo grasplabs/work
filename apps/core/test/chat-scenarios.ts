@@ -245,6 +245,9 @@ export const openTab = async (chats: Chats, chatId: string) => {
     },
     /** What the tab shows being written now; null for nothing. */
     writing: (): string | null => view.partial?.text ?? null,
+    /** The documents it shows being written now, by their words so far. */
+    documentsComing: (): string[] =>
+      (view.partial?.documents ?? []).map(({ markdown }) => markdown),
     /** Whether the tab shows the agent at work, and why it stopped short. */
     state: () => ({ running: view.running, stopped: view.stopped }),
     /** The questions the tab shows waiting for the agent, by their words. */

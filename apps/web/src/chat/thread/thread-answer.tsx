@@ -43,6 +43,7 @@ import { SavedMemoryLine } from "../cards/saved-memory.tsx";
 import { SoulCard } from "../cards/soul-card.tsx";
 import { answerStatusOf } from "../chat-states.ts";
 import { ConnectAiProvider, ToAiProviders } from "../connect-ai-provider.tsx";
+import { comingIn } from "../documents/coming.ts";
 import { documentsIn } from "../documents/written.ts";
 import { ChatNote } from "../note.tsx";
 import {
@@ -352,6 +353,7 @@ const AnswerBody = ({
   spoken,
   found,
   documents,
+  coming,
   actions,
 }: {
   /** What a Soul said on the way to this answer, each in a bubble of its own. */
@@ -363,6 +365,8 @@ const AnswerBody = ({
   found: FoundPages;
   /** The documents the answer wrote, already matched to their own calls. */
   documents: ReturnType<typeof documentsIn>;
+  /** Those it is writing now. */
+  coming: ReturnType<typeof comingIn>;
   turn: AnswerTurn;
   context: AnswerContext;
   ending: Ending;
@@ -377,7 +381,12 @@ const AnswerBody = ({
   const { hello, rest } = helloApart(text, actions !== undefined);
   const before = saidBefore(spoken, hello);
   const words = (
-    <MessageResponse streaming={partial !== null}>{rest}</MessageResponse>
+    // Its words are all there once it writes a document, which would wait for more of them.
+    <MessageResponse
+      streaming={partial !== null && partial.documents === undefined}
+    >
+      {rest}
+    </MessageResponse>
   );
   const { asking } = context;
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came: whether the person saw it begin
@@ -495,9 +504,9 @@ const AnswerBody = ({
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
       ))}
-      {documents.length === 0 ? null : (
+      {documents.length + coming.length === 0 ? null : (
         <MessageAfter>
-          <DocumentCards documents={documents} found={found} />
+          <DocumentCards coming={coming} documents={documents} found={found} />
         </MessageAfter>
       )}
     </div>
@@ -716,11 +725,12 @@ const useWorkOf = (): ((
     const saidLast =
       partial === null && isLastWord(replies.at(-1), context.ranAfter);
     // Grasp works with nothing else to show for it: it thinks, checks,
-    // waits on its model, or is between two replies.
+    // waits on its model, or is between two replies. A document it writes has its words below.
     const busy =
       stepAtWork(work) !== undefined ||
       (live &&
         (stillThinks(partial) ||
+          partial?.documents !== undefined ||
           context.checking ||
           context.modelWaits ||
           (!saidLast && (thinking || partial === null))));
@@ -984,12 +994,18 @@ export const AnswerRow = ({
     talks
   );
   const documents = documentsIn(replies, results);
+  const coming = comingIn(turn);
   const found = webPagesOf(replies, results);
   const cited = citedAnswer(body, found, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(
     turn,
-    hasAnswerContent(written, documents.length, context.checking, stepsByReply),
+    hasAnswerContent(
+      written,
+      documents.length + coming.length,
+      context.checking,
+      stepsByReply
+    ),
     admin
   );
   const reaction = useReaction(context.chatId, last);
@@ -1045,6 +1061,7 @@ export const AnswerRow = ({
               found={found}
               spoken={spoken}
               documents={documents}
+              coming={coming}
               ending={ending}
               status={status}
               turn={turn}

@@ -93,6 +93,18 @@ export const partialUpdate = (
     tools: now.tools,
     ...(now.thinkingMs === undefined ? {} : { thinkingMs: now.thinkingMs }),
     ...(now.taskCall === true ? { taskCall: true } : {}),
+    ...(now.documents === undefined
+      ? {}
+      : {
+          documents: now.documents.map((document) => {
+            const { from, added } = gained(
+              shown?.documents?.find(({ callId }) => callId === document.callId)
+                ?.markdown ?? "",
+              document.markdown
+            );
+            return { ...document, from, markdown: added };
+          }),
+        }),
   };
 };
 

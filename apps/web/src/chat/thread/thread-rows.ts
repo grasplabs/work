@@ -433,6 +433,7 @@ export const progressOf = (
     (partial.text.trim() !== "" ||
       partial.code.length > 0 ||
       partial.tools.length > 0 ||
+      partial.documents !== undefined ||
       partial.reasoning.trim() !== "")
       ? partial
       : null;

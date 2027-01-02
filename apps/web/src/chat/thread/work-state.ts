@@ -16,7 +16,7 @@ export type WorkState = "thinking" | "writing" | "working";
  * answer being written, once it shows words or code; `replies` the answers
  * to the question stored so far, oldest first; `ran` whether a code step
  * has its result. Code being written or run is work; an answer that shows
- * no words yet is thought; words are writing. Before any of that, Grasp
+ * no words yet is thought; words are writing, its own or a document's. Before any of that, Grasp
  * thinks; between its answers too, or it works while any step of the last
  * one runs: the reads of one answer run together, so its last may end
  * before the others.
@@ -40,7 +40,8 @@ export const signOf = ({
   if ([...latest.code, ...latest.tools].some((step) => !ran(step.callId))) {
     return "working";
   }
-  return partial === null || partial.text.trim() === ""
+  return partial === null ||
+    (partial.text.trim() === "" && partial.documents === undefined)
     ? "thinking"
     : "writing";
 };

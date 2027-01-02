@@ -45,6 +45,20 @@ describe("what Grasp is doing", () => {
         ran: nothingRan,
       })
     ).toBe("working");
+    // The words of a document it writes are words too.
+    expect(
+      signOf({
+        partial: {
+          text: "",
+          code: [],
+          tools: [],
+          reasoning: "",
+          documents: [{ callId: "d", title: "Plan", markdown: "We" }],
+        },
+        replies: [],
+        ran: nothingRan,
+      })
+    ).toBe("writing");
     // Words that are not there yet are not being written.
     expect(
       signOf({

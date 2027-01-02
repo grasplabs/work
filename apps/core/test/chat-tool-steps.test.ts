@@ -1,4 +1,5 @@
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import { chatDocumentLimits } from "@grasp-os/shared/chat-task";
 import { chatToolPreviewChars } from "@grasp-os/shared/chat-tools";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -38,6 +39,11 @@ const response = (
 const code = (source: string) => ({
   name: "codemode",
   arguments: { code: source },
+});
+
+const document = (args: ToolCall["arguments"]) => ({
+  name: "writeDocument",
+  arguments: args,
 });
 
 describe("a response's tool calls", () => {
@@ -120,5 +126,30 @@ describe("a response's tool calls", () => {
       },
       kept: { app: "a", files: { "src/routes/index.tsx": long } },
     });
+  });
+
+  it("show each document being written from its first words on, whatever its bounds, and no other work", () => {
+    const shown = partialOf(
+      response(
+        document({ title: "T".repeat(5000), markdown: "We open" }),
+        document({ title: "Slides", format: "powerpoint", markdown: "" }),
+        document({ title: "A", format: "pow", markdown: "# A" }),
+        document({ title: "Only a title" }),
+        { name: "writeSheet", arguments: { title: "Budget", tabs: [] } },
+        { name: "changeDocument", arguments: { title: "A", edits: [] } }
+      )
+    );
+    expect(shown.documents).toStrictEqual([
+      {
+        callId: "call_0",
+        title: "T".repeat(chatDocumentLimits.titleLength),
+        markdown: "We open",
+      },
+      { callId: "call_1", title: "Slides", format: "powerpoint", markdown: "" },
+      { callId: "call_2", title: "A", markdown: "# A" },
+    ]);
+    expect(partialOf(response(code("return 1;")))).not.toHaveProperty(
+      "documents"
+    );
   });
 });

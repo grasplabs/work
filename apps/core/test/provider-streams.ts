@@ -49,9 +49,10 @@ export type ProviderReply =
       truncated?: boolean;
       /**
        * Streams the first half of the first tool call's arguments, then
-       * waits for `until` before the rest: a call caught half written.
+       * waits for `until` before the rest: a call caught half written. Or
+       * stops them where each of several says, as `pause` does the text.
        */
-      toolPause?: { until: Promise<unknown> };
+      toolPause?: { until: Promise<unknown> } | readonly TextPause[];
       /**
        * Streams the text's first `at` characters, then waits for `until`
        * before the rest: an answer caught
@@ -176,7 +177,8 @@ const piecesOf = (
 
 /**
  * A tool call's arguments in their parts, each as `part` makes it: in
- * halves either side of `pause` (`Answer.toolPause`) for the first call.
+ * halves either side of `pause`, or between each of them
+ * (`Answer.toolPause`), for the first call.
  */
 const argumentPieces = (
   args: string,
@@ -186,12 +188,18 @@ const argumentPieces = (
   if (pause === undefined) {
     return [part(args, true)];
   }
-  const half = Math.floor(args.length / 2);
-  return [
-    part(args.slice(0, half), true),
-    pause,
-    part(args.slice(half), false),
-  ];
+  let first = true;
+  return piecesOf(
+    args,
+    "until" in pause
+      ? { at: Math.floor(args.length / 2), until: pause.until }
+      : pause,
+    (piece) => {
+      const event = part(piece, first);
+      first = false;
+      return event;
+    }
+  );
 };
 
 /** A text block's deltas: the text, in its parts either side of each pause. */

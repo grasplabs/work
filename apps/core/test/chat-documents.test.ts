@@ -3,7 +3,7 @@ import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
@@ -23,7 +23,7 @@ import {
   settled,
   startChat,
 } from "./chat-scenarios.ts";
-import type { Person } from "./chat-scenarios.ts";
+import type { Person, Tab } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { chooseOwnAi, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -317,6 +317,141 @@ describe("a document written in a chat", slow, () => {
       changed: "Written anew",
       holds: offer.markdown,
     });
+  });
+});
+
+/**
+ * A model that writes `offer`, stopped each time it has written one of
+ * `words`, until it `goesOn` from that stop.
+ */
+const writesUpTo = (...words: string[]) => {
+  const step = toolStep("writeDocument", offer);
+  const args = JSON.stringify(offer);
+  const stops = words.map((until) => ({
+    at: args.indexOf(until) + until.length,
+    release: Promise.withResolvers<boolean>(),
+  }));
+  return {
+    reply: {
+      ...step,
+      toolPause: stops.map(({ at, release }) => ({
+        at,
+        until: release.promise,
+      })),
+    },
+    goesOn: (stop: number) => {
+      stops[stop]?.release.resolve(true);
+    },
+  };
+};
+
+/** Until the tab shows one document being written, whose words end with `words`. */
+const comes = async (tab: Tab, words: string) => {
+  await vi.waitFor(
+    () => {
+      expect(tab.documentsComing()).toStrictEqual([
+        offer.markdown.slice(0, offer.markdown.indexOf(words) + words.length),
+      ]);
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+};
+
+describe("a document while the agent writes it", slow, () => {
+  it("reaches each tab once, also one opened or back halfway, and is a version only once whole", async () => {
+    const ann = await member(idp);
+    const first = writesUpTo("The price", "It holds");
+    const second = writesUpTo("The price");
+    await fakeProvider(first.reply, second.reply, says("Both are ready."));
+    const chatId = await startChat(ann.api.chats, "Write the offers.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await comes(tab, "The price");
+    const halfway = versionsOf(tab.messages());
+    const late = await openTabElsewhere(ann, chatId);
+    await comes(late, "The price");
+    const taken = { tab: tab.taken(), late: late.taken() };
+    first.goesOn(0);
+    await comes(tab, "It holds");
+    await comes(late, "It holds");
+    const sent = [tab.received(taken.tab), late.received(taken.late)];
+    await tab.reconnect(ann.api.chats);
+    await comes(tab, "It holds");
+    first.goesOn(1);
+
+    // The next one begins anew, beside the one that is there.
+    await comes(tab, "The price");
+    const between = versionsOf(tab.messages()).length;
+    second.goesOn(0);
+    await settled(tab);
+
+    expect(halfway).toStrictEqual([]);
+    for (const updates of sent) {
+      expect(updates).toContain("is 100.");
+      expect(updates).not.toContain("# Offer");
+    }
+    expect(between).toBe(1);
+    expect(versionsOf(tab.messages()).map(({ holds }) => holds)).toStrictEqual([
+      offer.markdown,
+      offer.markdown,
+    ]);
+    expect(tab.documentsComing()).toStrictEqual([]);
+  });
+
+  it("is gone once the turn is stopped halfway: no version, and nothing the agent can read back", async () => {
+    const ann = await member(idp);
+    const written = writesUpTo("The price");
+    await fakeProvider(
+      written.reply,
+      toolStep("readDocument", { title: offer.title }),
+      says("There is none.")
+    );
+    const chatId = await startChat(ann.api.chats, "Write the offer.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await comes(tab, "The price");
+    await ann.api.chats.cancel(chatId);
+    await vi.waitFor(
+      () => {
+        expect(tab.state().running).toBeFalsy();
+        expect(tab.documentsComing()).toStrictEqual([]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    written.goesOn(0);
+    await ask(ann.api.chats, chatId, "Read it to me.");
+    await answered(tab, "Read it to me.");
+
+    const calls = toldOf(tab.messages());
+    expect(versionsOf(tab.messages()).map(({ holds }) => holds)).toStrictEqual(
+      []
+    );
+    expect(calls.at(-1)?.failed).toBeTruthy();
+  });
+
+  it("is gone once its call is refused", async () => {
+    const ann = await member(idp);
+    const refused = { ...offer, language: "no language" };
+    const release = Promise.withResolvers<boolean>();
+    const args = JSON.stringify(refused);
+    await fakeProvider(
+      {
+        ...toolStep("writeDocument", refused),
+        toolPause: [
+          { at: args.indexOf("The price") + 9, until: release.promise },
+        ],
+      },
+      says("That didn't work.")
+    );
+    const chatId = await startChat(ann.api.chats, "Write the offer.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await comes(tab, "The price");
+    release.resolve(true);
+    await settled(tab);
+
+    expect(toldOf(tab.messages()).map(({ failed }) => failed)).toStrictEqual([
+      true,
+    ]);
+    expect(versionsOf(tab.messages())).toStrictEqual([]);
+    expect(tab.documentsComing()).toStrictEqual([]);
   });
 });
 

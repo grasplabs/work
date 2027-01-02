@@ -11,6 +11,8 @@
  * it from the request, as the model would: from what the chat said so
  * far, its system prompt among it.
  */
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { z } from "zod";
 
@@ -48,6 +50,28 @@ const calls = (
   inputTokens: 200,
   outputTokens: 20,
 });
+
+/**
+ * `answer`, which calls one tool, its call coming `characters` at a time,
+ * `everyMs` apart from now on: a model writing, to be seen at it.
+ */
+const writtenSlowly = (
+  answer: Answer,
+  characters: number,
+  everyMs: number
+): Answer => {
+  const { length } = JSON.stringify(answer.toolCalls?.[0]?.arguments);
+  return {
+    ...answer,
+    toolPause: Array.from(
+      { length: Math.ceil(length / characters) - 1 },
+      (_, index) => ({
+        at: (index + 1) * characters,
+        until: sleep((index + 1) * everyMs),
+      })
+    ),
+  };
+};
 
 /**
  * `pattern`'s `found` group in what the chat said: what the agent read of
@@ -396,12 +420,17 @@ export const modelScripts = {
   writesDocuments: {
     opener: "Write up our move to Utrecht, with a budget and slides.",
     replies: [
-      calls("write-1", "writeDocument", {
-        title: documentsWritten.plan,
-        markdown: officePlan,
-        format: "word",
-        language: "en",
-      }),
+      () =>
+        writtenSlowly(
+          calls("write-1", "writeDocument", {
+            title: documentsWritten.plan,
+            format: "word",
+            markdown: officePlan,
+            language: "en",
+          }),
+          60,
+          100
+        ),
       calls("write-2", "writeSheet", {
         title: documentsWritten.budget,
         tabs: [
@@ -430,8 +459,8 @@ export const modelScripts = {
       }),
       calls("write-3", "writeDocument", {
         title: documentsWritten.slides,
-        markdown: officeSlides,
         format: "powerpoint",
+        markdown: officeSlides,
         language: "en",
       }),
       says(

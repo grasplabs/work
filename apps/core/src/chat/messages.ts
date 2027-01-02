@@ -15,6 +15,7 @@ import type {
   ChatReply,
   ChatReplyEnd,
   ChatReplyUsage,
+  ChatWriting,
 } from "@grasp-os/shared/chat";
 import {
   chatAskSchema,
@@ -34,6 +35,7 @@ import type {
   ChatSoul,
 } from "@grasp-os/shared/chat-plans";
 import {
+  chatDocumentLimits,
   chatDocumentSchema,
   chatSheetSchema,
   chatStepsSchema,
@@ -590,18 +592,47 @@ const hasTaskCall = (message: AssistantMessage): boolean =>
     (part) => part.type === "toolCall" && taskToolNames.has(part.name)
   );
 
+/**
+ * The documents a response writes (`writeDocument`), each from its first
+ * words on. What streamed in was held to no bound yet.
+ */
+const writingOf = (message: AssistantMessage): ChatWriting[] =>
+  message.content.flatMap((part) => {
+    if (part.type !== "toolCall" || part.name !== writeDocumentName) {
+      return [];
+    }
+    const { title, markdown } = part.arguments;
+    const { data: format } = chatDocumentSchema.shape.format.safeParse(
+      part.arguments.format
+    );
+    return typeof title === "string" && typeof markdown === "string"
+      ? [
+          {
+            callId: part.id,
+            title: title.slice(0, chatDocumentLimits.titleLength),
+            ...(format === undefined ? {} : { format }),
+            markdown,
+          },
+        ]
+      : [];
+  });
+
 /** A response being written, as the person sees it so far, thought for `thinkingMs` so far. */
 export const partialOf = (
   message: AssistantMessage,
   thinkingMs?: number
-): ChatPartial => ({
-  text: textOf(message.content),
-  code: codeOf(message),
-  tools: toolsOf(message, chatToolPreviewChars),
-  reasoning: thoughtOf(message),
-  ...(thinkingMs === undefined ? {} : { thinkingMs }),
-  ...(hasTaskCall(message) ? { taskCall: true } : {}),
-});
+): ChatPartial => {
+  const documents = writingOf(message);
+  return {
+    text: textOf(message.content),
+    code: codeOf(message),
+    tools: toolsOf(message, chatToolPreviewChars),
+    reasoning: thoughtOf(message),
+    ...(thinkingMs === undefined ? {} : { thinkingMs }),
+    ...(hasTaskCall(message) ? { taskCall: true } : {}),
+    ...(documents.length === 0 ? {} : { documents }),
+  };
+};
 
 /**
  * A question of the person's a stop withdrew before it was asked, whoever

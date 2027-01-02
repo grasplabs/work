@@ -1,0 +1,75 @@
+import type { ChatWriting } from "@grasp-os/shared/chat";
+import { Markdown } from "@grasp-os/ui/components/markdown";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+
+import { partsOf } from "../documents/coming.ts";
+import { openingOf } from "../documents/work-files.ts";
+import { citedAnswer } from "../thread/web-citations.ts";
+import type { FoundPages } from "../thread/web-citations.ts";
+
+const styles = stylex.create({
+  // Its newest lines, the ones before them going out at its top: that fades
+  // over the room there is above the first line until then.
+  window: {
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "flex-end",
+    gap: space["4"],
+    maxHeight: "15rem",
+    overflow: "hidden",
+    padding: space["4"],
+    maskImage: `linear-gradient(transparent, black ${space["4"]})`,
+  },
+  part: { flexShrink: 0 },
+});
+
+/** The first part without the document's title, which its line says: nothing until that is whole. */
+const withoutTitle = (title: string, part: string): string =>
+  part.startsWith("#") && !part.includes("\n")
+    ? ""
+    : openingOf(title, part).body;
+
+/**
+ * The newest words of a document being written, for the eye alone: nothing in
+ * it can be pressed or is read out, and a citation is its words, as its number
+ * is only known once the document is whole.
+ */
+export const DocumentComing = ({
+  document: { title, markdown },
+  found,
+}: {
+  document: ChatWriting;
+  found: FoundPages;
+}) => {
+  const parts = partsOf(markdown);
+  // The one before the last fills the room while that has only begun.
+  const from = Math.max(0, parts.length - 2);
+  return (
+    <div data-slot="document-coming" inert {...stylex.props(styles.window)}>
+      {parts.slice(from).map((part, at) => {
+        const place = from + at;
+        const writing = place === parts.length - 1;
+        return (
+          <Markdown
+            headingLevel={3}
+            key={place}
+            live="off"
+            size="sm"
+            streaming={writing}
+            style={styles.part}
+          >
+            {
+              citedAnswer(
+                place === 0 ? withoutTitle(title, part) : part,
+                found,
+                writing
+              ).words
+            }
+          </Markdown>
+        );
+      })}
+    </div>
+  );
+};

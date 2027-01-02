@@ -1,3 +1,4 @@
+import type { ChatWriting } from "@grasp-os/shared/chat";
 import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
 import { focusRingInset } from "@grasp-os/ui/lib/styles";
 import {
@@ -17,6 +18,8 @@ import { formatsOf } from "../documents/work-files.ts";
 import type { WorkFormat } from "../documents/work-files.ts";
 import { citable } from "../documents/written.ts";
 import type { FoundPages } from "../thread/web-citations.ts";
+import { useGliding } from "./animated-size.ts";
+import { DocumentComing } from "./document-coming.tsx";
 
 // What the agent wrote for the person to keep, as one slim list under its
 // answer: a line each, with its title and the kind of file it is. A press on one
@@ -81,6 +84,8 @@ const styles = stylex.create({
     cursor: "pointer",
   },
   save: { position: "relative", flexShrink: 0 },
+  // The room of what saves it, so nothing in the row moves once that is there.
+  unsaved: { flexShrink: 0, width: size.controlDefault, aspectRatio: 1 },
 });
 
 /** What each file is called by whoever opens it. */
@@ -130,18 +135,55 @@ const DocumentRow = ({
   );
 };
 
-/** The documents of one answer, as a card. `found`: the pages its web searches found, which they may cite. */
+/** One being written, on the line it will have: nothing to open or save yet. */
+const ComingRow = ({ document }: { document: ChatWriting }) => {
+  const { t } = useLingui();
+  const { title, format } = document;
+  return (
+    <section aria-label={t`Document: ${title}`} {...stylex.props(styles.row)}>
+      <DocumentMark document={document} />
+      <span {...stylex.props(styles.title)}>{title}</span>
+      {format === undefined ? null : (
+        <span {...stylex.props(styles.about)}>{kinds[format]}</span>
+      )}
+      <div {...stylex.props(styles.unsaved)} />
+    </section>
+  );
+};
+
+/** None: an answer that is done writes nothing more. */
+const noneComing: readonly ChatWriting[] = [];
+
+/**
+ * The documents of one answer, as a card, those it is writing (`coming`)
+ * last, the newest with its words under it. `found`: the pages its web
+ * searches found, which they may cite.
+ */
 export const DocumentCards = ({
   documents,
+  coming = noneComing,
   found,
 }: {
   documents: readonly ChatDocumentWritten[];
+  coming?: readonly ChatWriting[];
   found: FoundPages;
-}) =>
-  documents.length === 0 ? null : (
-    <div data-slot="chat-card" {...stylex.props(styles.list)}>
+}) => {
+  const last = coming.at(-1);
+  const list = useGliding<HTMLDivElement>(
+    `${documents.length} ${coming.length}`,
+    "height"
+  );
+  return documents.length + coming.length === 0 ? null : (
+    <div data-slot="chat-card" ref={list} {...stylex.props(styles.list)}>
       {documents.map((document) => (
         <DocumentRow document={document} found={found} key={document.title} />
       ))}
+      {coming.map((document) => (
+        <ComingRow document={document} key={`coming ${document.callId}`} />
+      ))}
+      {last === undefined ? null : (
+        <DocumentComing document={last} found={found} key={last.callId} />
+      )}
     </div>
   );
+};

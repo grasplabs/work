@@ -50,8 +50,12 @@ const streamTo = async (
   api: Parameters<typeof streamParts>[0],
   answer: Answer
 ): Promise<void> => {
-  // In the stream's order: its thinking's pause, then its text's.
-  const pauses = [answer.thinking?.pause, answer.pause ?? []]
+  // In the stream's order: its thinking's pause, its text's, then its call's.
+  const pauses = [
+    answer.thinking?.pause,
+    answer.pause ?? [],
+    answer.toolPause ?? [],
+  ]
     .flat()
     .flatMap((pause) => (pause === undefined ? [] : [pause]));
   for (const [index, part] of streamParts(api, answer).entries()) {
