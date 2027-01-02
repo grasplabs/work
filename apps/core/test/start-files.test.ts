@@ -34,6 +34,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { pageOf } from "./app-files.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { landingAt } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { grantSharedMail } from "./mail-connection.ts";
@@ -855,6 +856,92 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
         { ended: "ok", live: 1 },
       ],
     });
+  });
+
+  it("reports a full run as file.run_full even when a sibling copy drops its reservation right after the insert is refused", async () => {
+    const workflowId = crypto.randomUUID();
+    const runId = crypto.randomUUID();
+    const sibling = crypto.randomUUID();
+    // Another copy of the same run holds nearly all of its byte limit while
+    // the workflow still has plenty of room.
+    await env.DB.prepare(
+      "INSERT INTO workflow_run_files (id, run_id, workflow_resource_id, opened_by, open_key, name, type, size, state, created_at) VALUES (?, ?, ?, ?, ?, 'other.png', 'image/png', ?, 'writing', ?)"
+    )
+      .bind(
+        sibling,
+        runId,
+        workflowId,
+        `start:${runId}`,
+        `start:${runId}:1`,
+        runFileLimits.runBytes - 10,
+        Date.now()
+      )
+      .run();
+    const [source] = await storedPngs([20]);
+    if (source === undefined) {
+      throw new Error("No file");
+    }
+    // The sibling drops its row as soon as the guarded insert finishes, before
+    // any follow-up read of the run's totals can run.
+    const { coreEnv, landed } = landingAt(
+      /INSERT INTO workflow_run_files/iu,
+      "after",
+      async () => {
+        await env.DB.prepare(
+          "UPDATE workflow_run_files SET state = 'deleted', deleted_at = ? WHERE id = ?"
+        )
+          .bind(Date.now(), sibling)
+          .run();
+      }
+    );
+
+    const refused = await outcome(
+      copyIntoRun(coreEnv, { runId, workflowId }, 0, source)
+    );
+
+    expect({ refused, landed: landed() }).toStrictEqual({
+      refused: "file.run_full",
+      landed: true,
+    });
+  });
+
+  it("loads a lazy release once when several App files are read at once", async () => {
+    const fixture = await reviewsApp();
+    const page = await pageOf(fixture.builder, fixture.app);
+    const first = await uploaded(page, png(64));
+    const second = await uploaded(page, png(72));
+    const third = await uploaded(page, png(80));
+    let loads = 0;
+    const startFiles = appStartFiles(
+      env,
+      fixture.builder.userId,
+      fixture.app,
+      async () => {
+        loads += 1;
+        await Promise.resolve();
+        return fixture.release;
+      },
+      { kind: "action", agent: null }
+    );
+    const target = {
+      runId: crypto.randomUUID(),
+      workflowId: fixture.workflow,
+    };
+
+    const handed = await handFiles(
+      env,
+      fileList,
+      JSON.stringify([{ id: first }, { id: second }, { id: third }]),
+      target,
+      startFiles
+    );
+    const kept = await runFiles(target.runId);
+
+    expect({
+      loads,
+      files: kept.length,
+      runId: handed.runId,
+    }).toStrictEqual({ loads: 1, files: 3, runId: target.runId });
   });
 
   it("hands a text, number, boolean or null under a union that allows a file as it is, and refuses an object there", async () => {

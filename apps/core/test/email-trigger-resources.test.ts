@@ -1508,11 +1508,15 @@ describe(
             const value: unknown = Reflect.get(target, name);
             return typeof value === "function" ? value.bind(target) : value;
           }
-          return async (key: string, bytes: Uint8Array) => {
+          return async (
+            key: string,
+            bytes: Uint8Array,
+            options?: R2PutOptions
+          ) => {
             if (!key.startsWith("run-files/")) {
               waiting.push(key);
             }
-            return await target.put(key, bytes);
+            return await target.put(key, bytes, options);
           };
         },
       });

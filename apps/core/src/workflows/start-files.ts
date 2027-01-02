@@ -61,22 +61,15 @@ interface RunFileSource {
 /** Who opened a start's copies into run `runId`: no task's step key. */
 const startOpener = (runId: string): string => `start:${runId}`;
 
-/** Why copying `size` bytes more into run `runId` was refused. */
-const startLimitPassed = async (
-  env: Env,
-  runId: string,
+/** Why copying `size` bytes more into a run was refused. */
+const startLimitPassed = (
+  run: { readonly files: number; readonly bytes: number } | undefined,
   size: number
-): Promise<Error> => {
-  const run = await env.DB.prepare(
-    "SELECT count(*) AS files, coalesce(sum(size), 0) AS bytes FROM workflow_run_files WHERE run_id = ? AND state <> 'deleted'"
-  )
-    .bind(runId)
-    .first<{ files: number; bytes: number }>();
-  return (run?.files ?? 0) >= runFileLimits.runFiles ||
-    (run?.bytes ?? 0) + size > runFileLimits.runBytes
+): Error =>
+  (run?.files ?? 0) >= runFileLimits.runFiles ||
+  (run?.bytes ?? 0) + size > runFileLimits.runBytes
     ? runFileErrors.create("file.run_full")
     : runFileErrors.create("file.workflow_quota");
-};
 
 /**
  * Copies `source` into run `runId`'s files, as file `slot` of its start,
@@ -110,16 +103,19 @@ export const copyIntoRun = async (
     throw runFileErrors.create("file.run_too_large");
   }
   const id = crypto.randomUUID();
-  const reserved = await env.DB.prepare(
-    `INSERT INTO workflow_run_files
-      (id, run_id, workflow_resource_id, opened_by, open_key, name, type, size, state, created_at)
-    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'writing', ?9
-    WHERE (SELECT count(*) FROM workflow_run_files
-        WHERE run_id = ?2 AND state <> 'deleted') < ?10
-      AND ${runLiveBytes("?2")} + ?8 <= ?11
-      AND ${workflowLiveBytes("?3")} + ?8 <= ?12`
-  )
-    .bind(
+  const [reserved, totals] = await env.DB.batch<{
+    files: number;
+    bytes: number;
+  }>([
+    env.DB.prepare(
+      `INSERT INTO workflow_run_files
+        (id, run_id, workflow_resource_id, opened_by, open_key, name, type, size, state, created_at)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'writing', ?9
+      WHERE (SELECT count(*) FROM workflow_run_files
+          WHERE run_id = ?2 AND state <> 'deleted') < ?10
+        AND ${runLiveBytes("?2")} + ?8 <= ?11
+        AND ${workflowLiveBytes("?3")} + ?8 <= ?12`
+    ).bind(
       id,
       target.runId,
       target.workflowId,
@@ -132,10 +128,19 @@ export const copyIntoRun = async (
       runFileLimits.runFiles,
       runFileLimits.runBytes,
       runFileLimits.workflowBytes
-    )
-    .run();
-  if (reserved.meta.changes === 0) {
-    throw await startLimitPassed(env, target.runId, source.size);
+    ),
+    // Read in the same snapshot when the insert took no room, before another
+    // concurrent copy of the run can drop its row and change the reason.
+    env.DB.prepare(
+      `SELECT
+        (SELECT count(*) FROM workflow_run_files
+          WHERE run_id = ?1 AND state <> 'deleted') AS files,
+        ${runLiveBytes("?1")} AS bytes
+      WHERE changes() = 0`
+    ).bind(target.runId),
+  ]);
+  if ((reserved?.meta.changes ?? 0) === 0) {
+    throw startLimitPassed(totals?.results[0], source.size);
   }
   const db = drizzle(env.DB);
   const gone = async (error: Error): Promise<never> => {
