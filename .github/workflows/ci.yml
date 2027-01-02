@@ -148,6 +148,10 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # The pull request's title and description as they stand now.
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,14 +169,18 @@ jobs:
       # The squash commit on main is the title, the description and a
       # Co-authored-by trailer for each co-author of the PR's commits, its
       # authors among them: none may credit an AI tool
-      # (scripts/checks/check-attribution.ts).
+      # (scripts/checks/check-attribution.ts). Title and description are read as
+      # they stand now. After the author removes a footer, rerunning
+      # the failed job checks the edit without another push.
       - if: github.event_name == 'pull_request'
         run: |
-          { printf '%s\n' "$PR_TITLE" "$PR_BODY"; git log --format='%B%nCo-authored-by: %an <%ae>' "$BASE..$HEAD"; } |
+          # On its own line, so a failed request fails the step.
+          written=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.title, (.body // "")')
+          { printf '%s\n' "$written"; git log --format='%B%nCo-authored-by: %an <%ae>' "$BASE..$HEAD"; } |
             node scripts/checks/check-attribution.ts
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
       # The repo's checks, at once: each only reads, and each is the root
