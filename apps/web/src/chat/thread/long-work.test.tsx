@@ -498,10 +498,14 @@ describe("work that takes a while, in its chat", () => {
     await expect(
       shown(result(3, "call-1", { failed: true }))
     ).resolves.toStrictEqual({ coming: false, card: false });
-    await expect(shown(result(3, "call-1"))).resolves.toStrictEqual({
-      coming: false,
-      card: true,
+    await shown(result(3, "call-1"));
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(document.body.textContent).toContain("How Fay works");
     });
+    expect(coming()).toBeNull();
   });
 
   it("shows a document written again once, as its new words, and as it was if that fails", async () => {
