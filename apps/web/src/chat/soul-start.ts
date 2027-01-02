@@ -4,6 +4,7 @@ import {
 } from "@grasp-os/shared/playbook-parts";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { useLingui } from "@lingui/react/macro";
+import { useMatch } from "@tanstack/react-router";
 
 import { loadFromCore } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
@@ -13,7 +14,8 @@ import { openingOf } from "../teammates/soul-does.ts";
 
 // What a Soul's chat opens with: what this one is for, as its own playbook has
 // it. Only who may read the playbook is
-// told anything of it; anybody else reads the role, which all may see.
+// told anything of it; anybody else reads the role, which all may see. One with
+// no set work yet asks its own person what to help with (first-question-card.tsx).
 
 /** What it says of its work; no `job` where nothing is known to say. */
 interface SoulStart {
@@ -53,7 +55,7 @@ export const soulStart = (
             teammateId,
           });
           if (!rights.includes("playbook")) {
-            return { job: role };
+            return role === "" ? unknown : { job: role };
           }
           const { items } = await teammates.playbook({
             teammateId,
@@ -94,6 +96,34 @@ const ofItself = [
   /^(?:je\s\S+[esx]\s|j[’'])/iu,
   /^(?:yo|me|te|respondo|contesto|atiendo|ayudo|escribo|redacto|preparo)\s/iu,
 ];
+
+/** Who is signed in; nobody outside the app's own pages. */
+const useReader = () =>
+  useMatch({ from: "/_shell", shouldThrow: false })?.context.identity;
+
+/** Whether `soul` has no set work yet, and is the reader's own: it asks them what to help with. */
+export const useAsksFirst = (
+  soul: Pick<Soul, "ownerId" | "role"> | undefined
+): boolean => {
+  const you = useReader()?.userId;
+  return soul?.role === "" && soul.ownerId === you;
+};
+
+/** What it asks them. */
+export const useFirstQuestion = (): string => {
+  const { t } = useLingui();
+  return t`What would you like me to help with most?`;
+};
+
+/** How one that asks them first says hello: by their first name. */
+export const useHello = () => {
+  const { t } = useLingui();
+  const reader = useReader()?.name.trim() ?? "";
+  // Who gave no name is known by their address here: that is nothing to call them by.
+  const you = reader.includes("@") ? "" : (reader.split(/\s+/u)[0] ?? "");
+  return (name: string): string =>
+    you === "" ? t`Hi, I’m ${name} 👋` : t`Hi ${you}, I’m ${name} 👋`;
+};
 
 /** Its first words, one message after the other: hello, and its `job` where that is known. */
 export const useGreeting = () => {

@@ -158,19 +158,21 @@ export const savedOf = (
   return saved.success ? saved.data : undefined;
 };
 
+/** The tools whose result may hold one (`connectorProposalOf`). */
+const proposesConnector: ReadonlySet<string> = new Set([
+  proposeAddMcpName,
+  proposeConnectAppName,
+]);
+
 /**
  * The connection or custom MCP proposal verified by core
  * (chat/assistant/propose-connector.ts), for the chat's inline card; none for
  * any other result, or one that failed.
  */
-const connectorProposalOf = (
+export const connectorProposalOf = (
   message: ToolResultMessage
 ): ChatConnectionProposal | undefined => {
-  if (
-    (message.toolName !== proposeAddMcpName &&
-      message.toolName !== proposeConnectAppName) ||
-    message.isError
-  ) {
+  if (!proposesConnector.has(message.toolName) || message.isError) {
     return undefined;
   }
   const proposal = chatConnectionProposalSchema.safeParse(message.details);

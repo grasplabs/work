@@ -1,6 +1,7 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { stephen } from "@grasp-os/souls/design";
+import { toast } from "@grasp-os/ui/components/toast";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -9,6 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { ChatSkillSuggestion } from "../brain/brain-suggestion.tsx";
+import { useConnectionReturn } from "../connections/connection-return.ts";
 import { useAnswered } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import {
@@ -177,6 +179,27 @@ const OwnBar = ({
 const topFor = (withSoul: boolean, stephens: boolean) =>
   withSoul || stephens ? readingStyles.underPill : readingStyles.underBar;
 
+/**
+ * Says why a sign-in that a card of the chat started came back without
+ * connecting. It stays until it is closed, or they leave the chat: they come
+ * back from another site, and may look here late.
+ */
+const useSaysNotConnected = (): void => {
+  const said = useConnectionReturn()?.said;
+  useEffect(() => {
+    const shown =
+      said === undefined
+        ? undefined
+        : toast.error(said, { duration: Number.POSITIVE_INFINITY });
+    return () => {
+      // With no ID it would close every message there is.
+      if (shown !== undefined) {
+        toast.dismiss(shown);
+      }
+    };
+  }, [said]);
+};
+
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
 export const ChatPage = ({
   chatId,
@@ -190,6 +213,7 @@ export const ChatPage = ({
   const page = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
   const { words, sourceNames, view } = chat;
+  useSaysNotConnected();
   // Whether the frame's chat is this page's: anything else shows nothing.
   const ours = chat.chatId === chatId;
   // Whom it is with is known from the way here before the frame's chat is it.

@@ -93,7 +93,7 @@ export const proposeNoteTool = (
     callers: ["model"],
     outputLimits: resultLimits,
     description:
-      'Keeps something for your replies: how you write from now on or, with `about`, something about one person you write to. Use it when they tell you so, never for one reply alone. Find first what a short remark points at ("we never do that", "wrong again"): in this chat, your playbook, and your own replies, open and closed, with `teammateDesk` and `teammateDraft`. Only when two things fit, ask that one question and propose nothing yet. Nothing is kept before they say yes on its card.',
+      'Keeps something for your work: what you do for them or how you write from now on or, with `about`, something about one person you write to. Use it when they tell you so, never for one reply alone, nor for what they want of whoever helps them or in all their chats: save that with `remember`. Find first what a short remark points at ("we never do that", "wrong again"): in this chat, your playbook, and your own replies, open and closed, with `teammateDesk` and `teammateDraft`. Only when two things fit, ask that one question and propose nothing yet. Nothing is kept before they say yes on its card.',
     parameters,
     execute: async ({ about, says, replaces, quote }) => {
       const said = await recent();

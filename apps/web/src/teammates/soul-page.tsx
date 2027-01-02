@@ -48,6 +48,7 @@ import { useMinute } from "../hooks/use-minute.ts";
 import { useRequestStands, useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { GetSoul, WhiteButton } from "./get-soul.tsx";
+import { useRoleWords } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
@@ -271,11 +272,7 @@ const useAbilities = (
     </Link>
   ) : undefined;
   const lines: Line[] = [
-    {
-      id: "job",
-      ...job,
-      foot: jobFoot,
-    },
+    ...(role === "" ? [] : [{ id: "job", ...job, foot: jobFoot }]),
     {
       id: "chat",
       name: t`Think along in a chat`,
@@ -595,6 +592,7 @@ export const SoulPage = ({
   const { name, role, rights, ownerId, ownerName, shared, management } =
     teammate;
   const does = useDoes(teammate);
+  const roleWords = useRoleWords();
   const knows = useKnows(teammate, playbook, playbookUnread);
   const abilities = useAbilities(teammate, earlier, playbook);
   const routines = useRoutines(teammate);
@@ -607,7 +605,7 @@ export const SoulPage = ({
   );
   const talks = canBeAsked(teammate);
   const seesWork = rights.includes("threads");
-  const about = shared?.description ?? role;
+  const about = shared?.description ?? roleWords(role);
   return (
     <div {...stylex.props(styles.whole)}>
       <SoulStage

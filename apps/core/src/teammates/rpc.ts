@@ -170,15 +170,10 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#run(
       teammateInputs.create,
       input,
-      async (by, key) => await createProfile(this.#env, by, key)
+      // A page that never heard it was made asks again by the same key, maybe
+      // with another name by then: it gets that one, to rename, and no second.
+      async (by, key) => await createProfile(this.#env, by, key, true)
     );
-  }
-  async suggest(input: Input<"suggest">): ReturnType<TeammatesApi["suggest"]> {
-    return await this.#run(teammateInputs.suggest, input, async (by, key) => {
-      await requireCreator(this.#env, by.userId);
-      const { suggestedFor } = await import("./playbook.ts");
-      return await suggestedFor(this.#env, by, key);
-    });
   }
   /** A saved trial uses the owner's exact playbook version for selection and writing. */
   async #trying(by: Identity, key: Input<"trial">) {

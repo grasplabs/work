@@ -19,6 +19,7 @@ import { formatNumber } from "../format.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { look } from "./look-styles.ts";
 import type { Look, Mood } from "./look.ts";
+import type { Making } from "./ready-souls.ts";
 
 // Rows on the page itself, no box or line, two beside each other where there
 // is room: a head, a name, one grey line, two lines of words, and at its end
@@ -41,7 +42,22 @@ export const pressed =
   };
 
 /** Where a press leads. */
-export type Leads = Pick<LinkProps, "search" | "to">;
+export type Leads = Pick<LinkProps, "resetScroll" | "search" | "state" | "to">;
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** New Soul was pressed on the page under it: closing it goes back there. */
+    overSouls?: true;
+  }
+}
+
+/** Opens New Soul over the page of Souls it is pressed on, which stays as it is. */
+export const makes = (make: Making): Leads => ({
+  to: "/souls",
+  search: (was: object) => ({ ...was, make }),
+  state: { overSouls: true },
+  resetScroll: false,
+});
 
 const ONE = "@container agents (width < 44rem)";
 const INSET = "0.875rem";

@@ -298,6 +298,7 @@ const openChat = async (
     readLog: async () => await Promise.resolve({ items: [] }),
     canRequestSecret: () => true,
     planWritten: () => {},
+    typedBy: async () => await Promise.resolve([]),
     withheld: async () => await Promise.resolve(withheldNow()),
     holds: () => false,
     asking: () => {

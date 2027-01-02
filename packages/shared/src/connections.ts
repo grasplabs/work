@@ -187,25 +187,29 @@ export const finishInstallSchema = flowReturnSchema;
 export type FinishInstall = FlowReturn;
 
 /**
- * What finishing a flow made: the connection, where its person goes back
- * to, and, where Grasp's app at the vendor they signed in with is
- * installed nowhere they can reach yet, its install page with the state
- * that brings them back (`install`), which core sends them to instead.
+ * What finishing a flow made: the connection, the app it is at, as the
+ * flow was started for it (`provider`), where its person goes back to, and,
+ * where Grasp's app at the vendor they signed in with is installed nowhere
+ * they can reach yet, its install page with the state that brings them back
+ * (`install`), which core sends them to instead.
  */
 export interface FlowFinished extends Connected {
+  provider: string;
   returnTo: string;
   install?: string;
 }
 
 /**
  * What coming back from installing Grasp's app found: the connection they
- * signed in with, where to go back to, and whether the vendor now counts
+ * signed in with and the app it is at (`provider`, as `FlowFinished` has
+ * it), where to go back to, and whether the vendor now counts
  * the app installed where they can reach it: `false` where it still
  * counts none (they could only ask an owner, or left), unknown where the
  * count couldn't be read.
  */
 export interface InstallReturn {
   connectionId: string;
+  provider: string;
   returnTo: string;
   installed: boolean | undefined;
 }

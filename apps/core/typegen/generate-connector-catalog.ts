@@ -157,6 +157,7 @@ const brainSyncsOf = (
 /** A native mail tool, as core holds it to the mail rules. */
 interface MailTool {
   readonly mailbox: string | null;
+  readonly place?: string;
   readonly recipients: readonly string[];
 }
 
@@ -164,19 +165,29 @@ interface MailTool {
  * Each native tool that reads, changes or sends email (its manifest's
  * `mail`), by its connector's provider, then its name: the input
  * property its mailbox is in (its resource), and the input properties
- * holding the addresses it mails, none for one that mails no one.
+ * holding the addresses it mails, none for one that mails no one. A tool
+ * that a sync reads the places of the connection's own account with
+ * (`places`, `listed`) takes no mailbox: its resource is such a `place`, a
+ * folder of the account's one mailbox.
  */
 const mailToolsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, MailTool>> => {
   const mailTools = new Map<string, Map<string, MailTool>>();
-  for (const { provider, actions } of manifests) {
+  for (const { provider, actions, events = {} } of manifests) {
     const tools = mailTools.get(provider) ?? new Map<string, MailTool>();
+    const ofOwnPlaces = new Set(
+      Object.values(events).flatMap(({ action, places }) =>
+        places?.kind === "listed" ? [action] : []
+      )
+    );
     for (const [tool, declared] of Object.entries(actions)) {
       const mailbox = mailboxOf(declared);
       if (mailbox !== undefined) {
         tools.set(tool, {
-          mailbox,
+          ...(mailbox !== null && ofOwnPlaces.has(tool)
+            ? { mailbox: null, place: mailbox }
+            : { mailbox }),
           recipients:
             declared.mail === undefined || declared.mail === true
               ? []
@@ -286,8 +297,10 @@ ${tableSource(itemReads)}
 /**
  * Each native tool that reads, changes or sends email (its manifest's
  * \`mail\`), by its connector's provider, then its name: the input
- * property its mailbox is in (its resource), and the input properties
- * holding the addresses it mails. Core holds them to the mail rules: the shared-mailbox
+ * property its mailbox is in (its resource), null for one that takes none,
+ * the one the \`place\` of it is in that a sync reads by, such as a folder,
+ * and the input properties holding the addresses it mails. Core holds them
+ * to the mail rules: the shared-mailbox
  * pointer (tool-classes.ts), a card's word that the turn read mail
  * (channels/held.ts) and a run's mail stamps (workflows/mail-stamps.ts).
  */
@@ -299,6 +312,7 @@ export const nativeMailTools: Readonly<
         string,
         {
           readonly mailbox: string | null;
+          readonly place?: string;
           readonly recipients: readonly string[];
         }
       >

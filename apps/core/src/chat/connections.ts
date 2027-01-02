@@ -6,7 +6,7 @@ import { connectionOwnersMax } from "@grasp-os/shared/connections";
 import type { ConnectionSummary } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
-import type { ChatRef } from "@grasp-os/shared/ids";
+import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   permissionErrors,
@@ -59,8 +59,10 @@ import {
   chatSession,
   workspace,
 } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import type { AgentScope } from "./assistant/scope.ts";
 import { chatAuthority } from "./assistant/scope.ts";
+import type { ChatSignIn } from "./entries.ts";
 import { chatRefOf, ofChat } from "./ref.ts";
 
 // Connections a chat's agent asks for, each granted in that chat alone.
@@ -116,6 +118,28 @@ import { chatRefOf, ofChat } from "./ref.ts";
 //   only by the chat's own person and as one nobody is there for. The turn
 //   says nothing of what the agent or anyone else wrote, and each change in
 //   it still waits for its own yes.
+//
+// A card may also sign its person in to an app they haven't connected
+// (assistant/connecting.ts), and the chat goes on once they come back from
+// there (`goOnConnected`). How that can fail, and what stops it:
+//
+// - A link, or a page, has a chat go on that nobody connected anything for:
+//   nothing the browser sends says so. Only core's callback does, once
+//   connect finished a sign-in, and the chat is the page that sign-in was
+//   started from, as connect kept it with the flow.
+// - Someone else's chat goes on, or one of theirs by another's sign-in:
+//   connect finishes a flow only for the person who started it, and the
+//   chat is looked up among that person's own.
+// - A chat of theirs goes on that asked for something else, or for it long
+//   ago: the chat hears of a sign-in, and goes on by it, only where its last
+//   turn offered that very app on such a card, and they said nothing since
+//   (`AgentConversation.connected`).
+// - It goes on twice: connect finishes a flow once, so a callback opened
+//   again connects nothing, and core's ID of the sign-in makes one turn.
+// - It talks over them: it goes on only where the chat rests, as once they
+//   allowed something (`AgentConversation.goesOnWith`), and where it waits
+//   for no other answer of theirs: a request still to decide is what it goes
+//   on after, by a yes or a no.
 
 /** Most requests one chat may have waiting: no flood of cards. */
 export const maxWaitingRequests = 5;
@@ -536,10 +560,11 @@ export const chatRequests = async (
 
 /**
  * Has `chat`'s agent go on by itself once its person `personId` decided the
- * last of what it asked for, and allowed any of it (`goOnAllowed`): by the
- * last they allowed, so two decided at once start one turn. Read after the
- * decision is stored, and again as a turn ends in which they allowed any
- * (session.ts). A failure is logged: the decision stands.
+ * last of what it asked for, and allowed any of it or connected what it
+ * offered (`Workspace.goOn`): by the last they allowed, so two decided at
+ * once start one turn. Read after the decision or the sign-in is stored, and
+ * again as a turn ends in which there was any (session.ts). A failure is
+ * logged: the decision stands.
  */
 export const goOnOnceDecided = async (
   env: Env,
@@ -552,23 +577,51 @@ export const goOnOnceDecided = async (
       .from(permissions)
       .where(and(ofChat(permissions, chat), ne(permissions.status, "revoked")))
       .orderBy(desc(permissions.grantedAt), desc(permissions.id));
-    const [last] = stands;
-    if (
-      last === undefined ||
-      last.grantedAt === null ||
-      stands.some(({ grantedAt }) => grantedAt === null)
-    ) {
+    if (stands.some(({ grantedAt }) => grantedAt === null)) {
       return;
     }
     await callObject(async () => {
-      await workspace(env, chat.workspaceId).goOnAllowed(
+      await workspace(env, chat.workspaceId).goOn(
         chat.chatId,
         personId,
-        last.id
+        stands[0]?.id
       );
     });
   } catch (error) {
     log.warn("chat.allowed_not_gone_on", { ...chat, ...errorFields(error) });
+  }
+};
+
+/**
+ * Has `personId`'s own chat `chatId` go on by itself once `signIn`, whose
+ * callback finished, connected what its card offered them: told of it first,
+ * then as once they allowed something (`goOnOnceDecided`). Nothing in a chat
+ * that offered something else. A failure is logged: what they connected
+ * stays.
+ */
+export const goOnConnected = async (
+  env: Env,
+  personId: string,
+  chatId: ChatId,
+  signIn: ChatSignIn
+): Promise<void> => {
+  const chat = { workspaceId: personalWorkspaceId(personId), chatId };
+  let offered: boolean;
+  try {
+    offered = await callObject(
+      async () =>
+        await workspace(env, chat.workspaceId).connected(
+          chatId,
+          personId,
+          signIn
+        )
+    );
+  } catch (error) {
+    log.warn("chat.connected_not_gone_on", { ...chat, ...errorFields(error) });
+    return;
+  }
+  if (offered) {
+    await goOnOnceDecided(env, personId, chat);
   }
 };
 

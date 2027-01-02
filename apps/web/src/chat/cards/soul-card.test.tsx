@@ -14,7 +14,7 @@ import {
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { lookFrom } from "../../teammates/look.ts";
 import { ChatThread } from "../thread/thread.tsx";
@@ -185,6 +185,16 @@ const press = async (target: HTMLElement | null | undefined) => {
   });
 };
 
+/**
+ * What comes with an answer nobody saw a word of yet waits a tick for those
+ * words (`MessageAfter`): that tick, on a clock of the test's own.
+ */
+const tick = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
 describe("a Soul proposed in a chat's thread", () => {
   afterEach(() => {
     act(() => {
@@ -192,6 +202,7 @@ describe("a Soul proposed in a chat's thread", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("shows all a yes makes, to the last line of how it works", async () => {
@@ -274,18 +285,21 @@ describe("a Soul proposed in a chat's thread", () => {
   });
 
   it("shows a card as soon as its result arrives while streaming, and shows a made Soul even without its result", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { show } = await thread(
       [said(1, "Get me a Soul."), proposes(2, mira, "")],
       {
         running: true,
       }
     );
+    await tick();
     const beforeResult = cards().length;
     await show([
       said(1, "Get me a Soul."),
       proposes(2, mira, ""),
       accepted(3, mira.callId),
     ]);
+    await tick();
     const afterResult = { count: cards().length, yes: yesIn(cards()[0]) };
     act(() => {
       root?.unmount();

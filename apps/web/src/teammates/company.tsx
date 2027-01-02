@@ -8,6 +8,7 @@ import { useOpensChat } from "../chat/chat-soul.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { folded } from "../plain-letters.ts";
 import { GetSoul } from "./get-soul.tsx";
+import { useRoleWords } from "./jobs.ts";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { NotAll } from "./parts.tsx";
@@ -104,6 +105,7 @@ export const CompanySoul = ({
 }) => {
   const { teammateId, name, shared } = teammate;
   const opens = useOpensChat();
+  const roleWords = useRoleWords();
   return (
     <QuietRow
       action={
@@ -118,7 +120,7 @@ export const CompanySoul = ({
       roomy
       soul={teammate}
       to={{ to: "/souls", search: { item: teammateId } }}
-      words={aboutOf(teammate)}
+      words={roleWords(aboutOf(teammate))}
     />
   );
 };

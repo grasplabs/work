@@ -530,8 +530,8 @@ describe("connecting an account in relay mode", () => {
       location: response.headers.get("location") ?? "",
     };
   };
-  /** Someone who signs in to Sample notes with Grasp's app, and where that ends. */
-  const signsIn = async () => {
+  /** Someone who signs in to Sample notes with Grasp's app, from `returnTo`, and where that ends. */
+  const signsIn = async (returnTo = "/connectors") => {
     const { session } = await signedInWithRole(idp, "user");
     const { core } = await openRpc(session, {
       origin: hostedOrigin,
@@ -541,7 +541,7 @@ describe("connecting an account in relay mode", () => {
     const { url } = await connections.start({
       provider: "sample-notes",
       scope: "personal",
-      returnTo: "/connectors",
+      returnTo,
     });
     const consented = await installations().fetch(linearConsentUrl, {
       method: "POST",
@@ -574,10 +574,17 @@ describe("connecting an account in relay mode", () => {
     try {
       const ada = await signsIn();
       const ben = await signsIn();
+      // From a chat: back there only once there is something to go on with.
+      const chat = `/chats/${crypto.randomUUID()}`;
+      const cas = await signsIn(chat);
+      const dee = await signsIn(chat);
       const adas = await ada.back();
-      // An owner at the vendor installs it before Ben comes back.
+      const fromChat = [await cas.back()];
+      // An owner at the vendor installs it before Ben and Dee come back.
       await countInstallations(1);
       const bens = await ben.back();
+      fromChat.push(await dee.back());
+      const [casConnection] = await cas.connections.list();
       const [adasConnection] = await ada.connections.list();
       const [bensConnection] = await ben.connections.list();
       const relayedState = readRelayRequest(
@@ -593,6 +600,7 @@ describe("connecting an account in relay mode", () => {
         bens,
         statuses: [adasConnection?.status, bensConnection?.status],
         bensInner: bens.inner.startsWith(installStatePrefix),
+        fromChat: fromChat.map(({ location }) => location),
       }).toStrictEqual({
         page: sampleNotesInstallPage,
         inner: true,
@@ -608,6 +616,10 @@ describe("connecting an account in relay mode", () => {
         },
         bensInner: true,
         statuses: ["active", "active"],
+        fromChat: [
+          `${hostedOrigin}/connectors?connection=${casConnection?.id}&approval=pending`,
+          `${hostedOrigin}${chat}`,
+        ],
       });
     } finally {
       await countInstallations(1);

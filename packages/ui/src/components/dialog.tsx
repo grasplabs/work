@@ -224,6 +224,19 @@ const look = stylex.create({
     },
   },
 
+  // On a phone, the whole window: nothing of the page over it, and no corners against its edges.
+  window: {
+    borderRadius: { default: radius.xl, [PHONE]: 0 },
+    height: {
+      default: "fit-content",
+      [PHONE]: "var(--visual-viewport-height, 100dvh)",
+    },
+    maxHeight: {
+      default: `calc(var(--visual-viewport-height, 100dvh) - 2 * ${sizes.dialogGutter})`,
+      [PHONE]: "none",
+    },
+  },
+
   // In and out: from a little lower and smaller, or from below the window on a phone. Leaving is
   // faster than arriving. With reduced motion it is there and gone at once.
   motion: {
@@ -330,6 +343,12 @@ export interface DialogContentProps extends Omit<
    */
   size?: "default" | "full";
   /**
+   * What it is under 640px: a `sheet` along the bottom, or the whole `window`, for a step of its
+   * own that the page over it would only distract from.
+   * @default "sheet"
+   */
+  onPhone?: "sheet" | "window";
+  /**
    * The close button in its corner, named by the I18nProvider's `dialog.close`. Leave it on unless
    * the footer has a way out of its own and nothing would be lost.
    * @default true
@@ -347,6 +366,7 @@ export interface DialogContentProps extends Omit<
 export const DialogContent = ({
   children,
   size = "default",
+  onPhone = "sheet",
   showCloseButton = true,
   style,
   ...rest
@@ -362,6 +382,7 @@ export const DialogContent = ({
           styles.panel,
           styles.placed,
           size === "full" && styles.full,
+          onPhone === "window" && styles.window,
           styles.motion,
           style
         )}

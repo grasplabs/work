@@ -45,7 +45,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, useEffect, useLayoutEffect } from "react";
+import { act, StrictMode, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -284,6 +284,8 @@ const opened = async (
     models?: readonly string[];
     efforts?: Record<string, ModelEfforts>;
     soul?: () => Promise<Soul>;
+    /** Shown as React does while the page is built: every effect twice. */
+    strict?: true;
   }
 ) => {
   const asked: string[] = [];
@@ -456,11 +458,14 @@ const opened = async (
   document.body.append(host);
   await act(async () => {
     root = createRoot(host);
-    root.render(
+    const shown = (
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
         <Toaster />
       </I18nProvider>
+    );
+    root.render(
+      more?.strict === true ? <StrictMode>{shown}</StrictMode> : shown
     );
     await router.load();
   });
@@ -512,6 +517,12 @@ const opened = async (
     removed,
   };
 };
+
+/** How often the page says that a sign-in didn't finish at the service. */
+const unfinished = (): number =>
+  document.body.textContent.split(
+    "This didn't finish at the service, so nothing changed."
+  ).length - 1;
 
 /** The box to ask in, if the page has one. */
 const box = (): HTMLElement | null =>
@@ -2244,6 +2255,39 @@ describe("a chat's own page", () => {
       box: box() !== null,
       named: document.body.textContent.includes("Chat chat-a"),
     }).toStrictEqual({ box: true, named: true });
+  });
+
+  it("says why a sign-in from a card came back without connecting, once, until it is closed or they leave the chat, and not again on a reload", async () => {
+    const { router } = await opened(
+      "chat-a?connectionError=connection.provider_refused&connectionRelease=26.11.900",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { strict: true }
+    );
+    await settled();
+    const here = {
+      said: unfinished(),
+      closes: [...document.querySelectorAll("button")].filter(
+        (each) => each.getAttribute("aria-label") === "Close"
+      ).length,
+      at: router.state.location.href,
+      box: box() !== null,
+    };
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "chat-b" },
+      });
+    });
+    await settled();
+
+    expect({ here, inAnother: unfinished() }).toStrictEqual({
+      here: { said: 1, closes: 1, at: "/chats/chat-a", box: true },
+      inAnother: 0,
+    });
   });
 
   it.each([
