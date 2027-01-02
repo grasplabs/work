@@ -2196,6 +2196,10 @@ msgstr "{skipped} skipped"
 msgid "{slide} of {count}"
 msgstr "{slide} of {count}"
 
+#: src/chat/thread/reactions.tsx
+msgid "{soul} reacted with {reaction}"
+msgstr "{soul} reacted with {reaction}"
+
 #: src/frame/ui-words.tsx
 msgid "{source} → {target}"
 msgstr "{source} → {target}"

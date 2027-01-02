@@ -19,7 +19,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { use } from "react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { FileCards, bubbleText } from "../chat-files.tsx";
 import type { CardFile } from "../chat-files.tsx";
@@ -30,6 +30,7 @@ import { useAboutIn } from "../documents/asked-about.tsx";
 import { StarterTip } from "../starter-tip.tsx";
 import { answeredOf } from "./answered.ts";
 import { LongWords } from "./long-words.tsx";
+import { SoulReaction } from "./reactions.tsx";
 import { SentAt } from "./sent-at.tsx";
 import { TalkBubble, TalkContext } from "./talk-bubble.tsx";
 import { talkRow } from "./talk-row-styles.ts";
@@ -189,17 +190,47 @@ const NotSent = ({ why, busy, onRetry, onEdit }: Unsent) => (
 );
 
 /**
+ * Under files sent without a word, in place of a bubble: which document they go
+ * with, when they were sent, and the emoji the person's Soul put on them.
+ */
+const Wordless = ({
+  about,
+  at,
+  reaction,
+}: {
+  about: ReactNode;
+  at: string;
+  reaction: string | undefined;
+}) => {
+  const talk = use(TalkContext);
+  return (
+    <>
+      {about === null ? null : (
+        <div {...stylex.props(styles.aboutAlone)}>{about}</div>
+      )}
+      <SentAt at={at} />
+      {talk === undefined ? null : (
+        <SoulReaction key={talk.chatId} name={talk.name} value={reaction} />
+      )}
+    </>
+  );
+};
+
+/**
  * What the person asked, in their bubble: their answers to the agent's
  * questions (`asked`, the reply before it) as each question and its
  * answer; anything else as they wrote it. One asked after the step whose
  * change waits (`waits`) says it is answered once they decide. One sent
  * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
- * One another chat of theirs asked (`fromChat`) says so over it.
+ * One another chat of theirs asked (`fromChat`) says so over it. The emoji
+ * their Soul put on it (`reaction`) stands on its bubble, or under its files
+ * where it has no words.
  */
 export const Question = ({
   chatId,
   message,
   asked,
+  reaction,
   waits = false,
   unanswered = false,
   unsent,
@@ -213,6 +244,7 @@ export const Question = ({
     at: string;
   };
   asked: Answer["asked"];
+  reaction?: string | undefined;
   waits?: boolean;
   unanswered?: boolean;
   /** Core didn't take it. */
@@ -253,13 +285,11 @@ export const Question = ({
             </Text>
           </div>
         ) : null}
-        {/* Files sent without a word still say which document they go with. */}
-        {visible === "" && file !== null ? (
-          <div {...stylex.props(styles.aboutAlone)}>{file}</div>
+        {visible === "" ? (
+          <Wordless about={file} at={message.at} reaction={reaction} />
         ) : null}
-        {visible === "" ? <SentAt at={message.at} /> : null}
         {visible !== "" && talks ? (
-          <TalkBubble actions={{ copyText: visible }} own>
+          <TalkBubble actions={{ copyText: visible }} own reacted={reaction}>
             {file}
             <LongWords text={visible}>{said}</LongWords>
           </TalkBubble>
@@ -340,7 +370,12 @@ export const questionOf = (
   row: Extract<Row, { kind: "question" | "pending" }>
 ): Omit<ComponentProps<typeof Question>, "chatId"> =>
   row.kind === "question"
-    ? { asked: row.asked, message: row.message, waits: row.waits }
+    ? {
+        asked: row.asked,
+        message: row.message,
+        reaction: row.reaction,
+        waits: row.waits,
+      }
     : {
         asked: row.asked,
         message: pendingMessage(row.question),

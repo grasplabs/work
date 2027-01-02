@@ -102,6 +102,12 @@ export const taskToolNames: ReadonlySet<string> = new Set([
  */
 export const proposeSoulName = "proposeSoul";
 
+/**
+ * The tool by which a Soul puts an emoji on what its person wrote
+ * (react.ts): the chat shows it there, never as a line.
+ */
+export const reactName = "react";
+
 /** Has a Soul answer a mail pasted in its chat (chat/teammate-tools.ts). */
 export const teammateWriteName = "teammateWrite" satisfies DedicatedToolName;
 

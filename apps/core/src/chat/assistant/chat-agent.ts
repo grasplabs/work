@@ -94,6 +94,7 @@ import type { ReadLog } from "./documents.ts";
 import { showStepsName, withheldKind } from "./messages.ts";
 import { proposeAddMcpTool } from "./propose-connector.ts";
 import { proposeSoulTool } from "./propose-soul.ts";
+import { reactTool } from "./react.ts";
 import type { AgentApi, AgentScope } from "./scope.ts";
 import { openSteps, showSteps, stepsOpenText } from "./task.ts";
 import { capabilityTools, filesKnownIn } from "./tools.ts";
@@ -115,7 +116,7 @@ import { capabilityTools, filesKnownIn } from "./tools.ts";
 // is there to stop it (chat/harness.ts `unattendedMostUsd`). Nor a request
 // for an answer in words after a turn that only showed its thinking: a run
 // on pi-durable never ends on such a call, as only a round whose every call
-// asks to (`askQuestions`) ends a run without another request. Whether
+// asks to (`askQuestions`, `react`) ends a run without another request. Whether
 // the person may still take a turn is the host's to check, as the gateway
 // admits each request.
 //
@@ -1604,7 +1605,8 @@ const addsMcp = ({
  * capabilities as tools for scripts and the model as each says, the docs'
  * tools in a chat that builds, those that read a teammate's drafts for who
  * checks them in their chat with it, those for its person's routines
- * (`TurnContext.routines`), the one that asks another Soul of theirs, the thinking tool where it may,
+ * (`TurnContext.routines`), the one that asks another Soul of theirs, the one that puts an emoji on
+ * their message in a chat with a Soul (`TurnContext.reacts`), the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only, none with a Soul (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, `proposeSoul`
  * where a new Soul may be proposed (`TurnContext.souls`), and the guards
@@ -1664,6 +1666,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       agent.thinking,
     ].filter((tool) => tool !== undefined),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
+    ...(agent.context.reacts === true ? [reactTool] : []),
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions

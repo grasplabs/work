@@ -117,6 +117,12 @@ export const isOneEmoji = (value: string): boolean => {
   return oneEmoji?.test(value) ?? false;
 };
 
+/** A reaction, whoever gives it: one standard emoji, taken as it is or refused. */
+export const reactionSchema = z
+  .string()
+  .max(chatReactionMax)
+  .refine(isOneEmoji, { message: "One standard emoji and nothing else" });
+
 /**
  * One character nobody sees as text (`unseenClass`), but a tab and a line
  * break, which are text: as a regular expression, for the `u` flag or the

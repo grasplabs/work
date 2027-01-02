@@ -33,7 +33,8 @@ import { emojiIn } from "./emoji-data.ts";
 import { ChatThread } from "./thread.tsx";
 
 // A person's reaction to an answer, in a chat the tab follows: chosen,
-// changed and taken back, however core's answers come in.
+// changed and taken back, however core's answers come in. And a Soul's to what
+// the person wrote.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -70,7 +71,7 @@ let second = "";
 const answerWith = (rating: ChatRating | undefined): ChatMessage => ({
   id: 2,
   role: "assistant",
-  text: "4.",
+  text: "It is 4.",
   ...(rating === undefined ? {} : { rating }),
   code: [],
   tools: [],
@@ -224,6 +225,17 @@ const own = () =>
     ':not([inert]) > button[aria-label^="Remove your reaction"]'
   )?.textContent;
 const asked = () => saves.map(({ emoji }) => emoji);
+const close = () => {
+  act(() => {
+    toast.dismiss();
+    root?.unmount();
+  });
+  root = undefined;
+  document.body.replaceChildren();
+  saves.length = 0;
+  held = false;
+  vi.restoreAllMocks();
+};
 
 describe.each([
   { of: "Grasp", soul: false },
@@ -236,17 +248,7 @@ describe.each([
     second = `second-${tests}`;
   });
 
-  afterEach(() => {
-    act(() => {
-      toast.dismiss();
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-    saves.length = 0;
-    held = false;
-    vi.restoreAllMocks();
-  });
+  afterEach(close);
 
   it("is picked from those at hand, changed, and taken back by a press on it or by picking it again", async () => {
     await open();
@@ -438,5 +440,142 @@ describe.each([
     });
     expect(button("React")?.getAttribute("aria-expanded")).toBe("false");
     expect(asked()).toStrictEqual(["🦩"]);
+  });
+});
+
+const at = "2026-10-27T09:01:00.000Z";
+const wrote = (id: number, text: string): ChatMessage => ({
+  id,
+  role: "user",
+  text,
+  at,
+});
+/** What a turn looks up in the Brain before its model answers, which no one is shown. */
+const recalled = (id: number): ChatMessage[] => [
+  {
+    id,
+    role: "assistant",
+    text: "",
+    code: [],
+    tools: [
+      {
+        callId: `recall_${id}`,
+        tool: "searchBrain",
+        codeBefore: 0,
+        input: { query: "Thanks!" },
+      },
+    ],
+    end: "done",
+    calls: true,
+    at,
+  },
+  {
+    id: id + 1,
+    role: "result",
+    callId: `recall_${id}`,
+    text: '{"returned":{"evidence":[]}}',
+    failed: false,
+    at,
+  },
+];
+/** What the Soul answered: `text`, and `emoji` put on the message before it. */
+const reacted = (id: number, emoji: string, text = ""): ChatMessage[] => [
+  {
+    id,
+    role: "assistant",
+    text,
+    code: [],
+    tools: [],
+    end: "done",
+    calls: true,
+    at,
+  },
+  {
+    id: id + 1,
+    role: "result",
+    callId: `react-${id}`,
+    text: "It is on their message.",
+    failed: false,
+    reacted: emoji,
+    at,
+  },
+];
+/** More of the first chat comes from core. */
+const comes = async (messages: ChatMessage[], running = false) => {
+  // `older` is said only as a chat is read anew.
+  const { older: _older, ...update } = updateOf(undefined, {
+    messages,
+    running,
+  });
+  await settled(() => {
+    watching.get(first)?.(update);
+  });
+};
+/** Each bubble shown, with what stands on its corner said after its words. */
+const bubbles = () =>
+  [...document.querySelectorAll('[data-slot="bubble"]')].map((bubble) =>
+    [...bubble.children].map((part) => part.textContent)
+  );
+/** How many messages are drawn, and how many of them something can be done with. */
+const drawn = () => ({
+  messages: document.querySelectorAll("article").length,
+  actions: document.querySelectorAll('article button[aria-label="More"]')
+    .length,
+});
+const before = [["What is 2 + 2?"], ["It is 4."]];
+
+describe("a Soul's reaction to what the person wrote", () => {
+  beforeEach(() => {
+    withSoul = true;
+    tests += 1;
+    first = `first-${tests}`;
+    second = `second-${tests}`;
+  });
+
+  afterEach(close);
+
+  it("stands on its bubble, and is all there is of an answer without words", async () => {
+    await open();
+    await comes([wrote(3, "Thanks!"), ...recalled(4)], true);
+    await comes(reacted(6, "👍"), true);
+    const shown = [...before, ["Thanks!", "👍Ada reacted with Like"]];
+    expect(bubbles()).toStrictEqual(shown);
+    await comes([]);
+    expect(bubbles()).toStrictEqual(shown);
+    expect(drawn()).toStrictEqual({ messages: 3, actions: 3 });
+  });
+
+  it("stands there beside an answer in words, the last one given", async () => {
+    await open();
+    await comes([
+      wrote(3, "We got the order!"),
+      ...reacted(4, "👍", "Oh lovely, congratulations!"),
+      ...reacted(6, "🎉"),
+    ]);
+    expect(bubbles()).toStrictEqual([
+      ...before,
+      ["We got the order!", "🎉Ada reacted with 🎉"],
+      ["Oh lovely, congratulations!"],
+    ]);
+    expect(drawn()).toStrictEqual({ messages: 4, actions: 4 });
+  });
+
+  it("stands under files sent without a word", async () => {
+    await open();
+    const file = {
+      id: "plan",
+      name: "plan.pdf",
+      type: "pdf",
+      bytes: 42,
+      createdAt: at,
+    } as const;
+    await comes([
+      { id: 3, role: "user", text: "[Attachment 1]", files: [file], at },
+      ...reacted(4, "👀"),
+    ]);
+    expect(bubbles()).toStrictEqual(before);
+    expect(
+      [...document.querySelectorAll("article")].at(-1)?.textContent
+    ).toContain("👀Ada reacted with Looking");
   });
 });

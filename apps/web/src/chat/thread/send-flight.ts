@@ -73,6 +73,8 @@ const fly = (log: HTMLElement, id: string): void => {
     willChange: "transform, width, height",
     color: look.color,
     backgroundColor: look.backgroundColor,
+    // A Soul chat's bubble is filled by one, in a colour its row gives it.
+    backgroundImage: look.backgroundImage,
     font: look.font,
   });
   copy.setAttribute("aria-hidden", "true");

@@ -28,6 +28,7 @@ import { heldCallOf, heldReadOf } from "../assistant/connections.ts";
 import type { HeldRead } from "../assistant/connections.ts";
 import {
   proposeSoulName,
+  reactName,
   teammateWriteName,
   writeAppPlanName,
 } from "../assistant/messages.ts";
@@ -511,6 +512,7 @@ const endsTurn: ReadonlySet<string> = new Set([
   "proposePlan",
   "requestSecret",
   proposeSoulName,
+  reactName,
   teammateWriteName,
   writeAppPlanName,
 ]);

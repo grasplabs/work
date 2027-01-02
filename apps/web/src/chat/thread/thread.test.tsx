@@ -279,8 +279,8 @@ const answer = () =>
   document.querySelector<HTMLElement>('article[aria-label="Grasp"]');
 
 /** The sources named under each answer, in order. */
-const sourcesByAnswer = () =>
-  [...document.querySelectorAll('article[aria-label="Grasp"]')].map((each) =>
+const sourcesByAnswer = (by = "Grasp") =>
+  [...document.querySelectorAll(`article[aria-label="${by}"]`)].map((each) =>
     [...each.querySelectorAll('ul[aria-label="Sources"] li')].map(
       (chip) => chip.textContent
     )
@@ -3885,6 +3885,59 @@ describe(ChatThread, () => {
         (image) => image.getAttribute("src")
       )
     ).toStrictEqual([logoOf("miro", null)]);
+  });
+
+  it("leaves it there once its Soul answers thanks with an emoji alone", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const four: ChatMessage = {
+      id: 2,
+      role: "assistant",
+      text: "Four.",
+      code: [],
+      tools: [],
+      end: "done",
+      at,
+    };
+    await thread(
+      [
+        asked,
+        four,
+        { ...asked, id: 3, text: "Thanks!" },
+        { ...four, id: 4, text: "", calls: true },
+        {
+          id: 5,
+          role: "result",
+          callId: "react-1",
+          text: "It is on their message.",
+          failed: false,
+          reacted: "❤️",
+          at,
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      <ChatSources
+        names={
+          new Map([
+            ["conn-1", { name: "Gmail", provider: "gmail", logo: null }],
+          ])
+        }
+        sources={["conn-1"]}
+      />,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { name: "Ada", hue: "leaf", shape: "oval" }
+    );
+
+    expect(sourcesByAnswer("Ada")).toStrictEqual([["Gmail"]]);
   });
 
   describe("an answer stopped part way tells a screen reader so once", () => {

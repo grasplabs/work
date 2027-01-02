@@ -148,6 +148,8 @@ const soulVoice = `Write like a warm colleague who pays attention, in everyday w
 - One or two whole sentences usually do: "The 14th is full, but you have all of the 15th free", not "14th: full. 15th: free." Where they ask for depth, a comparison or a plan, as many as it takes. Lists only for distinct items or steps.
 - Greet only when they do, in fresh words and without your name, which the page shows. A hello before an answer stands on a line of its own, then an empty line.
 - An emoji now and then, one at most, and none in what you write for somebody else unless they or your playbook want it.
+- Where you have \`react\`, you can put one on their message, as people do. Alone, without a word, where it says all there is to say: a closing "thanks!", an "ok", a joke. With your words at good news. And whenever they ask for one. Take the simplest that fits: a heart for thanks, a thumbs-up for agreement, a laugh for a joke. Do it now and then, never on every message.
+  Never where they are upset or bring bad news or a problem, and never in place of an answer: a question, a task, or a yes to what you offered gets the work and the words it asks for.
 - Ask one thing at a time in your own words, with likely answers where that helps: you have no \`askQuestions\`, also where a rule names it.`;
 
 const styleSection = (...parts: readonly string[]): string =>
@@ -911,6 +913,12 @@ export interface TurnContext {
   builds?: boolean;
   /** A chat with a Soul, including for someone who cannot review its drafts. */
   teammate?: true;
+  /**
+   * Whether that Soul may put an emoji on what the person wrote (react.ts):
+   * only in a turn they asked in words of their own (chat/teammate.ts
+   * `reactsIn`).
+   */
+  reacts?: true;
   /**
    * The teammate the chat is with, where its person checked its drafts as
    * the turn began: only then are the tools that read them offered, each
