@@ -1,5 +1,15 @@
 import type { ChatWriting } from "@grasp-os/shared/chat";
-import { Markdown } from "@grasp-os/ui/components/markdown";
+import {
+  CodeBlock,
+  CodeBlockContent,
+  CodeBlockHeader,
+  CodeBlockTitle,
+} from "@grasp-os/ui/components/code-block";
+import {
+  Markdown,
+  MarkdownCodeBlockProvider,
+} from "@grasp-os/ui/components/markdown";
+import type { MarkdownCodeBlockRenderer } from "@grasp-os/ui/components/markdown";
 import { Table } from "@grasp-os/ui/components/table";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -51,6 +61,18 @@ const ComingTable = ({
 
 const components = { p: Paragraph, table: ComingTable };
 
+/** Code without Markdown's Copy, Download and Show more, which would do nothing here. */
+const comingCode: MarkdownCodeBlockRenderer = ({ lang, code, closed }) => (
+  <CodeBlock language={lang === "" ? "text" : lang} streaming={!closed}>
+    <CodeBlockHeader>
+      <CodeBlockTitle />
+    </CodeBlockHeader>
+    <CodeBlockContent lineNumbers maxLines={Number.POSITIVE_INFINITY}>
+      {code}
+    </CodeBlockContent>
+  </CodeBlock>
+);
+
 /** The first part without the document's title, which its line says once it came: nothing until that is whole. */
 const withoutTitle = (title: string | undefined, part: string): string => {
   if (part.startsWith("#") && !part.includes("\n")) {
@@ -91,30 +113,32 @@ export const DocumentComing = ({
       inert
       {...stylex.props(styles.window, kind === "sheet" && styles.sheet)}
     >
-      {parts.slice(from).map((part, at) => {
-        const place = from + at;
-        // A spreadsheet's rows are whole, and cite nothing.
-        const writing = kind !== "sheet" && place === parts.length - 1;
-        return (
-          <Markdown
-            components={components}
-            headingLevel={3}
-            key={place}
-            live="off"
-            size="sm"
-            style={styles.part}
-            truncated={writing}
-          >
-            {kind === "sheet"
-              ? part
-              : citedAnswer(
-                  place === 0 ? withoutTitle(title, part) : part,
-                  found,
-                  writing
-                ).words}
-          </Markdown>
-        );
-      })}
+      <MarkdownCodeBlockProvider renderCodeBlock={comingCode}>
+        {parts.slice(from).map((part, at) => {
+          const place = from + at;
+          // A spreadsheet's rows are whole, and cite nothing.
+          const writing = kind !== "sheet" && place === parts.length - 1;
+          return (
+            <Markdown
+              components={components}
+              headingLevel={3}
+              key={place}
+              live="off"
+              size="sm"
+              style={styles.part}
+              truncated={writing}
+            >
+              {kind === "sheet"
+                ? part
+                : citedAnswer(
+                    place === 0 ? withoutTitle(title, part) : part,
+                    found,
+                    writing
+                  ).words}
+            </Markdown>
+          );
+        })}
+      </MarkdownCodeBlockProvider>
     </div>
   );
 };
