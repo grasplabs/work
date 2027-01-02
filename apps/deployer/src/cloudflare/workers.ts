@@ -158,6 +158,49 @@ const writePart = async (
 };
 
 /**
+ * Parts read at once for one script's upload: with the upload itself, the
+ * six connections a Worker may have waiting for an answer.
+ */
+const scriptReadsAtOnce = 5;
+
+/** The largest part read before its turn, whole in memory. */
+const aheadPartBytes = 1024 * 1024;
+
+/**
+ * `parts` for one attempt at sending them in order, `atOnce` of them read
+ * at once: core's script is over a thousand small modules, each a wait for
+ * the storage of its own. One that can't be read fails in its turn.
+ */
+const readAhead = (parts: readonly FormPart[], atOnce: number): FormPart[] => {
+  const begun = new Map<FormPart, Promise<Uint8Array>>();
+  const begin = (part: FormPart): void => {
+    if (begun.has(part) || part.size > aheadPartBytes) {
+      return;
+    }
+    const reading = (async () => {
+      const contents = await part.read();
+      return contents instanceof Uint8Array
+        ? contents
+        : await new Response(contents).bytes();
+    })();
+    // Never unhandled: whoever takes its turn meets the failure.
+    void Promise.allSettled([reading]);
+    begun.set(part, reading);
+  };
+  return parts.map((part, at) => ({
+    ...part,
+    read: async () => {
+      const own = begun.get(part) ?? part.read();
+      begun.delete(part);
+      for (const next of parts.slice(at + 1, at + atOnce)) {
+        begin(next);
+      }
+      return await own;
+    },
+  }));
+};
+
+/**
  * `parts` as a multipart form, each read as the request sends it. Not
  * form-data-encoder (4.1.0): it splits a chunk over 64 KiB from the start
  * of its whole buffer, ignoring `byteOffset`, so it would send a stream's
@@ -209,15 +252,16 @@ const formBody = (
 
 /**
  * The result of `call` sending `parts` as its multipart form, made again
- * for each attempt. A part that can't be read stops it with why. `sent`
- * is called once an attempt's whole form has gone out.
+ * for each attempt, `readsAtOnce` of its parts read at once. A part that
+ * can't be read stops it with why. `sent` is called once an attempt's whole
+ * form has gone out.
  */
 const callWithForm = async <T>(
   api: CloudflareApi,
   call: ApiCall,
   parts: readonly FormPart[],
   schema: z.ZodType<T>,
-  sent?: () => void
+  { sent, readsAtOnce = 1 }: { sent?: () => void; readsAtOnce?: number } = {}
 ): Promise<T> => {
   const boundary = crypto.randomUUID();
   const failed = new AbortController();
@@ -225,7 +269,8 @@ const callWithForm = async <T>(
     {
       ...call,
       headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
-      body: () => formBody(boundary, parts, failed, sent),
+      body: () =>
+        formBody(boundary, readAhead(parts, readsAtOnce), failed, sent),
       signal:
         call.signal === undefined
           ? failed.signal
@@ -810,9 +855,12 @@ export const uploadTargetScript = async (
       },
       uploadForm(upload),
       z.unknown(),
-      () => {
-        wentOut = true;
-        sent?.();
+      {
+        readsAtOnce: scriptReadsAtOnce,
+        sent: () => {
+          wentOut = true;
+          sent?.();
+        },
       }
     );
     const read = uploadedScriptSchema.safeParse(answer);

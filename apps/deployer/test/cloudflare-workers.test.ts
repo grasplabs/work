@@ -420,6 +420,96 @@ describe("static assets", () => {
   });
 });
 
+/** A module that holds only its place. */
+const words = (at: number) => new Blob([String(at)]).stream();
+
+describe("a script of many modules", () => {
+  const target = { accountId: "", scriptName: "", namespace: "" };
+
+  /** Uploads `count` modules, each `stream`ed by its place, to an API that only reads them: what it got, in order. */
+  const uploads = async (
+    count: number,
+    stream: (at: number) => Promise<ReadableStream<Uint8Array>>,
+    answers: (attempt: number) => Response = () =>
+      Response.json({ success: true, errors: [], messages: [], result: null })
+  ) => {
+    const got: string[][] = [];
+    const sends = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const form = await new Request(input, init).formData();
+        const texts = [...form.entries()]
+          .filter(([name]) => name !== "metadata")
+          .map(async ([, value]) => await new Response(value).text());
+        got.push(await Promise.all(texts));
+        return answers(got.length);
+      });
+    const upload = release("many");
+    try {
+      await uploadTargetScript(api, target, {
+        ...upload,
+        modules: Array.from({ length: count }, (_, at) => ({
+          name: `${at}.js`,
+          type: "application/javascript+module",
+          size: String(at).length,
+          stream: async () => await stream(at),
+        })),
+      });
+    } finally {
+      sends.mockRestore();
+    }
+    return got;
+  };
+  const inOrder = Array.from({ length: 23 }, (_, at) => String(at));
+
+  it("reads five at once and never more, and sends them in order, again in full on a retry", async () => {
+    let reading = 0;
+    let most = 0;
+    const got = await uploads(
+      23,
+      async (at) => {
+        reading += 1;
+        most = Math.max(most, reading);
+        // A later one is there first.
+        await scheduler.wait(at % 2 === 0 ? 4 : 1);
+        reading -= 1;
+        return words(at);
+      },
+      (attempt) =>
+        attempt === 1
+          ? new Response("", { status: 500 })
+          : Response.json({
+              success: true,
+              errors: [],
+              messages: [],
+              result: null,
+            })
+    );
+    expect(got).toStrictEqual([inOrder, inOrder]);
+    expect(most).toBe(5);
+  });
+
+  it("stops with why one can't be read, and sends nothing again", async () => {
+    const broken = new Error("7.js isn't what the release says");
+    const reads: number[] = [];
+    await expect(
+      uploads(23, async (at) => {
+        reads.push(at);
+        await scheduler.wait(1);
+        return at === 7
+          ? new ReadableStream({
+              pull: (controller) => {
+                controller.error(broken);
+              },
+            })
+          : words(at);
+      })
+    ).rejects.toThrow(broken.message);
+    expect(reads.filter((at) => at === 0)).toHaveLength(1);
+    expect(Math.max(...reads)).toBeLessThan(12);
+  });
+});
+
 describe("uploads that fail part way", () => {
   it("retries a static files upload after a server error", async () => {
     const account = namespaced();
