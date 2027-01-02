@@ -288,39 +288,29 @@ export const teammateInputs = {
   }),
   people: page.extend({ query: z.string().max(255).optional() }),
   get: key.pick({ teammateId: true }),
-  create: setup.extend({
-    key: z.uuidv4(),
-    /**
-     * Its playbook holds only what the person answered: core writes a whole
-     * one from it (core's teammates/playbook.ts), and where they `typed` what
-     * it does, rather than `picked` one of the kinds of work, also its role and
-     * kind.
-     */
-    fromAnswers: z.enum(["picked", "typed"]).optional(),
-    /**
-     * The person's language, where what they `picked` is a ready-made Soul:
-     * its answers stand in English, and its playbook is written in this.
-     */
-    locale: interviewLocaleSchema.optional(),
-    ownerId: person.optional(),
-    backupId: person.optional(),
-  }),
-  suggest: z.strictObject({
-    /** What it was told before what they `said` last: none of it yet, or all. */
-    name: name.optional(),
-    what: playbook.optional(),
-    /** After the question it answers, where that was one of `suggest`'s own. */
-    way: playbook.optional(),
-    /** As `way`. */
-    when: playbook.optional(),
-    /** What was said to them last, such as the question they answer; that question first, where only a remark came after it. */
-    asked: teammateText(1000),
-    said: playbook,
-    /** All that is asked is known: no question is to come. */
-    done: z.literal(true).optional(),
-    /** The language of the page, for words that could be of several: "mail". */
-    locale: interviewLocaleSchema.optional(),
-  }),
+  create: setup
+    .extend({
+      // Made by its name and look alone, it has no set work yet: that is an
+      // empty role and no playbook, until its owner gives it some in its chat.
+      role: role.optional(),
+      playbook: playbook.optional(),
+      key: z.uuidv4(),
+      /**
+       * It is a ready-made Soul its person picked, so its playbook holds only
+       * what was answered for them: core writes a whole one from that (core's
+       * teammates/playbook.ts).
+       */
+      picked: z.literal(true).optional(),
+      /** The person's language, which a `picked` one's playbook is written in: its answers stand in English. */
+      locale: interviewLocaleSchema.optional(),
+      ownerId: person.optional(),
+      backupId: person.optional(),
+    })
+    .refine(
+      (made) =>
+        (made.role === undefined) === (made.playbook === undefined) &&
+        (made.role !== undefined || made.picked === undefined)
+    ),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
@@ -329,7 +319,8 @@ export const teammateInputs = {
   ]),
   trial: z.union([z.strictObject({ setup }), savedTrial]),
   update: z.union([
-    key.extend({ profile }),
+    // One with no set work yet can take another name or look first.
+    key.extend({ profile: profile.extend({ role: role.or(z.literal("")) }) }),
     key.extend({ backupId: person.nullable() }),
     key.extend({ ownerId: person }),
     key.extend({ state: z.enum(["active", "paused"]) }),
@@ -429,6 +420,7 @@ export interface TrialMail {
 }
 export type Key = z.infer<typeof key>;
 export type Decision = z.infer<typeof decision>;
+/** A Soul as others see it; its `role` is empty while it has no set work. */
 export type Public = Omit<Setup, "playbook" | "outsideMail"> &
   Pick<Key, "teammateId"> & {
     ownerId: string | null;
@@ -656,15 +648,6 @@ export type Card = Decision & {
   )[];
   updatedAt: string;
 };
-/** What a person who makes a Soul said last, as it was understood, and what they are asked next. */
-export interface Suggested {
-  /** The next question, or a reply that leaves the current step open. */
-  question: string | null;
-  /** What they take back of what they told before, each as it is now. */
-  changes: { name?: string; what?: string; way?: string; when?: string };
-  /** The answer in their own words. With no answer or changes, stay on the same step. */
-  answer: string | null;
-}
 export interface List<T> {
   items: T[];
   next: string | null;
@@ -719,16 +702,6 @@ export interface TeammatesApi {
   >;
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
-  /**
-   * What a person `said` last about the Soul they are making: whether it
-   * answers what was `asked`, or takes back something they told before, its
-   * name above all. And the next question: how it does its work or, once they
-   * said so (`way`), when it asks them first. With no answer and no change the
-   * step stays open, and the question is a reply to what they said. Null where
-   * nobody can tell, or not in time: then they are asked for the same words
-   * once more, and only those sent again as they are count as the answer.
-   */
-  suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
   /**
    * What `setup` would write, with nothing made, sent or kept: to a message
    * typed for it (`sample`), or to one of the person's own mails (`mail`,

@@ -633,5 +633,10 @@
     "path": "src/styles/tokens.css",
     "reason": "prompt-input-width is 48rem, one width for the message box everywhere; confirmation-width stays the 36rem it was, no longer the same as the box's.",
     "since": "2026-12-31"
+  },
+  {
+    "path": "src/components/dialog.tsx",
+    "reason": "On a phone a dialog can be the whole window instead of a sheet under a strip of the page (`onPhone=\"window\"`): Grasp's New Soul is a step of its own there, with a large head and sixteen looks to pick from.",
+    "since": "2027-01-01"
   }
 ]

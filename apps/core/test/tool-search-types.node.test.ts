@@ -27,6 +27,7 @@ const toolOf = (input: unknown): SearchableTool => ({
   description: "Finds deals.",
   input: JSON.stringify(input),
   output: JSON.stringify(input),
+  mailbox: null,
 });
 
 /** A schema each level of which lists its type twice, `levels` deep. */
@@ -96,7 +97,7 @@ describe("a tool's types", () => {
 
     expect(declarationOf(tool).split("\n").slice(4, 13)).toStrictEqual([
       " */",
-      'connectionsCall(args: { connection: "CRM"; action: "deals.find"; input: {',
+      'tools.connectionsCall(args: { connection: "CRM"; action: "deals.find"; input: {',
       "  /** Where it stands. */",
       '  stage: "open" | "won";',
       "  owner?: string | null;",
@@ -343,7 +344,7 @@ describe("a tool's types", () => {
     const tool = toolOf({ type: "object", additionalProperties: false });
 
     expect(declarationOf(tool).split("\n").at(-1)).toBe(
-      'connectionsCall(args: { connection: "CRM"; action: "deals.find"; input: {} }): Promise<{ output: {} | null; pending: { id: string } | null }>;'
+      'tools.connectionsCall(args: { connection: "CRM"; action: "deals.find"; input: {} }): Promise<{ output: {} | null; pending: { id: string } | null }>;'
     );
   });
 

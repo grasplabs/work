@@ -253,6 +253,12 @@ export interface ChatBinding {
   mode: ChatMode;
   /** None before its agent wrote one. */
   plan: ChatPlanStanding | null;
+  /**
+   * The Soul it is with had no set work yet as the chat began, and asked its
+   * own person what to help with. Set once: that stands over the chat also
+   * once the Soul has work.
+   */
+  askedFirst?: true;
 }
 
 /**

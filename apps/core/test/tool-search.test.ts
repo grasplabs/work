@@ -237,7 +237,7 @@ describe("a chat's tool search", setUpTime, () => {
       typed: send.input.startsWith("{ "),
       called: declared.some((line) =>
         line.startsWith(
-          `connectionsCall(args: { connection: ${JSON.stringify(outlook.id)}; action: "users.sendMail"; input: {`
+          `tools.connectionsCall(args: { connection: ${JSON.stringify(outlook.id)}; action: "users.sendMail"; input: {`
         )
       ),
       answered: declared.some((line) => line.includes("| null; pending:")),
@@ -309,7 +309,7 @@ describe("a chat's tool search", setUpTime, () => {
         " *",
         " * Class: read-company.",
         " */",
-        `connectionsCall(args: { connection: ${JSON.stringify(tracker.id)}; action: "list_issues"; input: {`,
+        `tools.connectionsCall(args: { connection: ${JSON.stringify(tracker.id)}; action: "list_issues"; input: {`,
         "  /** The team's key. */",
         "  team: string;",
         "} }): Promise<{ output: unknown | null; pending: { id: string } | null }>;",
@@ -547,7 +547,7 @@ describe("a chat's tool search", setUpTime, () => {
           return {
             match,
             asked: [...found.matches, ...found.related].filter(({ ask }) => ask).map(({ action }) => action),
-            declared: declared.split("\\n").filter((line) => line.includes("requestConnection") || line.startsWith("connectionsCall(")),
+            declared: declared.split("\\n").filter((line) => line.includes("requestConnection") || line.startsWith("tools.connectionsCall(")),
             called,
           };`
       ),
@@ -575,7 +575,7 @@ describe("a chat's tool search", setUpTime, () => {
       // Granted, it is called by the binding asked for, never by this ID.
       declared: [
         ` * This chat can't call it yet: ask for connection ${JSON.stringify(tracker.id)} with \`requestConnection\` first, then call it by the binding you asked for.`,
-        'connectionsCall(args: { connection: string; action: "save_label"; input: Record<string, unknown> }): Promise<{ output: unknown | null; pending: { id: string } | null }>;',
+        'tools.connectionsCall(args: { connection: string; action: "save_label"; input: Record<string, unknown> }): Promise<{ output: unknown | null; pending: { id: string } | null }>;',
       ],
       called: connectErrors.create("connect.connection_not_found").message,
     });
@@ -704,6 +704,7 @@ describe("a chat's tool search", setUpTime, () => {
           readTools: 1,
           changeTools: 1,
           account: null,
+          mailbox: null,
           resource: null,
           tools: { "read-others": 1, "reach-others": 1 },
         },

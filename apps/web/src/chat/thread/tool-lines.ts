@@ -225,6 +225,10 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
         : t`Preparing custom MCP ${name}`;
     },
     proposeConnectApp: (input, done) => {
+      // They named none: it looks for their mail, calendar or files in any.
+      if (input.app === null) {
+        return done ? t`Checked connected apps` : t`Checking connected apps`;
+      }
       const app = fieldOf(input, "app");
       return done
         ? t`Checked ${app} in the catalog`

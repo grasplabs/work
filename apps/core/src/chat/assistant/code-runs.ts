@@ -8,6 +8,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import type { CodeRunStatus } from "../../platform/code-run-statuses.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
+import { callableBy } from "./capabilities.ts";
 import { describeRun } from "./run-result.ts";
 import { auditToolCall, isRunRefusal, requireOpenRun } from "./scope.ts";
 import type { AgentApi, AgentScope } from "./scope.ts";
@@ -138,6 +139,38 @@ const statusOf = (
 const refusedInput = (result: ToolExecutionResult): boolean =>
   (result.diagnostics ?? []).some(({ code }) => code === "invalid_arguments");
 
+/** Whether `name` is a capability of the turn's that a script alone calls. */
+const onlyInScripts = (apis: readonly AgentApi[], name: string): boolean =>
+  apis.some(({ capabilities }) =>
+    capabilities.some(
+      (each) =>
+        each.name === name &&
+        callableBy(each, "code") &&
+        !callableBy(each, "model")
+    )
+  );
+
+/**
+ * pi's `result` of the model's own call of `name`, which a script alone
+ * calls (`onlyInScripts`): still an error, which says where to make the call
+ * in place of pi's words that it isn't available, as those read as access
+ * the chat lacks.
+ */
+const toldWhere = (
+  result: ToolExecutionResult,
+  name: string
+): ToolExecutionResult => ({
+  ...result,
+  diagnostics: (result.diagnostics ?? []).map((diagnostic) =>
+    diagnostic.code === "tool_unavailable"
+      ? {
+          ...diagnostic,
+          message: `Not run: \`${name}\` is called only in a \`${CODEMODE_TOOL_NAME}\` script, as \`await tools.${name}(input)\`. Make this call there.`,
+        }
+      : diagnostic
+  ),
+});
+
 /**
  * The model's view of the script `result` of run `runId`, which ended as
  * `end`: pi's text, described as every result is, and nothing else of
@@ -255,7 +288,9 @@ export const codeRunHooks = ({
       }
       const runId = await runs.of(call.id);
       if (runId === undefined) {
-        return scrubbed(result);
+        return scrubbed(
+          onlyInScripts(apis, call.name) ? toldWhere(result, call.name) : result
+        );
       }
       if (call.name !== CODEMODE_TOOL_NAME && builtBy(result, runId)) {
         return result;

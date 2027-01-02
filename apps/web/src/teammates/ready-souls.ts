@@ -1,8 +1,8 @@
 import type { Starter } from "@grasp-os/shared/teammates";
 
 /**
- * A Soul somebody can take as it is: what New Soul would have asked them,
- * answered already. Its role and what stands on its card are the page's, in
+ * A Soul somebody can take as it is: what its work is, and how it goes,
+ * is known already. Its role and what stands on its card are the page's, in
  * each language (ready.ts).
  */
 export interface ReadySoul {
@@ -154,3 +154,6 @@ export const readySouls = [
 
 /** Stable ID of a ready-made Soul, for compile-time-checked translations in `apps/web`. */
 export type ReadySoulId = (typeof readySouls)[number]["id"];
+
+/** What New Soul makes: a new one, or one of these. */
+export type Making = "new" | ReadySoulId;

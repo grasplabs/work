@@ -12,6 +12,7 @@ import {
 } from "@grasp-os/shared/ids";
 import type { BlueprintId } from "@grasp-os/shared/ids";
 import type { Routine } from "@grasp-os/shared/routines";
+import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSkill } from "@grasp-os/shared/skills";
 import type {
   Card,
@@ -21,7 +22,6 @@ import type {
   Profile,
   Public,
   Request,
-  Suggested,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import {
@@ -54,9 +54,8 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { draftKeyOf } from "../chat/composer/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
-import { typeInPrompt } from "../chat/test-typing.ts";
+import { CoreDroppedError } from "../core/core-dropped-error.ts";
 import { CoreTimeoutError } from "../core/core.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { person } from "../home/test-fixtures.ts";
@@ -264,9 +263,6 @@ const catalogEntryOf = (id: string, name: string, offered = true) => ({
 
 type Call = keyof TeammatesApi;
 
-/** Core takes all they say for what they want, and nothing back. */
-const takesAll = async ({ said: answer }: Input<"suggest">) =>
-  await Promise.resolve({ question: null, changes: {}, answer });
 /** Core's teammates, with Jess's draft and Liv's, and what was asked of it. */
 const fakeCore = () => {
   const cards = new Map(
@@ -393,7 +389,6 @@ const fakeCore = () => {
       await called("capabilities");
       return { canCreate: true };
     },
-    suggest: takesAll,
     list: async ({ view }) => {
       await called("list");
       return listOf(view === "mine" ? [ada] : [ada, finn]);
@@ -713,6 +708,7 @@ const open = async (
     chats?: { listForSubject: () => Promise<[]> };
     soul?: typeof finn;
     chatBarOnChat?: boolean;
+    role?: Identity["role"];
   }
 ) => {
   const core = tabOn({
@@ -731,7 +727,9 @@ const open = async (
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: person }),
+    beforeLoad: () => ({
+      identity: { ...person, role: extra?.role ?? person.role },
+    }),
     component: Outlet,
   });
   // SAFETY: Teammates' place in the tree, as routeTree.gen.ts gives it.
@@ -836,41 +834,9 @@ const earlierWork = () =>
     ({ textContent }) => textContent === "See earlier work"
   );
 
-/** The box in which `asked` is answered. */
-const boxFor = (asked: string) =>
-  document.querySelector(`[role="textbox"][aria-label="${asked}"]`);
-const typeFor = async (asked: string, words: string) => {
-  await until(() => {
-    expect(boxFor(asked)).not.toBeNull();
-  });
-  await act(async () => {
-    const into = boxFor(asked);
-    if (into !== null) {
-      typeInPrompt(into, words);
-    }
-    await Promise.resolve();
-  });
-};
-const say = async (asked: string, words: string) => {
-  await typeFor(asked, words);
-  await act(async () => {
-    boxFor(asked)?.closest("form")?.requestSubmit();
-    await Promise.resolve();
-  });
-};
-/** Has the Soul that was talked about: only then is it made. */
-const addSoul = async () => {
-  await until(() => {
-    expect(buttonsNamed("Add to my Souls")).toHaveLength(1);
-  });
-  await press("Add to my Souls");
-};
 /** The box to ask Stephen in. */
 const box = () =>
   document.querySelector<HTMLElement>('[contenteditable="true"]');
-/** What throws away a Soul that wasn't finished. */
-const throwsAway = () =>
-  document.querySelectorAll<HTMLElement>('button[aria-label^="Throw away"]');
 /** Presses the link whose name begins with `name`, once it is there. */
 const follow = async (name: string) => {
   const link = () =>
@@ -901,44 +867,18 @@ const toCompany = async () => {
 };
 /** The ready-made Souls on the page, each with what it is for. */
 const readyMade = () => namesOf('ul[aria-label="Ready-made Souls"] a');
-/** Goes to the ready-made Soul `name` from the first page, by the company's. */
-const meet = async (name: string) => {
-  await toCompany();
-  await follow(name);
-};
-/** On a clock of the test's own, so many ms go by. */
-const passes = async (ms: number) => {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
-};
-/** The person wants nothing to move: what they say is there at once. */
-const wantStillness = () => {
-  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
-    Object.assign(new EventTarget(), {
-      matches: query === "(prefers-reduced-motion: reduce)",
-      media: query,
-      onchange: null,
-      addListener: vi.fn<() => void>(),
-      removeListener: vi.fn<() => void>(),
-    })
-  );
-};
 /** The field to look for a Soul in. */
 const seeks = () =>
   document.querySelector<HTMLInputElement>('input[type="search"]');
-/** Whom the chat is with, over it. */
-const top = () => document.querySelector("header")?.textContent;
-const asksName = "What shall we call your new Soul?";
-const asksWhat = "Mila it is. What should Mila do for you?";
-const asksWay =
-  "How do you do that today? Tell it as you would to a new colleague.";
-
-/** Who says something in the talk, for who hears the page. */
-const names = () =>
-  [
-    ...document.querySelectorAll<HTMLElement>("[data-said] > span:first-child"),
-  ].map(({ textContent }) => textContent);
+/** New Soul, open over the page. */
+const newSoul = () => document.querySelector('[role="dialog"]');
+/** Writes `name` in it, once it is open. */
+const named = async (name: string) => {
+  await until(() => {
+    expect(inputOf("Name")).not.toBeNull();
+  });
+  await writeIn(inputOf("Name"), name);
+};
 
 describe("teammates", () => {
   beforeEach(() => {
@@ -4088,1167 +4028,277 @@ describe("teammates", () => {
     });
   });
 
-  it("makes a Soul from a name and three answers, once however often it is asked", async () => {
-    // Its birth takes half a second otherwise: too close to all a slow machine is given.
-    wantStillness();
+  it("makes a Soul of a name and a look, once however often it is asked, and opens its own chat", async () => {
     const core = fakeCore();
-    core.teammates.suggest = takesAll;
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
-      made.push(input);
+      made.push(teammateInputs.create.parse(input));
       await Promise.resolve();
       if (made.length === 1) {
         throw internalErrors.create("internal.unexpected");
       }
-      return { ...profile, name: input.name };
+      return { ...profile, name: input.name, role: "" };
     };
-    await open(core, "?view=new");
-    await say("What shall we call your new Soul?", " Mila ");
-    await say(asksWhat, "Answer my mail");
-    await say(
-      "How do you do that today? Tell it as you would to a new colleague.",
-      "Short and warm"
-    );
-    await say("One last thing. When should Mila ask you first?", "About money");
-    // It is no Soul yet: they can still say what should be different.
-    await until(() => {
-      expect(buttonsNamed("Add to my Souls")).toHaveLength(1);
-    });
-    await say("Tell Stephen", "Always in Dutch");
-    await until(() => {
-      expect(pageText()).toContain("I’ll pass that on to Mila.");
-    });
-    expect(made).toHaveLength(0);
-    await addSoul();
-    await until(() => {
-      expect(buttonsNamed("Try again")).toHaveLength(1);
-    });
-    await press("Try again");
-    await until(() => {
-      expect(pageText()).toContain("Hi, I’m Mila 👋What can I help you with?");
-    });
-    expect(made).toMatchObject([
-      { name: "Mila", role: "Answer my mail", starter: "answers" },
-      {
-        fromAnswers: "typed",
-        key: made[0]?.key,
-        outsideMail: "review",
-        playbook:
-          "Answer my mail\nHow we do it: Short and warm\nAsk me first: About money\nAlways in Dutch",
-      },
-    ]);
-  });
-
-  it("has a Soul made though whoever asked for it left, and shows it to them once they are back", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const made: Input<"create">[] = [];
-    const saved = Promise.withResolvers<null>();
-    core.teammates.create = async (input) => {
-      made.push(input);
-      await saved.promise;
-      return { ...profile, name: input.name };
-    };
-    const { go } = await open(core, "?view=new");
-    await say(asksName, "Mila");
-    await say(asksWhat, "Answer my mail");
-    await say(asksWay, "Short and warm");
-    const last = "One last thing. When should Mila ask you first?";
-    await say(last, "About money");
-    await addSoul();
-    await go("");
-    // On its way to be theirs, it is nothing to finish.
-    expect(pageText()).not.toContain("Not finished yet");
-    await go("?view=new");
-    await until(() => {
-      expect(pageText()).toContain("I’m writing down how Mila will work");
-    });
-    expect(pageText()).not.toContain("That didn’t work");
+    const { address } = await open(core, "");
+    await follow("New Soul");
+    await named(" Mila ");
     await act(async () => {
-      saved.resolve(null);
+      newSoul()
+        ?.querySelector<HTMLInputElement>('input[aria-label="Cloud"]')
+        ?.click();
       await Promise.resolve();
     });
+    await press("Create");
     await until(() => {
-      expect(pageText()).toContain("Hi, I’m Mila 👋");
+      expect(newSoul()?.querySelector("[role=alert]")).not.toBeNull();
     });
-    expect(new Set(made.map(({ key }) => key)).size).toBe(1);
-  });
-
-  it.each([
-    { core: "slow to say how it starts", takes: 3000 },
-    { core: "quicker than that is said", takes: 0 },
-  ])(
-    "says what it is doing until its hello comes, with core $core",
-    async ({ takes }) => {
-      vi.useFakeTimers();
-      const core = fakeCore();
-      core.teammates.playbook = async () => {
-        const known = Promise.withResolvers<null>();
-        globalThis.setTimeout(known.resolve, takes, null);
-        await known.promise;
-        return listOf([{ version: 1, body: "Be kind.", createdAt: at }]);
-      };
-      core.teammates.create = async ({ name }) =>
-        await Promise.resolve({ ...profile, name });
-      await open(core, "?view=new");
-      await say(asksName, "Mila");
-      await passes(4000);
-      await say(asksWhat, "Answer my mail");
-      await passes(4000);
-      await say(asksWay, "Short and warm");
-      await passes(4000);
-      await say(
-        "One last thing. When should Mila ask you first?",
-        "About money"
-      );
-      await passes(4000);
-      await press("Add to my Souls");
-      // All of it is said, or core is waited for.
-      await passes(Math.max(takes, 630));
-      const writes = "I’m writing down how Mila will work. One moment.";
-      expect(pageText()).toContain(writes);
-      // It fades, and only then is the hello there.
-      await passes(450);
-      expect(pageText()).toContain(writes);
-      await passes(100);
-      expect(pageText()).toContain("Hi, I’m Mila 👋");
-      expect(pageText()).not.toContain(writes);
-    }
-  );
-
-  it("keeps a possible new name and stray keystrokes out of the job, then takes a clear correction", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const turns: Input<"suggest">[] = [];
-    const made: Input<"create">[] = [];
-    const replies = new Map([
-      ["ida", "Welke naam wil je gebruiken?"],
-      ["wed", "Ik volg je even niet. Wat wil je dat Bo doet?"],
-      ["aeefafsd", "Je toetsenbord doet ook mee 😄"],
-      ["haha", "😄"],
-    ]);
-    core.teammates.suggest = async (input) => {
-      turns.push(input);
-      const reply = replies.get(input.said);
-      if (reply !== undefined) {
-        return await Promise.resolve({
-          question: reply,
-          changes: {},
-          answer: null,
-        });
-      }
-      if (input.said === "noem haar Ida, ze beantwoordt klantvragen") {
-        return await Promise.resolve({
-          changes: { name: "Ida" },
-          answer: "ze beantwoordt klantvragen",
-          question: "Hoe pakt Ida een klacht aan?",
-        });
-      }
-      return await takesAll(input);
-    };
-    core.teammates.create = async (input) => {
-      made.push(input);
-      return await Promise.resolve({ ...profile, name: input.name });
-    };
-    await open(core, "?view=new");
-    await say(asksName, "Bo");
-    const job = "Bo it is. What should Bo do for you?";
-    const way = "Hoe pakt Ida een klacht aan?";
-    /** Says `words`, no answer: what was asked stays the name of the box. */
-    const clarify = async (prompt: string, words: string) => {
-      const reply = replies.get(words) ?? "";
-      await say(prompt, words);
-      await until(() => {
-        expect(pageText()).toContain(reply);
-      });
-      expect(buttonsNamed("Add to my Souls")).toHaveLength(0);
-    };
-    await clarify(job, "ida");
-    await clarify(job, "wed");
-    await clarify(job, "aeefafsd");
-    await say(job, "noem haar Ida, ze beantwoordt klantvragen");
-    await until(() => {
-      expect(boxFor(way)).not.toBeNull();
-    });
-    await clarify(way, "haha");
-    await say(way, "Kort en aardig");
-    await say("One last thing. When should Ida ask you first?", "Altijd");
-    await addSoul();
-    await until(() => {
-      expect(made).toHaveLength(1);
-    });
-    expect(
-      turns.slice(0, 4).map(({ name, what }) => [name, what])
-    ).toStrictEqual(Array.from({ length: 4 }, () => ["Bo", undefined]));
-    // A short answer after a remark goes with the question it is for.
-    expect(
-      turns.find(({ said: words }) => words === "Kort en aardig")?.asked
-    ).toBe(`${way} 😄`);
-    expect(made[0]).toMatchObject({
-      name: "Ida",
-      role: "ze beantwoordt klantvragen",
-      playbook:
-        "ze beantwoordt klantvragen\nHoe pakt Ida een klacht aan? Kort en aardig\nAsk me first: Altijd",
-    });
-  });
-
-  it("takes another name at any moment, in what is asked, saved and said, and is on top once it is there", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const answers: Record<string, Suggested> = {
-      "sorry naam moet lily zijn": {
-        question: null,
-        changes: { name: "Lily" },
-        answer: null,
-      },
-      "toch liever Noor": {
-        // A remark beside a correction: nothing of it is kept.
-        question: "Noor it is, that suits her well.",
-        changes: { name: "Noor" },
-        answer: null,
-      },
-      "noem haar maar Kut": {
-        question: null,
-        changes: { name: "Kut" },
-        answer: null,
-      },
-      "nee, Mila": { question: null, changes: { name: "Mila" }, answer: null },
-    };
-    const context = new Map<string, string>();
-    core.teammates.suggest = async (input) => {
-      context.set(input.said, input.asked);
-      return await (answers[input.said] ??
-        takesAll({ asked: "", said: input.said }));
-    };
-    const made: Input<"create">[] = [];
-    core.teammates.create = async (input) => {
-      made.push(input);
-      return await Promise.resolve({ ...profile, name: input.name });
-    };
-    /** Says `words` to `asked`, and waits until `next` is asked. */
-    const goesOn = async (asked: string, words: string, next: string) => {
-      await say(asked, words);
-      await until(() => {
-        expect(boxFor(next)).toBeDefined();
-      });
-    };
-    await open(core, "?view=new");
-    const asksLily = "Lily it is. What should Lily do for you?";
-    await goesOn(
-      asksName,
-      "Bodien",
-      "Bodien it is. What should Bodien do for you?"
-    );
-    await goesOn(
-      "Bodien it is. What should Bodien do for you?",
-      "sorry naam moet lily zijn",
-      asksLily
-    );
-    // Nobody is up there until there is a Soul.
-    expect(top()).toBe("");
-    await goesOn(asksLily, "Answer my mail", asksWay);
-    await goesOn(
-      asksWay,
-      "Short and warm",
-      "One last thing. When should Lily ask you first?"
-    );
-    const noor = "One last thing. When should Noor ask you first?";
-    await goesOn(
-      "One last thing. When should Lily ask you first?",
-      "toch liever Noor",
-      noor
-    );
-    expect(pageText()).toContain(`Done, it’s Noor now.${noor}`);
-    await goesOn(noor, "noem haar maar Kut", noor);
-    expect(pageText()).toContain("Not that one");
-    await say(noor, "I do");
-    await until(() => {
-      expect(pageText()).toContain("Add Noor when you’re ready");
-    });
-    await say("Tell Stephen", "nee, Mila");
-    await until(() => {
-      expect(pageText()).toContain("Done, it’s Mila now.");
-    });
-    await addSoul();
-    await until(() => {
-      expect(pageText()).toContain("Hi, I’m Mila 👋");
-    });
-    expect(top()).toBe("Mila");
-    expect({
-      made,
-      open: context.get("I do")?.startsWith(`${noor} Not that one`),
-    }).toMatchObject({
-      made: [
-        {
-          name: "Mila",
-          playbook:
-            "Answer my mail\nHow we do it: Short and warm\nAsk me first: I do",
-        },
-      ],
-      // They still answer what was open, though the refusal was said last.
-      open: true,
-    });
-  });
-
-  it("replaces stale fitted questions when the job changes, while keeping unaffected ones", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const quoteWay = "What does a good quote always say?";
-    const quoteWhen = "May Mila give a discount on a quote?";
-    const replies: Record<string, Suggested> = {
-      Quotes: { question: quoteWay, changes: {}, answer: "Quotes" },
-      "no, invoices": {
-        question: null,
-        changes: { what: "Invoices" },
-        answer: null,
-      },
-      "Short and warm": {
-        question: quoteWhen,
-        changes: {},
-        answer: "Short and warm",
-      },
-      "actually supplier bills": {
-        question: null,
-        changes: { what: "Supplier bills" },
-        answer: null,
-      },
-    };
-    core.teammates.suggest = async ({ said: words }) =>
-      await (replies[words] ?? takesAll({ asked: "", said: words }));
-    const made: Input<"create">[] = [];
-    core.teammates.create = async (input) => {
-      made.push(input);
-      return await Promise.resolve({ ...profile, name: input.name });
-    };
-    await open(core, "?view=new");
-    await say(asksName, "Mila");
-    await say(asksWhat, "Quotes");
-    await until(() => {
-      expect(boxFor(quoteWay)).not.toBeNull();
-    });
-    await say(quoteWay, "no, invoices");
-    // The stale quote question is dropped instead of asked again.
-    await until(() => {
-      expect(boxFor(asksWay)).not.toBeNull();
-    });
-    await say(asksWay, "Short and warm");
-    await until(() => {
-      expect(boxFor(quoteWhen)).not.toBeNull();
-    });
-    await say(quoteWhen, "actually supplier bills");
-    const defaultWhen = "One last thing. When should Mila ask you first?";
-    await until(() => {
-      expect(boxFor(defaultWhen)).not.toBeNull();
-    });
-    await say(defaultWhen, "Above 500 euros");
-    await addSoul();
-    await until(() => {
-      expect(made).toHaveLength(1);
-    });
-    expect(made[0]?.playbook).toBe(
-      "Supplier bills\nHow we do it: Short and warm\nAsk me first: Above 500 euros"
-    );
-  });
-
-  it("asks for a new name once more where nobody could tell what was said, and never takes it for the job", async () => {
-    wantStillness();
-    const core = fakeCore();
-    let reached = false;
-    const asked: string[] = [];
-    core.teammates.suggest = async (input) => {
-      asked.push(input.asked);
-      return await Promise.resolve(
-        reached
-          ? { question: null, changes: { name: "Lily" }, answer: null }
-          : null
-      );
-    };
-    const { go } = await open(core, "?view=new");
-    await say(asksName, "Mila");
-    await say(asksWhat, "sorry naam moet lily zijn");
-    await until(() => {
-      expect(pageText()).toContain("Can you send it once more?");
-    });
-    const inBox = boxFor(asksWhat)?.textContent;
-    reached = true;
-    await act(async () => {
-      boxFor(asksWhat)?.closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(boxFor("Lily it is. What should Lily do for you?")).not.toBeNull();
-    });
-    await go("");
-    await act(async () => {
-      throwsAway()[0]?.click();
-      await Promise.resolve();
-    });
-
-    expect(inBox).toBe("sorry naam moet lily zijn");
-    // What they say again still answers what was asked before.
-    expect(asked[1]).toContain(asksWhat);
-  });
-
-  it("keeps no unnamed or provisional draft on leave and quick return, and guards against stale slow reads", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const slowNaming = Promise.withResolvers<Suggested>();
-    const slowRename = Promise.withResolvers<Suggested>();
-    core.teammates.suggest = async ({ said: words }) => {
-      if (words === "call her Lily") {
-        return await slowNaming.promise;
-      }
-      if (words === "sorry naam moet lily zijn") {
-        return await slowRename.promise;
-      }
-      return await takesAll({ asked: "", said: words });
-    };
-    const { go } = await open(core, "?view=new");
-
-    // Leaving after a refused first name leaves no unnamed draft behind.
-    await say(asksName, "Bitch");
-    await until(() => {
-      expect(pageText()).toContain("it has to introduce itself to people");
-    });
-    await go("");
-    const afterRefused = {
-      unfinished: pageText().includes("Not finished yet"),
-      asksToLeave: asksToLeave(),
-    };
-
-    /** Replaces whatever was left in the box for `asked` with `words` and sends it. */
-    const replaceAndSay = async (asked: string, words: string) => {
-      await act(async () => {
-        const into = boxFor(asked);
-        if (into !== null) {
-          into.textContent = "";
-          typeInPrompt(into, words);
-        }
-        await Promise.resolve();
-      });
-      await act(async () => {
-        boxFor(asked)?.closest("form")?.requestSubmit();
-        await Promise.resolve();
-      });
-    };
-
-    // Leaving and returning during a slow first-name sentence preserves the typed text without accepting it as the name.
-    await go("?view=new");
-    await say(asksName, "call her Lily");
-    await go("");
-    const duringNaming = pageText().includes("Not finished yet");
-    await go("?view=new");
-    await until(() => {
-      expect(boxFor(asksName)?.textContent).toBe("call her Lily");
-    });
-    await replaceAndSay(asksName, "Bodien");
-    const asksBodien = "Bodien it is. What should Bodien do for you?";
-    await until(() => {
-      expect(boxFor(asksBodien)).not.toBeNull();
-    });
-    // The stale naming read finishing late cannot overwrite Bodien.
-    await act(async () => {
-      slowNaming.resolve({
-        question: null,
-        changes: { name: "Lily" },
-        answer: null,
-      });
-      await Promise.resolve();
-    });
-    const afterLateNaming = pageText().includes("Lily");
-
-    // Leaving and returning during a slow correction preserves the typed text without turning it into the job.
-    await say(asksBodien, "sorry naam moet lily zijn");
-    await go("");
-    await until(() => {
-      expect(pageText()).toContain("Not finished yet");
-    });
-    const duringCorrection = pageText().includes("sorry naam moet lily zijn");
-    await go("?view=new");
-    await until(() => {
-      expect(boxFor(asksBodien)?.textContent).toBe("sorry naam moet lily zijn");
-    });
-    await replaceAndSay(asksBodien, "Answer my mail");
-    await until(() => {
-      expect(boxFor(asksWay)).not.toBeNull();
-    });
-    // The stale correction finishing late cannot overwrite the newer edit.
-    await act(async () => {
-      slowRename.resolve({
-        question: null,
-        changes: { name: "Lily" },
-        answer: null,
-      });
-      await Promise.resolve();
-    });
-
-    expect({
-      afterRefused,
-      duringNaming,
-      afterLateNaming,
-      duringCorrection,
-      stillBodien: pageText().includes("Bodien it is."),
-      atWay: boxFor(asksWay) !== null,
-    }).toStrictEqual({
-      afterRefused: { unfinished: false, asksToLeave: false },
-      duringNaming: false,
-      afterLateNaming: false,
-      duringCorrection: false,
-      stillBodien: true,
-      atWay: true,
-    });
-  });
-
-  it("advances once when a person types ahead or erases type-ahead while a previous answer is still being read", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const first = Promise.withResolvers<Suggested>();
-    const second = Promise.withResolvers<Suggested>();
-    const quoteWay = "What does a good quote always say?";
-    const quoteWhen = "When should Mila ask about a quote?";
-    core.teammates.suggest = async ({ said: words }) => {
-      if (words === "Quotes") {
-        return await first.promise;
-      }
-      if (words === "Short and warm") {
-        return await second.promise;
-      }
-      return await takesAll({ asked: "", said: words });
-    };
-    const { go } = await open(core, "?view=new");
-    await say(asksName, "Mila");
-    await say(asksWhat, "Quotes");
-
-    // While suggest is pending, typing ahead writes into the real Composer.
-    await typeFor("Tell Stephen", "Short and warm");
-    await act(async () => {
-      first.resolve({ question: quoteWay, changes: {}, answer: "Quotes" });
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(boxFor(quoteWay)).not.toBeNull();
-    });
-    const inBoxAfterFirst = boxFor(quoteWay)?.textContent;
-    await go("");
-    await go("?view=new");
-    await until(() => {
-      expect(boxFor(quoteWay)).not.toBeNull();
-    });
-    const inBoxAfterReopen = boxFor(quoteWay)?.textContent;
-
-    // Submit the preserved type-ahead, type ahead again, then erase it while the second read waits.
-    await act(async () => {
-      boxFor(quoteWay)?.closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await typeFor("Tell Stephen", "Above 500 euros");
-    await act(async () => {
-      const into = boxFor("Tell Stephen");
-      if (into !== null) {
-        into.textContent = "";
-        typeInPrompt(into, "");
-      }
-      await Promise.resolve();
-    });
-    await act(async () => {
-      second.resolve({
-        question: quoteWhen,
-        changes: {},
-        answer: "Short and warm",
-      });
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(boxFor(quoteWhen)).not.toBeNull();
-    });
-    const inBoxAfterErase = boxFor(quoteWhen)?.textContent;
-    await go("");
-    await go("?view=new");
-    await until(() => {
-      expect(boxFor(quoteWhen)).not.toBeNull();
-    });
-
-    expect({
-      inBoxAfterFirst,
-      inBoxAfterReopen,
-      inBoxAfterErase,
-      inBoxAfterEraseReopen: boxFor(quoteWhen)?.textContent,
-    }).toStrictEqual({
-      inBoxAfterFirst: "Short and warm",
-      inBoxAfterReopen: "Short and warm",
-      inBoxAfterErase: "",
-      inBoxAfterEraseReopen: "",
-    });
-  });
-
-  it("rejoins a pending answer on leave and quick return with type-ahead, and never resurrects a discarded draft", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const first = Promise.withResolvers<Suggested>();
-    const second = Promise.withResolvers<Suggested>();
-    const quoteWay = "What does a good quote always say?";
-    const quoteWhen = "When should Mila ask about a quote?";
-    let reads = 0;
-    core.teammates.suggest = async ({ said: words }) => {
-      reads += 1;
-      if (words === "Quotes") {
-        return await first.promise;
-      }
-      if (words === "Short and warm") {
-        return await second.promise;
-      }
-      return await takesAll({ asked: "", said: words });
-    };
-    const { go } = await open(core, "?view=new");
-    await say(asksName, "Mila");
-    await say(asksWhat, "Quotes");
-
-    // Type ahead, then leave and quickly return before core answers for "Quotes".
-    await typeFor("Tell Stephen", "Short and warm");
-    await go("");
-    await go("?view=new");
-    const whileWaiting = {
-      reads,
-      box: boxFor("Tell Stephen")?.textContent,
-    };
-    await act(async () => {
-      first.resolve({ question: quoteWay, changes: {}, answer: "Quotes" });
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(boxFor(quoteWay)).not.toBeNull();
-    });
-    const afterResolve = {
-      reads,
-      box: boxFor(quoteWay)?.textContent,
-    };
-
-    // Submit the type-ahead, type ahead again, leave, discard the draft, and resolve late.
-    await act(async () => {
-      boxFor(quoteWay)?.closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await typeFor("Tell Stephen", "Above 500 euros");
-    await go("");
-    await until(() => {
-      expect(throwsAway()).toHaveLength(1);
-    });
-    await act(async () => {
-      throwsAway()[0]?.click();
-      await Promise.resolve();
-    });
-    await go("?view=new");
-    await act(async () => {
-      second.resolve({
-        question: quoteWhen,
-        changes: {},
-        answer: "Short and warm",
-      });
-      await Promise.resolve();
-    });
-    const afterDiscard = boxFor(asksName)?.textContent;
-    await go("");
-
-    expect({
-      whileWaiting,
-      afterResolve,
-      afterDiscard,
-      resurrected: pageText().includes("Not finished yet"),
-    }).toStrictEqual({
-      whileWaiting: { reads: 1, box: "Short and warm" },
-      afterResolve: { reads: 1, box: "Short and warm" },
-      afterDiscard: "",
-      resurrected: false,
-    });
-  });
-
-  it.each([
-    { on: "cleared the box", typed: "", left: "Quotes" },
-    { on: "wrote something else", typed: "Invoices", left: "Invoices" },
-  ])(
-    "gives back an answer nobody could make out to whoever came back and $on",
-    async ({ typed, left }) => {
-      wantStillness();
-      const core = fakeCore();
-      const reading = Promise.withResolvers<null>();
-      core.teammates.suggest = async () => await reading.promise;
-      const { go } = await open(core, "?view=new");
-      await say(asksName, "Mila");
-      await say(asksWhat, "Quotes");
-      await typeFor("Tell Stephen", "Short and warm");
-      await go("");
-      await go("?view=new");
-      await act(async () => {
-        const into = boxFor("Tell Stephen");
-        if (into !== null) {
-          into.textContent = "";
-          typeInPrompt(into, typed);
-        }
-        await Promise.resolve();
-      });
-      await act(async () => {
-        reading.resolve(null);
-        await Promise.resolve();
-      });
-      await until(() => {
-        expect(pageText()).toContain("Sorry, I didn’t get that.");
-      });
-
-      expect(boxFor(asksWhat)?.textContent).toBe(left);
-      await go("");
-      act(() => {
-        throwsAway()[0]?.click();
-      });
-    }
-  );
-
-  it("attributes a refused rename of a ready-made Soul to Stephen, then lets the Soul speak again", async () => {
-    wantStillness();
-    const core = fakeCore();
-    core.teammates.suggest = async ({ said: words }) =>
-      await Promise.resolve(
-        words === "call him Kut"
-          ? { question: null, changes: { name: "Kut" }, answer: null }
-          : { question: null, changes: { name: "Sam" }, answer: null }
-      );
-    await open(core, "?view=new&ready=quotes");
-    await say("Message Bram…", "call him Kut");
-    await until(() => {
-      expect(pageText()).toContain("it has to introduce itself to people");
-    });
-    expect(names()).toStrictEqual(["Bram", "Stephen"]);
-    expect(top()).toContain("Bram");
-
-    await say("Message Bram…", "call him Sam");
-    await until(() => {
-      expect(pageText()).toContain("Fine by me, I’m Sam now.");
-    });
-    expect(names().at(-1)).toBe("Sam");
-    expect(top()).toContain("Sam");
-  });
-
-  it("asks on about what was said, in words and with nothing to press, once it is clear what the Soul is for", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const asked: Input<"suggest">[] = [];
-    const whatFirst = "What does a good quote for desks look like?";
-    const whoDecides = "When is a quote for desks yours to decide?";
-    core.teammates.suggest = async (input) => {
-      asked.push(input);
-      return await Promise.resolve({
-        question: input.what === undefined ? whatFirst : whoDecides,
-        changes: {},
-        answer: input.said,
-      });
-    };
-    const made: Input<"create">[] = [];
-    core.teammates.create = async (input) => {
-      made.push(input);
-      return await Promise.resolve({ ...profile, name: input.name });
-    };
-    await open(core, "?view=new");
-    await say(asksName, "Mila");
-    await until(() => {
-      expect(boxFor(asksWhat)).toBeDefined();
-    });
-    expect(asked).toHaveLength(0);
-    await say(asksWhat, "Quotes for desks");
-    await until(() => {
-      expect(boxFor(whatFirst)).toBeDefined();
-    });
-    await say(whatFirst, "As short as we can, with a drawing");
-    await until(() => {
-      expect(boxFor(whoDecides)).toBeDefined();
-    });
-    await say(whoDecides, "Above ten desks");
-    await addSoul();
-    await until(() => {
-      expect(made).toHaveLength(1);
-    });
-    const known = {
-      name: "Mila",
-      what: undefined,
-      way: undefined,
-      when: undefined,
-      locale: "en",
-    };
-    // Each answer goes along with the question it was given to.
-    expect({ asked, playbook: made[0]?.playbook }).toStrictEqual({
-      asked: [
-        { ...known, asked: asksWhat, said: "Quotes for desks" },
-        {
-          ...known,
-          what: "Quotes for desks",
-          asked: whatFirst,
-          said: "As short as we can, with a drawing",
-        },
-        {
-          ...known,
-          what: "Quotes for desks",
-          way: `${whatFirst} As short as we can, with a drawing`,
-          asked: whoDecides,
-          said: "Above ten desks",
-        },
-      ],
-      playbook: `Quotes for desks\n${whatFirst} As short as we can, with a drawing\n${whoDecides} Above ten desks`,
-    });
-  });
-
-  it("opens a ready-made Soul's own chat at a press, and makes nothing of it as they leave", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const made: Input<"create">[] = [];
-    core.teammates.create = async (input) => {
-      made.push(input);
-      return await Promise.resolve({ ...profile, name: input.name });
-    };
-    const { go } = await open(core, "?view=new");
-    await say(asksName, "Mila");
-    await go("");
-    // Whoever hears the page is told what it does before they go there.
-    await toCompany();
-    await follow("See all: Ready-made Souls");
-    await follow("Bram, I turn requests into priced draft quotes.");
-    await until(() => {
-      expect(pageText()).toContain(
-        "I turn requests into priced draft quotes. Nothing goes out before you’ve checked it."
-      );
-    });
-    expect(pageText()).toContain("I ask you first about discounts");
-    // It speaks for itself from the start: nobody makes it with Stephen.
-    expect(names()).toStrictEqual(["Bram"]);
-    // Whoever only looked has nothing of it.
-    await go("");
-    expect(made).toHaveLength(0);
-    // The one they gave a name is still there.
-    expect(throwsAway()).toHaveLength(1);
-  });
-
-  it("makes a ready-made Soul with what they still want different, once it is added", async () => {
-    vi.useFakeTimers();
-    wantStillness();
-    const core = fakeCore();
-    core.teammates.suggest = takesAll;
-    const made: Input<"create">[] = [];
-    core.teammates.create = async (input) => {
-      made.push(teammateInputs.create.parse(input));
-      return await Promise.resolve({ ...profile, name: input.name });
-    };
-    core.teammates.playbook = async () =>
-      await Promise.resolve(
-        listOf([
-          {
-            version: 1,
-            body: "Price each request.\n## Use when somebody wants a price",
-            createdAt: at,
-          },
-        ])
-      );
-    const { address } = await open(core, "?view=new&ready=quotes");
-    await say("Message Bram…", "Always with a drawing");
-    await until(() => {
-      expect(pageText()).toContain("Got it, I’ll keep that in mind.");
-    });
-    // What it says next is added to what was said: a screen reader reads out
-    // only what comes into a log that was there.
-    const log = document.querySelector('[role="log"]');
-    await addSoul();
-    await until(() => {
-      expect(pageText()).toContain(
-        "Hi, I’m Bram 👋What I do: Price each request."
-      );
-    });
-    expect(document.querySelector('[role="log"]')).toBe(log);
+    await press("Create");
     await until(() => {
       expect(address()).toContain("/chats/");
     });
     expect(made).toMatchObject([
-      {
-        name: "Bram",
-        role: "Quotes",
-        starter: "quotes",
-        fromAnswers: "picked",
-        locale: "en",
-      },
+      { name: "Mila", shape: "cloud" },
+      { name: "Mila", shape: "cloud" },
     ]);
-    expect(made[0]?.playbook.split("\n").at(-1)).toBe("Always with a drawing");
-  });
-
-  it("shows a Soul that wasn't finished, to go on with or to throw away", async () => {
-    wantStillness();
-    const { go } = await open(fakeCore(), "?view=new&ready=quotes");
-    await say("Message Bram…", "Always with a drawing");
-    await go("");
-    await until(() => {
-      expect(pageText()).toContain("Not finished yet");
-    });
-    await follow("Bram, Not finished yet");
-    await until(() => {
-      expect(pageText()).toContain("Always with a drawing");
-    });
-    await go("");
-    act(() => {
-      throwsAway()[0]?.click();
-    });
-    expect(pageText()).not.toContain("Not finished yet");
-    await meet("Bram");
-    await until(() => {
-      expect(pageText()).toContain("Hi, I’m Bram 👋");
-    });
-    expect(pageText()).not.toContain("Always with a drawing");
-  });
-
-  it("makes a ready-made Soul once, though they come back to it while core tries a second time", async () => {
-    wantStillness();
-    const core = fakeCore();
-    const made: Input<"create">[] = [];
-    core.teammates.create = async (input) => {
-      made.push(input);
-      if (made.length === 1) {
-        throw internalErrors.create("internal.unexpected");
-      }
-      return await Promise.withResolvers<never>().promise;
-    };
-    const { go } = await open(core, "");
-    await meet("Bram");
-    await addSoul();
-    await until(() => {
-      expect(buttonsNamed("Try again")).toHaveLength(1);
-    });
-    // What it was to be told is ours: nobody said it.
-    expect(pageText()).not.toContain("How do you do that today?");
-    await press("Try again");
-    await until(() => {
-      expect(made).toHaveLength(2);
-    });
-    await go("");
-    await meet("Bram");
-    await until(() => {
-      expect(pageText()).toContain("I’m reading up on your company first.");
-    });
-    // It is the same one they wait for.
-    expect(made).toHaveLength(2);
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
+    // It was told nothing of its work: that comes in its chat.
+    expect(made[1]).not.toHaveProperty("role");
+    expect(made[1]).not.toHaveProperty("playbook");
   });
 
-  it("never makes a Soul by itself after it couldn't be made", async () => {
-    wantStillness();
+  it("makes nothing of a Soul somebody closes, and leaves them on the page they were on", async () => {
     const core = fakeCore();
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(input);
+      return await Promise.resolve(profile);
+    };
+    const { address } = await open(core, "?view=company");
+    await follow("New Soul");
+    await named("Mila");
+    expect(address()).toBe("/souls?view=company&make=new");
+    await press("Cancel");
+    await until(() => {
+      expect(address()).toBe("/souls?view=company");
+      expect(newSoul()).toBeNull();
+    });
+    expect(made).toStrictEqual([]);
+  });
+
+  it("makes no second Soul where the answer to the first was lost, whatever its name is by then", async () => {
+    const core = fakeCore();
+    const keys = new Set<string>();
+    let there = { ...profile, name: "", role: "" };
+    let answers = false;
+    core.teammates.create = async (input) => {
+      await Promise.resolve();
+      // As core has it: one key, one Soul, as it was made first.
+      if (!keys.has(input.key)) {
+        keys.add(input.key);
+        const { name, hue, shape } = input;
+        there = { ...there, name, hue, shape };
+      }
+      if (!answers) {
+        throw new CoreDroppedError("The socket closed.");
+      }
+      return there;
+    };
+    const changed: Input<"update">[] = [];
+    core.teammates.update = async (input) => {
+      const update = teammateInputs.update.parse(input);
+      changed.push(update);
+      there = { ...there, ...("profile" in update ? update.profile : {}) };
+      return await Promise.resolve(there);
+    };
+    const { address } = await open(core, "?make=new");
+    await named("Mila");
+    await press("Create");
+    await until(() => {
+      expect(newSoul()?.querySelector("[role=alert]")?.textContent).toContain(
+        "Try again"
+      );
+    });
+    answers = true;
+    await named("Noor");
+    await press("Create");
+    await until(() => {
+      expect(address()).toContain("/chats/");
+    });
+    expect(keys.size).toBe(1);
+    expect(changed).toMatchObject([
+      { teammateId, generation: 1, profile: { name: "Noor", role: "" } },
+    ]);
+  });
+
+  it("can't be closed while core makes the Soul, and shows whoever went back and opens it again that same one", async () => {
+    const core = fakeCore();
+    const made: Input<"create">[] = [];
+    const writes = Promise.withResolvers<null>();
+    core.teammates.create = async (input) => {
+      made.push(teammateInputs.create.parse(input));
+      await writes.promise;
+      return { ...profile, name: input.name };
+    };
+    const { address, go } = await open(core, "?view=ready&make=quotes");
+    await until(() => {
+      expect(inputOf("Name")?.value).toBe("Bram");
+    });
+    await named("Noor");
+    await press("Create");
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await press("Cancel");
+    expect(address()).toBe("/souls?view=ready&make=quotes");
+    expect(namesOf('[role="dialog"] button')).not.toContain("Close");
+    // What it is being made as stands still.
+    const radios = document.querySelectorAll<HTMLInputElement>(
+      '[role="dialog"] input[type="radio"]'
+    );
+    expect(new Set([...radios].map(({ disabled }) => disabled))).toStrictEqual(
+      new Set([true])
+    );
+
+    await go("?view=ready");
+    await go("?view=ready&make=quotes");
+    await until(() => {
+      expect(inputOf("Name")?.value).toBe("Noor");
+    });
+    await press("Create");
+    await act(async () => {
+      writes.resolve(null);
+      await setTimeout(0);
+    });
+    await until(() => {
+      expect(address()).toContain("/chats/");
+    });
+    expect(made).toMatchObject([
+      { name: "Noor", role: "Quotes", starter: "quotes", picked: true },
+    ]);
+  });
+
+  it("takes nobody to a Soul's chat who left before it was made, also for another Soul", async () => {
+    const core = fakeCore();
+    const writes = Promise.withResolvers<null>();
+    core.teammates.create = async (input) => {
+      await writes.promise;
+      return { ...profile, name: input.name };
+    };
+    const { address, go } = await open(core, "?view=ready&make=quotes");
+    await until(() => {
+      expect(inputOf("Name")?.value).toBe("Bram");
+    });
+    await press("Create");
+    await go("?view=ready&make=new");
+    await until(() => {
+      expect(inputOf("Name")?.value).toBe("");
+    });
+    await writeIn(inputOf("Name"), "Mila");
+    await act(async () => {
+      writes.resolve(null);
+      await setTimeout(0);
+    });
+    expect(address()).toBe("/souls?view=ready&make=new");
+    expect(inputOf("Name")?.value).toBe("Mila");
+  });
+
+  it("starts afresh for each Soul it is opened for", async () => {
+    const core = fakeCore();
+    const keys: string[] = [];
+    core.teammates.create = async ({ key }) => {
+      keys.push(key);
       await Promise.resolve();
       throw internalErrors.create("internal.unexpected");
     };
-    const { go } = await open(core, "?view=new&ready=quotes");
-    await say("Message Bram…", "Always with a drawing");
-    await addSoul();
-    await until(() => {
-      expect(buttonsNamed("Try again")).toHaveLength(1);
-    });
-    await go("");
-    // Core may have it all the same: it is asked for again as it was, or not at all.
-    await go("?view=new&ready=quotes");
-    await until(() => {
-      expect(buttonsNamed("Try again")).toHaveLength(1);
-    });
-    await say("Message Bram…", "In French");
-    expect(pageText()).toContain("Always with a drawing");
-    expect(made).toHaveLength(1);
+    const { go } = await open(core, "?view=ready&make=quotes");
+    for (const [make, name] of [
+      ["quotes", "Bram"],
+      ["new", ""],
+      ["quotes", "Bram"],
+    ] as const) {
+      // oxlint-disable no-await-in-loop -- one after the other, as a person does
+      await go(`?view=ready&make=${make}`);
+      await until(() => {
+        expect(inputOf("Name")?.value).toBe(name);
+      });
+      expect(newSoul()?.querySelector("[role=alert]")).toBeNull();
+      await named("Noor");
+      await press("Create");
+      await until(() => {
+        expect(newSoul()?.querySelector("[role=alert]")).not.toBeNull();
+      });
+      // oxlint-enable no-await-in-loop
+    }
+    // What failed for one is never asked again for another.
+    expect(new Set(keys).size).toBe(3);
   });
 
-  it("says the same of a Soul to whoever left and came back, and asks for a new one only after it failed", async () => {
-    wantStillness();
+  it("has an admin make one for a colleague, and shows them its page: its first chat is the colleague's", async () => {
     const core = fakeCore();
-    const asked: PromiseWithResolvers<Profile>[] = [];
-    core.teammates.create = async () => {
-      const answer = Promise.withResolvers<Profile>();
-      asked.push(answer);
-      return await answer.promise;
-    };
-    const { go } = await open(core, "?view=new&ready=quotes");
-    await say("Message Bram…", "Always with a drawing");
-    await addSoul();
-    await go("");
-    await go("?view=new&ready=quotes");
-    await act(async () => {
-      asked[0]?.reject(internalErrors.create("internal.unexpected"));
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(pageText()).toContain("That didn’t work. Shall we try again?");
-    });
-    await press("Try again");
-    await go("");
-    expect(pageText()).not.toContain("Not finished yet");
-    await go("?view=new&ready=quotes");
-    await act(async () => {
-      asked[1]?.resolve({ ...profile, name: "Bram" });
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(pageText()).toContain("Hi, I’m Bram 👋");
-    });
-    expect(asked).toHaveLength(2);
-  });
-
-  it("takes no more wishes than core can keep, and leaves the one too many in the box", async () => {
-    wantStillness();
-    const core = fakeCore();
-    core.teammates.suggest = takesAll;
+    core.teammates.people = async ({ cursor }) =>
+      await Promise.resolve(
+        cursor === undefined
+          ? { items: [], next: "more" }
+          : listOf([{ ...olga, teamNames: [], email: null }])
+      );
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(teammateInputs.create.parse(input));
-      return await Promise.resolve({ ...profile, name: input.name });
+      const { name, hue, shape } = input;
+      return await Promise.resolve({ ...profile, ...finn, name, hue, shape });
     };
-    await open(core, "?view=new&ready=quotes");
-    const wish = "a".repeat(2000);
-    for (let nth = 0; nth < 10; nth += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person says them
-      await say("Message Bram…", wish);
-    }
+    const { address } = await open(
+      core,
+      `?make=new&for=${olga.userId}`,
+      undefined,
+      { role: "admin" }
+    );
+    await named("Mila");
+    expect(newSoul()?.textContent).toContain(olga.name);
+    await press("Create");
     await until(() => {
-      expect(pageText()).toContain("That’s more than I can remember.");
+      expect(address()).toBe(`/souls?item=${finn.teammateId}`);
     });
-    expect(boxFor("Message Bram…")?.textContent).toBe(wish);
-    await addSoul();
-    expect(pageText()).not.toContain("That’s more than I can remember.");
-    expect(boxFor("Message Bram…")?.textContent).toBe(wish);
-    await until(() => {
-      expect(made).toHaveLength(1);
-    });
-    expect(made[0]?.playbook.split(wish)).toHaveLength(10);
+    expect(made).toMatchObject([{ name: "Mila", ownerId: olga.userId }]);
   });
 
-  it("says who says what, with no head beside it", async () => {
-    wantStillness();
-    const core = fakeCore();
-    core.teammates.create = async ({ name }) =>
-      await Promise.resolve({ ...profile, name });
-    await open(core, "?view=new");
-    expect(names()).toStrictEqual(["Stephen"]);
-    // No head stands beside what is said.
-    expect(
-      document.querySelector("[role=log] [data-slot=soul-head]")
-    ).toBeNull();
-    await say(asksName, "Mila");
-    await say(asksWhat, "Answer my mail");
-    await say(asksWay, "Short and warm");
-    await say("One last thing. When should Mila ask you first?", "About money");
-    await addSoul();
+  it("makes none for somebody who isn't here, least of all for whoever asked", async () => {
+    await open(fakeCore(), "?make=new&for=gone", undefined, { role: "admin" });
     await until(() => {
-      expect(names().at(-1)).toBe("Mila");
+      expect(pageText()).toContain("This page is not here");
     });
-    // What was said to make it is gone: it is the only one there.
-    expect(names()).toStrictEqual(["Mila"]);
+    expect(newSoul()).toBeNull();
   });
 
-  it("asks for another name where one can't be said to a customer, or is none, and goes on with the next", async () => {
-    wantStillness();
-    await open(fakeCore(), "?view=new");
-    await say(asksName, "Bitch");
-    await until(() => {
-      expect(pageText()).toContain("it has to introduce itself to people");
-    });
-    await say(asksName, "b1tch");
-    await until(() => {
-      expect(pageText()).toContain("I’ll wait for one");
-    });
-    await say(asksName, "asdf");
-    await until(() => {
-      expect(pageText()).toContain("across the office");
-    });
-    expect(pageText()).not.toContain("What should");
-    await say(asksName, "Joke");
-    await until(() => {
-      expect(pageText()).toContain("Joke it is. What should Joke do for you?");
-    });
-  });
-
-  it("goes on in the Soul's own chat, with what was written there until then", async () => {
-    vi.useFakeTimers();
-    wantStillness();
+  it.each([" ", "Bitch", "asdf"])("takes no Soul called “%s”", async (name) => {
     const core = fakeCore();
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(input);
-      return await Promise.resolve({ ...profile, name: input.name });
+      return await Promise.resolve(profile);
     };
-    const { address, kept } = await open(core, "?view=new");
-    await say(asksName, "Mila");
-    await say(asksWhat, "Answer my mail");
-    await say(asksWay, "Short and warm");
-    await say("One last thing. When should Mila ask you first?", "About money");
-    await addSoul();
-    await until(() => {
-      expect(pageText()).toContain("Hi, I’m Mila 👋");
+    await open(core, "?make=new");
+    await named(name);
+    await press("Create");
+    await act(async () => {
+      inputOf("Name")?.form?.requestSubmit();
+      await Promise.resolve();
     });
-    await typeFor("Message Mila…", "Good morning");
-    await until(() => {
-      expect(address()).toContain("/chats/");
-    });
-    const chatId = address().replace("/chats/", "");
-    // What was said to make it isn't in the history, which stays after a sign-out.
-    expect(kept()).toContain(chatId);
-    expect(kept()).not.toContain("Short and warm");
-    expect(
-      localStorage.getItem(draftKeyOf(person.userId, chatId, "chat"))
-    ).toContain("Good morning");
-    expect(made).toMatchObject([
-      { fromAnswers: "typed", role: "Answer my mail" },
-    ]);
+    expect(made).toStrictEqual([]);
   });
 
-  it("takes any answer as core can keep it, keeps one half written, and begins anew where core won't have it", async () => {
-    wantStillness();
+  it("has no New Soul for whoever may have none", async () => {
     const core = fakeCore();
-    const asksMore = "And what else is there to know?";
-    core.teammates.suggest = async ({ said: words }) =>
-      await Promise.resolve({ question: asksMore, changes: {}, answer: words });
-    const made: Input<"create">[] = [];
-    core.teammates.create = async (input) => {
-      await Promise.resolve();
-      made.push(teammateInputs.create.parse(input));
-      throw teammateErrors.create("teammate.invalid");
-    };
-    const { go } = await open(core, "?view=new");
-    await say(asksName, "Mila\u2028van\nDijk");
-    // The 120th letter of what it does is a pair.
-    await say(
-      "Mila van Dijk it is. What should Mila van Dijk do for you?",
-      `${"a".repeat(119)}😀😀`
-    );
+    core.teammates.capabilities = async () =>
+      await Promise.resolve({ canCreate: false });
+    await open(core, "?make=new");
     await until(() => {
-      expect(boxFor(asksMore)).toBeDefined();
+      expect(pageText()).toContain("This page is not here");
     });
-    await typeFor(asksMore, "Short and");
-    await go("");
-    await go("?view=new");
-    await until(() => {
-      expect(boxFor(asksMore)?.textContent).toBe("Short and");
-    });
-    await say(asksMore, "\u0000 warm");
-    await until(() => {
-      expect(boxFor(asksMore)?.textContent).toBe("");
-    });
-    await say(asksMore, "Always for a discount");
-    await addSoul();
-    await until(() => {
-      expect(buttonsNamed("Start over")).toHaveLength(1);
-    });
-    expect(made).toMatchObject([
-      {
-        name: "Mila van Dijk",
-        role: `${"a".repeat(119)}😀`,
-        playbook: `${"a".repeat(119)}😀😀\n${asksMore} Short and warm\n${asksMore} Always for a discount`,
-      },
-    ]);
-    expect(document.activeElement?.getAttribute("role")).toBe("textbox");
-    await press("Start over");
-    await until(() => {
-      expect(boxFor(asksName)?.textContent).toBe("");
-    });
-    expect(pageText()).not.toContain("van Dijk");
+    expect(newSoul()).toBeNull();
   });
 
   it("shows existing routines on a paused Soul without New routine, skips mailboxes and lets closed work be reached", async () => {

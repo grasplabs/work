@@ -81,7 +81,13 @@ import type { GlobalChat } from "./global-chat.tsx";
 import { ownGround } from "./over-log.tsx";
 import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulReady } from "./soul-ready.tsx";
-import { useGreeting, useSoulStart } from "./soul-start.ts";
+import {
+  useAsksFirst,
+  useFirstQuestion,
+  useGreeting,
+  useHello,
+  useSoulStart,
+} from "./soul-start.ts";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import type { SoulAsking } from "./thread/soul-asks.tsx";
 import type { ThreadSoul } from "./thread/soul-line.tsx";
@@ -117,7 +123,7 @@ const styles = stylex.create({
     // All of a long talk can be read clear of a bar over it.
     paddingBlock: `${threadTop.room} calc(${messageScrollerVars.foot} + ${space["12"]})`,
   },
-  // One message under the other, as in a talk (made-talk.tsx).
+  // One message under the other, as in a talk.
   hello: { display: "flex", flexDirection: "column", gap: space["2"] },
   // From the top down, and at its end as soon as there is more than fits.
   standing: {
@@ -661,32 +667,58 @@ const useOwnAsked = (
   };
 };
 
+/** What the Soul `name` says before anybody else does, one bubble under the other; `children`, what comes under them. */
+const Opens = ({
+  name,
+  says,
+  children,
+}: {
+  name: string;
+  says: readonly string[];
+  children?: ReactNode;
+}) => (
+  <div {...stylex.props(styles.hello, soulSays)}>
+    <span {...stylex.props(visuallyHidden)}>{name}</span>
+    {says.map((words, nth) => (
+      <Bubble key={nth} variant="tinted">
+        <BubbleContent>{words}</BubbleContent>
+      </Bubble>
+    ))}
+    {children}
+  </div>
+);
+
 /** What the Soul the chat is with says before the person's first question; its `job`, once that is known. */
 export const Hello = ({
-  soul,
+  soul: { name },
   job,
 }: {
   soul: ThreadSoul;
   job?: string | null | undefined;
-}) => {
-  const { name } = soul;
-  const greeting = useGreeting();
-  return (
-    <div {...stylex.props(styles.hello, soulSays)}>
-      <span {...stylex.props(visuallyHidden)}>{name}</span>
-      {greeting(name, job).map((words, nth) => (
-        <Bubble key={nth} variant="tinted">
-          <BubbleContent>{words}</BubbleContent>
-        </Bubble>
-      ))}
-    </div>
-  );
-};
+}) => <Opens name={name} says={useGreeting()(name, job)} />;
 
 /** The same over a thread, which doesn't wait for its job. */
 const SoulHello = ({ soul }: { soul: Soul }) => (
   <Hello job={useSoulStart(soul)?.job} soul={soul} />
 );
+
+/** What a Soul with no set work yet said and asked, over the answer it got. */
+const SoulAsked = ({ soul: { name } }: { soul: Soul }) => (
+  <Opens name={name} says={[useHello()(name), useFirstQuestion()]} />
+);
+
+/** What stands over the thread with `soul`: a chat it opened by asking keeps that, whatever work it has since. */
+const SoulOver = ({
+  soul,
+  binding,
+}: {
+  soul: Soul;
+  binding: ChatView["binding"];
+}) => {
+  const asksNow = useAsksFirst(soul);
+  const asked = binding === undefined ? asksNow : binding.askedFirst === true;
+  return asked ? <SoulAsked soul={soul} /> : <SoulHello soul={soul} />;
+};
 
 /**
  * Who says the same over what was asked, once it is known that the thread
@@ -703,7 +735,7 @@ const greetingOver = (
       ? soul
       : undefined;
   if (there !== undefined) {
-    return <SoulHello soul={there} />;
+    return <SoulOver binding={view.binding} soul={there} />;
   }
   return stephen === undefined ? undefined : <Hello soul={stephen} />;
 };
@@ -801,18 +833,69 @@ const SoulOpening = ({ soul }: { soul: Soul }) => {
   return start === undefined ? null : <Hello job={start.job} soul={soul} />;
 };
 
+// Load the form controls only when a Soul asks with them.
+const FirstQuestionCard = lazy(async () => {
+  const { FirstQuestionCard: card } = await import("./first-question-card.tsx");
+  return { default: card };
+});
+
+/** How a Soul with no set work yet starts: hello, and what it asks its person. */
+const SoulAsks = ({
+  soul: { name },
+  chat: { ask, composer },
+  focusBox,
+}: {
+  soul: Soul;
+  chat: GlobalChat;
+  focusBox: () => void;
+}) => {
+  const touch = useMediaQuery("(pointer: coarse)");
+  return (
+    <Opens name={name} says={[useHello()(name)]}>
+      <Suspense>
+        <FirstQuestionCard
+          canSend={!composer.busy && !lacksModel(composer.model)}
+          name={name}
+          onAnswer={async (words) => {
+            // As from the box: it stands in the thread at once, and stays
+            // there to be sent again where it didn't go. The question goes
+            // with what was pressed, so the box has the cursor next, but not
+            // on a touch screen, where it would bring up the keyboard.
+            const sent = await ask(words, [], [], "box");
+            const focused = document.activeElement;
+            if (!touch && (focused === null || focused === document.body)) {
+              focusBox();
+            }
+            return sent;
+          }}
+        />
+      </Suspense>
+    </Opens>
+  );
+};
+
 /** A chat nothing is asked in yet. */
 const NothingAsked = ({
   chat,
   compact,
+  focusBox,
 }: {
   chat: GlobalChat;
   compact: boolean;
+  focusBox: () => void;
 }) => {
   const { soul } = chat;
+  const asks = useAsksFirst(soul);
+  if (soul === undefined) {
+    return <Standing compact={compact}>{null}</Standing>;
+  }
   return (
     <Standing compact={compact}>
-      {soul === undefined ? null : <SoulOpening soul={soul} />}
+      {asks ? (
+        <SoulAsks chat={chat} focusBox={focusBox} soul={soul} />
+      ) : (
+        <SoulOpening soul={soul} />
+      )}
     </Standing>
   );
 };
@@ -892,7 +975,7 @@ export const ChatConversation = ({
   if (chatId === undefined || (empty && asked === undefined)) {
     // Before anything is asked the chat is empty: the box at its foot is
     // enough, under the greeting of the Soul it is with, if it is.
-    return <NothingAsked chat={chat} compact={compact} />;
+    return <NothingAsked chat={chat} compact={compact} focusBox={focusBox} />;
   }
   const ended = chat.summary?.make?.kind === "agent";
   const lastQuestion = ended
@@ -1185,7 +1268,11 @@ const ActiveFooter = ({
     <BoxFoot inColumn={inColumn} over={over} ref={foot}>
       <BuildsFailure read={builds} />
       {over === undefined ? (
-        <SoulReady running={view.running} soulId={chat.soulId} />
+        <SoulReady
+          running={view.running}
+          soul={chat.soul}
+          soulId={chat.soulId}
+        />
       ) : null}
       {startsApp ? (
         <AppIdeas

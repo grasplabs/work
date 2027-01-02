@@ -6,6 +6,7 @@ import type {
   PermissionSubjectInput,
   WorkContext,
 } from "@grasp-os/shared/permissions";
+import type { ChatAbout } from "@grasp-os/shared/subject";
 import { env } from "cloudflare:workers";
 
 import { bindingsFor } from "../src/bindings/bindings.ts";
@@ -17,12 +18,14 @@ import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 export const chatIn = async (
   stub: ReturnType<typeof workspace>,
   title: string,
-  personId: string
+  personId: string,
+  about?: Extract<ChatAbout, { kind: "teammate" }>
 ): Promise<{ id: ChatId; personId: string }> => {
   const id = chatIdSchema.parse(crypto.randomUUID());
   await stub.startChat(id, personId, {
     key: crypto.randomUUID(),
     title,
+    about,
     by: { type: "person", userId: personId },
   });
   return { id, personId };

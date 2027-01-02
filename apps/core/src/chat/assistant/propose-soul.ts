@@ -65,7 +65,7 @@ export const proposeSoulTool = (env: Env, scope: Omit<AgentScope, "runId">) =>
     // The model's own: a script never calls it.
     callers: ["model"],
     outputLimits: resultLimits,
-    description: `Proposes a Soul: a colleague of the person's own, who drafts one kind of reply for them to check and whom they can talk with. Use it when they want someone to take such work over. First look at what is there already: what the company knows of this work, its skill for it, how the person answered such mail where a connected app shows it, only mail from more than ${trialDays} days ago: they can try the Soul on the newer ones. Then ask at most one question, about what you can't find and can't go on without. Then propose it, whole: what they said, what you found and how such work is done well, and a blank for what nobody knows. They correct that rather than answer more. Say in a sentence what you filled in yourself. It is shown whole, on a card, and Grasp makes it once they say yes there. To change it, propose it again, whole. Call it on its own, as the last thing in your response.`,
+    description: `Proposes a Soul: a colleague of the person's own, who drafts one kind of reply for them to check and whom they can talk with. Use it when they want someone to take such work over. All you need from them is its job: without one that makes sense, ask for it in your own words, with an example. Then look at what is there already: what the company knows of this work, its skill for it, how the person answered such mail where a connected app shows it, only mail from more than ${trialDays} days ago: they can try the Soul on the newer ones. Then propose it, whole: what they said, what you found and how such work is done well, and a blank for what nobody knows. What they skip, joke about or leave unclear makes no rule. Say in a sentence what you filled in yourself: they correct that rather than answer more. It is shown whole, on a card, and Grasp makes it once they say yes there. Call it on its own, as the last thing in your response.`,
     parameters,
     prepareArguments: (args) => {
       const soul = soulProposalSchema.safeParse(args);
@@ -94,7 +94,7 @@ export const proposeSoulTool = (env: Env, scope: Omit<AgentScope, "runId">) =>
         output: [
           {
             type: "text" as const,
-            text: "Proposed. Nothing is made yet. The person says yes on the card, or tells you what should be different: then propose it again, whole.",
+            text: "Proposed. Nothing is made before the person says yes on the card: if they only agree in the chat, point them to it, and don't ask or propose again. Where they say what should be different, propose it again, whole: that takes the place of what it corrects, and all else they said stays.",
           },
         ],
         // The person answers next: the turn ends here.

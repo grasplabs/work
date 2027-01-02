@@ -93,3 +93,49 @@ export const withMembershipReads = async <O extends Rpc.DurableObjectBranded>(
     await setObjectDb(stub, real);
   }
 };
+
+/**
+ * Runs `during` with each read the object makes on its own by a query that
+ * starts with `query` first going through `before`. Set back however it ends.
+ */
+export const withReadsOf = async <O extends Rpc.DurableObjectBranded>(
+  stub: DurableObjectStub<O>,
+  query: string,
+  before: () => Promise<void>,
+  during: () => Promise<void>
+): Promise<void> => {
+  const real = env.DB;
+  const held = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name);
+        if (typeof value !== "function") {
+          return value;
+        }
+        return name === "bind"
+          ? (...args: unknown[]) => held(target.bind(...args))
+          : async (...args: unknown[]): Promise<unknown> => {
+              await before();
+              return await Reflect.apply(value, target, args);
+            };
+      },
+    });
+  const db = new Proxy(real, {
+    get: (target, name): unknown => {
+      if (name === "prepare") {
+        return (text: string) =>
+          text.startsWith(query)
+            ? held(target.prepare(text))
+            : target.prepare(text);
+      }
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  await setObjectDb(stub, db);
+  try {
+    await during();
+  } finally {
+    await setObjectDb(stub, real);
+  }
+};

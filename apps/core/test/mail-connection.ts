@@ -184,6 +184,23 @@ export const googleConnection = async (
   return { id };
 };
 
+/** `owner`'s own Microsoft 365, as `googleConnection`; `status`: whether its sign-in ended. */
+export const microsoftConnection = async (
+  owner: string,
+  status: "active" | "needs_reauth" = "active"
+): Promise<{ id: string }> => {
+  const id = `connection-${crypto.randomUUID()}`;
+  const now = Date.now();
+  await connectDb()
+    .prepare(
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'microsoft', 'personal', ?, ?, 'native', 'microsoft-365', ?, ?)"
+    )
+    .bind(id, owner, status, now, now)
+    .run();
+  await suiteToolsChosen(id, "microsoft");
+  return { id };
+};
+
 /**
  * Leaves no shared connection anyone may read without a grant but those
  * the test then shares: before a first save Home reads every connection a
