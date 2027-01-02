@@ -100,7 +100,9 @@ export const DocumentComing = ({
     // Plain text, as its card shows it.
     return (
       <div data-slot="document-coming" inert {...stylex.props(styles.window)}>
-        <p {...stylex.props(prose.text, styles.part)}>{words}</p>
+        <p dir="auto" {...stylex.props(prose.text, styles.part)}>
+          {words}
+        </p>
       </div>
     );
   }
