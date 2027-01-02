@@ -4,6 +4,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 
 import { formatList } from "../format.ts";
+import { usePlatformAhead } from "../navigation.ts";
 import { stopSpeaking } from "../voice/voice.ts";
 import { dayAt, roundsOf } from "./plan.ts";
 import { CardStep } from "./setup-card.tsx";
@@ -74,6 +75,18 @@ const useNext = (data: SetupData): Next[] => {
   return [...next, report];
 };
 
+/** Runs `onward`, and then `over`, however it went. */
+const until = async (
+  onward: () => Promise<void>,
+  over: () => void
+): Promise<void> => {
+  try {
+    await onward();
+  } finally {
+    over();
+  }
+};
+
 export const ReadyStep = ({
   data,
   onward,
@@ -82,6 +95,7 @@ export const ReadyStep = ({
   const { admin, onGo } = data;
   const next = useNext(data);
   const [going, setGoing] = useState(false);
+  usePlatformAhead();
   // Leaving the screen, his voice stops with it.
   useEffect(
     () => () => {
@@ -93,8 +107,9 @@ export const ReadyStep = ({
     setGoing(true);
     stopSpeaking();
     // Still here after it, the finish didn't go through: that is said over the page, and the way on is back.
-    await onward();
-    setGoing(false);
+    await until(onward, () => {
+      setGoing(false);
+    });
   };
   return (
     <CardStep

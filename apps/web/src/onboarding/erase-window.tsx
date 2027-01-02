@@ -42,7 +42,8 @@ export interface Erasure {
  * The window in which the admin has it erased, for good: only once
  * confirmed, for it can't be undone. Core answers once all of it is gone;
  * when it is still being erased, core finishes that by itself. Either way
- * the window stays, and says so.
+ * the window stays, and says so. When it fails the window closes, for why is
+ * said over the page, which nobody reaches while a window is open.
  */
 export const EraseWindow = ({
   erasure: { held, erase, unfinished, words },
@@ -54,7 +55,7 @@ export const EraseWindow = ({
   onOpenChange: (open: boolean) => void;
 }) => {
   const { t } = useLingui();
-  const { run, busy, failure } = useCoreAction();
+  const { run, busy, failure, clear } = useCoreAction();
   const refresh = useRefresh();
   const [refreshing, setRefreshing] = useState(false);
   const [erased, setErased] = useState(false);
@@ -71,6 +72,7 @@ export const EraseWindow = ({
       }
     });
     if (outcome === undefined) {
+      onOpenChange(false);
       return;
     }
     setErased(outcome === "erased");
@@ -86,8 +88,19 @@ export const EraseWindow = ({
   }
   return (
     <>
-      <TopError>{failure}</TopError>
-      <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <TopError>{open ? undefined : failure}</TopError>
+      <AlertDialog
+        onOpenChange={(next, details) => {
+          // While it erases, the question stays.
+          if (busy || refreshing) {
+            details.cancel();
+            return;
+          }
+          clear();
+          onOpenChange(next);
+        }}
+        open={open}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>

@@ -19,6 +19,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { TopErrorBar } from "../frame/top-error.tsx";
 import { withSessionOn } from "../testing/test-core.ts";
 import { useWhatIsKept } from "./what-is-kept.tsx";
 
@@ -34,9 +35,10 @@ let root: Root | undefined;
 
 /**
  * Core's onboarding: the teams in the Brain until erased, back at the next
- * confirmed save. One that isn't `whole` answers before all of it is gone.
+ * confirmed save. One that isn't `whole` answers before all of it is gone;
+ * one that `fails` erases nothing.
  */
-const fakeOnboarding = (whole = true) => {
+const fakeOnboarding = (whole = true, { fails }: { fails?: Error } = {}) => {
   let teamsInBrain: OnboardingView["teamsInBrain"] = "in";
   let ready: Promise<unknown> = Promise.resolve();
   let erases = 0;
@@ -47,6 +49,9 @@ const fakeOnboarding = (whole = true) => {
       eraseTeamsFromBrain: async (): Promise<void> => {
         erases += 1;
         await Promise.resolve();
+        if (fails !== undefined) {
+          throw fails;
+        }
         teamsInBrain = whole ? null : "erasing";
         if (!whole) {
           throw onboardingErrors.create("onboarding.teams_unfinished");
@@ -77,6 +82,7 @@ const Menu = ({ teamsInBrain }: Pick<OnboardingView, "teamsInBrain">) => {
         <DropdownMenuContent>{items}</DropdownMenuContent>
       </DropdownMenu>
       {windows}
+      <TopErrorBar />
     </>
   );
 };
@@ -178,12 +184,11 @@ const said = (): string | null =>
   document.querySelector('[data-slot="alert-dialog-description"]')
     ?.textContent ?? null;
 
-const offer = "Erase your teams from your Brain";
+/** The bar at the top that says what went wrong, or null while all is well. */
+const topError = (): Element | null =>
+  document.querySelector('[data-slot="top-error"]:not([inert])');
 
-/** Whether the menu, opened, offers the erase; shut again after. */
-const offered = async (): Promise<boolean> => {
-  await openMenu();
-  const found = menuItem(offer) !== undefined;
+const escape = async (): Promise<void> => {
   await act(async () => {
     document.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
@@ -191,6 +196,15 @@ const offered = async (): Promise<boolean> => {
     await Promise.resolve();
   });
   await settled();
+};
+
+const offer = "Erase your teams from your Brain";
+
+/** Whether the menu, opened, offers the erase; shut again after. */
+const offered = async (): Promise<boolean> => {
+  await openMenu();
+  const found = menuItem(offer) !== undefined;
+  await escape();
   return found;
 };
 
@@ -253,6 +267,48 @@ describe("erasing the company's teams from the Brain", () => {
     expect({ reading, again: button("Erase them") }).toStrictEqual({
       reading: 1,
       again: undefined,
+    });
+  });
+
+  it("closes its window when the erase fails, so that the reason over the page can be reached, and forgets it for the next try", async () => {
+    await shown(fakeOnboarding(true, { fails: new Error("Core is away") }));
+    await askToErase();
+    await press("Erase them");
+    const failed = { window: said(), why: topError() !== null };
+    await askToErase();
+    const again = { window: said() !== null, why: topError() !== null };
+    await press("Cancel");
+
+    expect({
+      failed,
+      again,
+      left: { window: said(), why: topError() !== null },
+    }).toStrictEqual({
+      failed: { window: null, why: true },
+      again: { window: true, why: false },
+      left: { window: null, why: false },
+    });
+  });
+
+  it("keeps its window while it erases, whatever is pressed", async () => {
+    const onboarding = fakeOnboarding();
+    await shown(onboarding);
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    onboarding.readAfter(promise);
+    await askToErase();
+    await press("Erase them");
+    await escape();
+    const erasing = said() !== null;
+    await act(async () => {
+      resolve(true);
+      await promise;
+    });
+    await settled();
+    await escape();
+
+    expect({ erasing, after: said() }).toStrictEqual({
+      erasing: true,
+      after: null,
     });
   });
 

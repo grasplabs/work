@@ -507,7 +507,9 @@ const Connected = ({
 
 /** The provider whose form is open, and whether the connected one's key is being replaced: by its row, or as the page `asked`. */
 const useChosen = (asked: boolean | undefined, connected: string | null) => {
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(
+    asked === true ? connected : null
+  );
   const [opened, setOpened] = useState(false);
   // The page asks for it, or stops asking: the key's form opens, or the row is back.
   const [wasAsked, setWasAsked] = useState(asked);
@@ -612,8 +614,8 @@ export const ConnectApiKey = ({
         <ConnectForm
           provider={form}
           onConnect={async (choice) => {
-            // Once connected, the focus goes to Replace key, in the row that says so.
-            focusNext.current = "replace";
+            // Once connected, the focus goes to Replace key, in the row that says so; the page's own stands outside it.
+            focusNext.current = asked === undefined ? "replace" : null;
             try {
               await onConnect(choice);
             } catch (error) {
