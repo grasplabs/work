@@ -7,11 +7,12 @@ import { isChatSheet } from "@grasp-os/shared/chat-task";
 import { sheetComing } from "@grasp-os/shared/sheet-coming";
 import { linesOf } from "@grasp-os/shared/slides";
 
+import type { Answer } from "../thread/thread-rows.ts";
+
 // A document the agent is writing, before there is one: its words as they
 // come, only to be seen (cards/document-coming.tsx). What it is once its call
 // is done is written.ts's.
 
-type Reply = Extract<ChatMessage, { role: "assistant" }>;
 type Result = Extract<ChatMessage, { role: "result" }>;
 
 /**
@@ -29,16 +30,21 @@ export const comingIn = ({
 }: {
   live: boolean;
   partial: ChatPartial | null;
-  replies: readonly Pick<Reply, "id" | "documents" | "end">[];
+  replies: readonly Pick<Answer, "id" | "documents" | "end" | "proposing">[];
   results: readonly Pick<Result, "id" | "callId">[];
   ranAfter?: number | undefined;
 }): readonly ChatWriting[] => {
   if (!live || partial !== null) {
     return partial?.documents ?? [];
   }
-  const { id: last = 0, documents = [], end } = replies.at(-1) ?? {};
+  const { id: last = 0, documents = [], end, proposing } = replies.at(-1) ?? {};
   if (end !== "done" || last <= ranAfter) {
     return [];
+  }
+  if (proposing?.markdown !== undefined) {
+    const { callId, parts, markdown } = proposing;
+    const title = parts.find(({ kind }) => kind === "app")?.name ?? "";
+    return [{ callId, kind: "plan", title, markdown }];
   }
   return documents.flatMap((document): ChatWriting[] => {
     if (

@@ -417,6 +417,35 @@ describe("work that takes a while, in its chat", () => {
     ).toStrictEqual(["What", "Total", "a|b*c*", "=B2*C2"]);
   });
 
+  it("keeps a plan's words while the apps it needs are looked up, until its card is there", async () => {
+    const planned = {
+      callId: "call-1",
+      parts: [
+        {
+          kind: "app" as const,
+          name: "Contacts",
+          does: "Each contact",
+          needs: ["Outlook"],
+        },
+      ],
+      who: "Sales",
+      markdown: "One page",
+    };
+    const stored = { ...replies(2, ""), calls: true as const, planned };
+    await thread([asked, stored], true);
+    await comes("One page");
+    act(() => {
+      root?.unmount();
+    });
+    await thread([asked, stored]);
+    expect(coming()).toBeNull();
+    act(() => {
+      root?.unmount();
+    });
+    await thread([asked, stored, result(3, "call-1", { failed: true })], true);
+    expect(coming()).toBeNull();
+  });
+
   it("shows a document written again once, as its new words, and as it was if that fails", async () => {
     const before = [
       asked,

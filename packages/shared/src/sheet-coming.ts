@@ -40,6 +40,7 @@ const cellText = (cell: unknown): string => {
 const plain = (text: string): string =>
   text
     .slice(0, cellLength)
+    .replace(/\p{Surrogate}$/u, "")
     .replaceAll(/[!-/:-@[-`{-~]/gu, String.raw`\$&`)
     .replaceAll(/\s+/gu, "\u{A0}");
 

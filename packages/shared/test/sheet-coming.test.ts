@@ -20,6 +20,13 @@ describe(sheetComing, () => {
     expect(sheetComing([{ columns, rows: [[1]] }], false)).toBe(head);
   });
 
+  it("never cuts a character in two", () => {
+    const name = `${"a".repeat(23)}😀b`;
+    expect(sheetComing([{ columns: [{ name }] }], false)).toBe(
+      `| ${"a".repeat(23)} |\n| --- |`
+    );
+  });
+
   it("takes whatever came so far", () => {
     for (const tabs of [
       undefined,

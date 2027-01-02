@@ -70,7 +70,8 @@ export const DocumentComing = ({
     >
       {parts.slice(from).map((part, at) => {
         const place = from + at;
-        const writing = place === parts.length - 1;
+        // A spreadsheet's rows are whole, and cite nothing.
+        const writing = kind !== "sheet" && place === parts.length - 1;
         return (
           <Markdown
             components={{ p: Paragraph }}
@@ -81,13 +82,13 @@ export const DocumentComing = ({
             style={styles.part}
             truncated={writing}
           >
-            {
-              citedAnswer(
-                place === 0 ? withoutTitle(title, part) : part,
-                found,
-                writing
-              ).words
-            }
+            {kind === "sheet"
+              ? part
+              : citedAnswer(
+                  place === 0 ? withoutTitle(title, part) : part,
+                  found,
+                  writing
+                ).words}
           </Markdown>
         );
       })}

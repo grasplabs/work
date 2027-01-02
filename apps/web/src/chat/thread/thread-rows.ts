@@ -4,6 +4,7 @@ import type {
   ChatQueued,
 } from "@grasp-os/shared/chat";
 import type { ShownMention } from "@grasp-os/shared/chat-mentions";
+import type { ChatPlanned } from "@grasp-os/shared/chat-plans";
 import type { ChatCode } from "@grasp-os/shared/chat-tools";
 import type { ReactNode } from "react";
 
@@ -30,7 +31,10 @@ import type { WorkState } from "./work-state.ts";
 
 export type Result = Extract<ChatMessage, { role: "result" }>;
 
-export type Answer = Extract<ChatMessage, { role: "assistant" }>;
+export type Answer = Extract<ChatMessage, { role: "assistant" }> & {
+  /** The plan it proposed, while the apps it needs are looked up: no card yet. */
+  proposing?: ChatPlanned;
+};
 
 type Asked = Extract<ChatMessage, { role: "user" }>;
 
@@ -243,9 +247,19 @@ const withoutRefused = (
   ) {
     return message;
   }
-  const { asked: _asked, planned: _planned, soul: _soul, ...reply } = message;
+  const { asked: _asked, planned: proposed, soul: _soul, ...reply } = message;
+  const looksUp =
+    planned === undefined &&
+    proposed !== undefined &&
+    !messages.some(
+      (result) =>
+        result.role === "result" &&
+        result.id > message.id &&
+        result.callId === proposed.callId
+    );
   return {
     ...reply,
+    ...(looksUp ? { proposing: proposed } : {}),
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
     ...(soul === undefined ? {} : { soul }),
