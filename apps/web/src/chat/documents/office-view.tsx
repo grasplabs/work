@@ -84,7 +84,11 @@ const madeOf = async (
     ]);
     return { kind: "word", bytes, Viewer: DocxViewer };
   } catch (error) {
-    return isFileGone(error) ? { kind: "gone", error } : { kind: "failed" };
+    // Offline looks like a missing script to the browser: reloading there
+    // would drop the open chat onto the browser's offline page.
+    return isFileGone(error) && navigator.onLine
+      ? { kind: "gone", error }
+      : { kind: "failed" };
   }
 };
 
