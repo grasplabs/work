@@ -13,6 +13,10 @@ import { imageEnded, imageHeaderOf } from "@grasp-os/shared/image-header";
 /** The models that read a picture at {@link readingSize} or smaller, by Grasp's name for them. */
 const scalingModels = /^(?:openrouter\/)?(?:anthropic|mistral|mistralai)\//u;
 
+/** Whether `model` reads a large photo at {@link readingSize} or smaller. */
+export const scalesForModel = (model?: string): boolean =>
+  model !== undefined && scalingModels.test(model);
+
 const mostPixels = 2576;
 const patchPixels = 28;
 const mostPatches = 4784;
@@ -48,7 +52,8 @@ const scaled = async (
   if (header?.type !== "image/jpeg" || !imageEnded(bytes, header.type)) {
     return undefined;
   }
-  if (readingSize(header.width, header.height).width === header.width) {
+  const fit = readingSize(header.width, header.height);
+  if (fit.width === header.width && fit.height === header.height) {
     return undefined;
   }
   // Turned as its camera was held, which its header's size isn't.
@@ -74,9 +79,9 @@ const scaled = async (
 /** A file's `bytes` as `model` is sent them: a large photo scaled to what it reads, where that is fewer. */
 export const asRead = async (
   bytes: Uint8Array<ArrayBuffer>,
-  model: string | undefined
+  model?: string
 ): Promise<Uint8Array<ArrayBuffer>> => {
-  if (model === undefined || !scalingModels.test(model)) {
+  if (!scalesForModel(model)) {
     return bytes;
   }
   try {

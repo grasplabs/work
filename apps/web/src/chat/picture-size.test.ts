@@ -10,11 +10,14 @@ describe("a photo sent to a model", () => {
     vi.unstubAllGlobals();
   });
 
-  // The sizes Claude's documentation gives for its high resolution.
+  // The sizes Claude's documentation gives for its high resolution, and a
+  // portrait whose width rounds back to itself while its height shrinks.
   it.each([
     [3840, 2160, 2576, 1449],
     [2000, 1500, 2000, 1500],
     [1092, 1092, 1092, 1092],
+    [1200, 2577, 1200, 2576],
+    [1, 9000, 1, 2576],
   ])(
     "of %i by %i pixels is read at %i by %i",
     (width, height, readWidth, readHeight) => {
@@ -37,6 +40,27 @@ describe("a photo sent to a model", () => {
     });
   });
 
+  it("scales a portrait whose width stays the same as its height shrinks", async () => {
+    const { open, drawn } = stubDrawing(1200, 2577, 400);
+    const sent = await asRead(jpegOf(1200, 2577), claude);
+    expect({ bytes: sent.byteLength, drawn, open: open.now }).toStrictEqual({
+      bytes: 400,
+      drawn: [[0, 0, 1200, 2576]],
+      open: 0,
+    });
+  });
+
+  it.each([
+    "anthropic/claude-sonnet-5-5",
+    "mistral/mistral-large-latest",
+    "openrouter/anthropic/claude-sonnet-5.5",
+    "openrouter/mistralai/mistral-large-2411",
+  ])("scales a large photo for %s", async (model) => {
+    stubDrawing(4032, 3024, 400);
+    const sent = await asRead(jpegOf(4032, 3024), model);
+    expect(sent.byteLength).toBe(400);
+  });
+
   it("goes as it is where scaling it would lose something or gain nothing", async () => {
     stubDrawing(4032, 3024, 400);
     const photo = jpegOf(4032, 3024);
@@ -50,12 +74,26 @@ describe("a photo sent to a model", () => {
       // Reads more of it, or its maker doesn't say.
       openai: (await asRead(photo, "openai/gpt-5.5")) === photo,
       gemini: (await asRead(photo, "gemini/gemini-4-neon")) === photo,
+      openrouterOpenai:
+        (await asRead(photo, "openrouter/openai/gpt-5.5")) === photo,
+      openrouterGemini:
+        (await asRead(photo, "openrouter/google/gemini-2.5-pro")) === photo,
+      compatible:
+        (await asRead(
+          photo,
+          "openai-compatible/endpoint-1/anthropic/claude"
+        )) === photo,
+      none: (await asRead(photo)) === photo,
       small: (await asRead(small, claude)) === small,
       cut: (await asRead(cut, claude)) === cut,
       screenshot: (await asRead(screenshot, claude)) === screenshot,
     }).toStrictEqual({
       openai: true,
       gemini: true,
+      openrouterOpenai: true,
+      openrouterGemini: true,
+      compatible: true,
+      none: true,
       small: true,
       cut: true,
       screenshot: true,
