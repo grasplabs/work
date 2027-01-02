@@ -455,7 +455,7 @@ export interface HeardEvent {
  * and tombstone again in the statement that takes its place (`turnOf`),
  * and is admitted only while it still hears (`also`). Leaving out the
  * started is what lets an event left over part-way (connector-events.ts,
- * its minute's share spent) go on the next minute where it stopped, its
+ * its share spent) go on the next run where it stopped, its
  * started triggers costing nothing again. The events go in as one bound
  * parameter, so no number of them passes D1's limit on those.
  */

@@ -1481,6 +1481,29 @@ export const decideWorkflowStart = async (
   };
 };
 
+/** How many runs of workflow `workflowId` for `principal` haven't ended, as SQL. */
+const unendedRuns = (workflowId: string, principal: string): SQL =>
+  sql`(SELECT COUNT(*) FROM workflow_resource_runs AS live
+        WHERE live.workflow_resource_id = ${workflowId}
+          AND live.principal_id = ${principal}
+          AND live.status IN ('starting', 'running', 'paused'))`;
+
+/**
+ * How many more runs of workflow `workflowId` may start for `principal`
+ * now: what `underRunLimit` admits, read ahead of a start, which is held to
+ * it all the same.
+ */
+export const runsRoom = async (
+  env: Env,
+  workflowId: string,
+  principal: string
+): Promise<number> => {
+  const { live } = await drizzle(env.DB).get<{ live: number }>(
+    sql`SELECT ${unendedRuns(workflowId, principal)} AS live`
+  );
+  return maxLiveRunsPerPrincipal - live;
+};
+
 /**
  * That the person a start acts for has fewer than
  * `maxLiveRunsPerPrincipal` runs of the workflow that haven't ended, as
@@ -1488,10 +1511,7 @@ export const decideWorkflowStart = async (
  * person's starts make core spend at once.
  */
 const underRunLimit = (authorization: StartAuthorization): SQL =>
-  sql`((SELECT COUNT(*) FROM workflow_resource_runs AS live
-        WHERE live.workflow_resource_id = ${authorization.workflowId}
-          AND live.principal_id = ${authorization.principal}
-          AND live.status IN ('starting', 'running', 'paused')) < ${maxLiveRunsPerPrincipal})`;
+  sql`(${unendedRuns(authorization.workflowId, authorization.principal)} < ${maxLiveRunsPerPrincipal})`;
 
 /**
  * The statements that claim the account a run `authorization` admits is
