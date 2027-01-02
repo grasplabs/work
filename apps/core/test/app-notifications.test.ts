@@ -1,5 +1,5 @@
 import {
-  AppError,
+  KnownError,
   defineApp,
   defineSchema,
   defineTable,
@@ -98,7 +98,7 @@ const place = mutation({
       title: "An order was placed",
     });
     if (args.fail) {
-      throw new AppError("orders.refused", "The order was refused.");
+      throw new KnownError("orders.refused", "The order was refused.");
     }
     return null;
   },

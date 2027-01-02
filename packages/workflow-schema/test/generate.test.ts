@@ -608,7 +608,7 @@ describe("generating a workflow", () => {
       "mailed"
     );
     expect(taskAtLine(spans, lineOf("const $$rows"))?.taskId).toBe("rows");
-    expect(taskAtLine(spans, lineOf("throw new AppError"))?.taskId).toBe(
+    expect(taskAtLine(spans, lineOf("throw new KnownError"))?.taskId).toBe(
       "stop"
     );
     expect(taskAtLine(spans, 1)).toBeUndefined();

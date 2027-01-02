@@ -1,4 +1,4 @@
-import { AppError, v } from "@grasp-os/runtime/app";
+import { KnownError, v } from "@grasp-os/runtime/app";
 import type { AppManifest, FunctionChannel } from "@grasp-os/runtime/host";
 import { jsonOf, functionErrors } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
@@ -94,8 +94,8 @@ export interface TestTransaction {
  * What a dropped transaction's "handler" fails with, as App code fails a
  * mutation on purpose: nothing it staged commits.
  */
-const dropped = (): AppError =>
-  new AppError("test.dropped", "The test's function threw: nothing commits.");
+const dropped = (): KnownError =>
+  new KnownError("test.dropped", "The test's function threw: nothing commits.");
 
 /** A read or write of a transaction that has ended. */
 const ended = (): Error => functionErrors.create("function.ended");

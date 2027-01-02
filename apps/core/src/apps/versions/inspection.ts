@@ -95,7 +95,7 @@ const stackLine = /^\s+at\s/u;
 
 /**
  * What App code threw, without its stack: the lines in the SDK's bundled
- * modules (`sdk~app-error-….js:1:5746`) name nothing of the App's to fix,
+ * modules (`sdk~known-error-….js:1:5746`) name nothing of the App's to fix,
  * and would crowd out why it failed.
  */
 const withoutStack = (message: string): string =>

@@ -50,25 +50,25 @@ export const invocationMaxReads = 256;
 export const stagedReadMaxBytes = 16 * 1024 * 1024;
 
 /**
- * The most bytes of an `AppError`'s details, as UTF-8 JSON (spec 32.6):
+ * The most bytes of a `KnownError`'s details, as UTF-8 JSON (spec 32.6):
  * an error reaches a page, which is held to what it may receive.
  */
-export const appErrorDetailsMaxBytes = 16 * 1024;
+export const knownErrorDetailsMaxBytes = 16 * 1024;
 
-/** The most code units of an `AppError`'s message, which people read. */
-export const appErrorMessageMaxLength = 500;
+/** The most code units of a `KnownError`'s message, which people read. */
+export const knownErrorMessageMaxLength = 500;
 
-/** The most code units of an `AppError`'s code. */
-export const appErrorCodeMaxLength = 100;
+/** The most code units of a `KnownError`'s code. */
+export const knownErrorCodeMaxLength = 100;
 
 /**
- * An `AppError`'s code: two or more dot-separated lower-case segments,
+ * A `KnownError`'s code: two or more dot-separated lower-case segments,
  * each a letter then letters, digits or underscores, e.g. `note.not_found`.
  */
-export const appErrorCodePattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/u;
+export const knownErrorCodePattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/u;
 
 /**
- * The first segments an App's own error codes can't have: the platform's
+ * The first segments a domain error code can't have: the platform's
  * error namespaces (error-namespaces.ts, held to the real families by its
  * test). An App that throws `data.conflict` would otherwise pass its own
  * failure off as the store's, and a caller that branches on the code would
@@ -78,13 +78,13 @@ export const reservedErrorNamespaces: ReadonlySet<string> =
   platformErrorNamespaces;
 
 /**
- * Whether `code` may be an App's own error code: the pattern, the length,
+ * Whether `code` may be a domain error code: the pattern, the length,
  * and none of the platform's namespaces.
  */
-export const isAppErrorCode = (code: unknown): code is string =>
+export const isKnownErrorCode = (code: unknown): code is string =>
   typeof code === "string" &&
-  code.length <= appErrorCodeMaxLength &&
-  appErrorCodePattern.test(code) &&
+  code.length <= knownErrorCodeMaxLength &&
+  knownErrorCodePattern.test(code) &&
   !reservedErrorNamespaces.has(code.slice(0, code.indexOf(".")));
 
 /**

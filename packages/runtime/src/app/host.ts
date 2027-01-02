@@ -39,7 +39,10 @@ export {
   defaultBinding,
   isActionBinding,
 } from "./bindings/manifest-bindings.ts";
-export { appErrorDetailsOf, appErrorProblemOf } from "../common/app-error.ts";
+export {
+  knownErrorDetailsOf,
+  knownErrorProblemOf,
+} from "../common/known-error.ts";
 // Whether a function still serves what a workflow bound it as.
 export { functionBreak } from "./host/function-change.ts";
 export { migrationPlatformMessages } from "./migration.ts";

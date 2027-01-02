@@ -17,7 +17,7 @@ import {
   isExpectedError,
 } from "@grasp-os/shared/errors";
 import {
-  isAppErrorCode,
+  isKnownErrorCode,
   resourceAliasSource,
 } from "@grasp-os/shared/function-limits";
 import {
@@ -612,7 +612,7 @@ const stepFailed = workflowErrors.create("workflow.step_failed");
 
 /**
  * What a failed run's snapshot says of why: a code the platform defines,
- * with the platform's own words for it; a raise's code (an `AppError`
+ * with the platform's own words for it; a raise's code (a `KnownError`
  * code, outside the platform's namespaces), with its words, since a run
  * fails with such a code only as a raise its build seals, with that
  * raise's sealed message (sealed-run.ts, `runFailure`): text the
@@ -627,7 +627,7 @@ export const failureOf = (
   const given = error?.code ?? undefined;
   const raised =
     given !== undefined &&
-    isAppErrorCode(given) &&
+    isKnownErrorCode(given) &&
     typeof error?.message === "string";
   let code: string = stepFailed.code;
   if (given !== undefined && (raised || isExpectedCode(given))) {

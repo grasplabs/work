@@ -26,7 +26,7 @@ const notesSpec = {
   ],
 } satisfies AppSpec;
 
-const serverCode = `import { AppError, paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk/app";
+const serverCode = `import { KnownError, paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk/app";
 import { doc, mutation, query } from "@server/_generated/server";
 import { noteFields } from "../values.ts";
 
@@ -61,7 +61,7 @@ export const update = mutation({
     await ctx.db.patch("notes", id, changed);
     const updated = await ctx.db.get("notes", id);
     if (!updated) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     return updated;
   },
@@ -83,7 +83,7 @@ export const attachFile = mutation({
   handler: async (ctx, args) => {
     const note = await ctx.db.get("notes", args.id);
     if (!note) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     if (note.attachments.some((file) => file.id === args.file.id)) {
       return note;
@@ -91,7 +91,7 @@ export const attachFile = mutation({
     await ctx.db.patch("notes", args.id, { attachments: [...note.attachments, args.file] });
     const updated = await ctx.db.get("notes", args.id);
     if (!updated) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     return updated;
   },
@@ -104,7 +104,7 @@ export const detachFile = mutation({
   handler: async (ctx, args) => {
     const note = await ctx.db.get("notes", args.id);
     if (!note) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     await ctx.db.patch("notes", args.id, { attachments: note.attachments.filter((file) => file.id !== args.file.id) });
     return null;

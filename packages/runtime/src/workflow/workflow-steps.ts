@@ -27,7 +27,7 @@ export type Duration =
   `${number} ${"second" | "minute" | "hour" | "day" | "week"}${"" | "s"}`;
 
 /**
- * A failure a workflow's catch takes, as `AppError` has one: its code (a
+ * A failure a workflow's catch takes, as `KnownError` has one: its code (a
  * platform's, such as `connect.rate_limited`, or one the workflow
  * raised), its message, its details where it has them, and the step whose
  * call failed, where a call failed. Frozen data, with no prototype.

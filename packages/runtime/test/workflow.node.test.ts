@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { WorkflowEngine } from "../src/workflow/engine.ts";
 import { frozenData } from "../src/workflow/workflow-data.ts";
 import { caughtError, parse } from "../src/workflow/workflow-generated.ts";
-import { AppError, defineWorkflow, v } from "../src/workflow/workflow.ts";
+import { KnownError, defineWorkflow, v } from "../src/workflow/workflow.ts";
 
 // The workflow runtime, from its threat model (workflow.ts): data a
 // handler reads is frozen JSON with no prototype, on a first run and on a
@@ -317,7 +317,7 @@ describe("a workflow's data", () => {
     });
     await workflow.run(engine, {});
     const raised = caughtError(
-      new AppError("invoice.rejected", "No.", { id: 7 })
+      new KnownError("invoice.rejected", "No.", { id: 7 })
     );
     expect({
       caught: fieldsOf(caught),
@@ -768,7 +768,7 @@ const generatedLike = defineWorkflow({
       { step: "approve" }
     );
     if (approval.timedOut) {
-      throw new AppError("invoice.unanswered", "Nobody answered.");
+      throw new KnownError("invoice.unanswered", "Nobody answered.");
     }
     await ctx.sleepUntil(1000, { step: "until" });
     await ctx.events.replies.waitFor(

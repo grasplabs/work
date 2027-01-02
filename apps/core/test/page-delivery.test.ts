@@ -73,7 +73,7 @@ const lookCapMs = 400;
 // whether it answered. One that is held waits after its read until the
 // test lets it go (`<step>: release`, marked once the test has done what
 // it does meanwhile), never for a time that a slow runner could outlast.
-const functionsCode = `import { AppError, v } from "@grasp-os/sdk/app";
+const functionsCode = `import { KnownError, v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 const secret = ${JSON.stringify(secret)};
@@ -94,7 +94,7 @@ const until = async (released: () => Promise<boolean>, patient = true) => {
       await pause(Math.min(${lookCapMs}, 50 * 2 ** look));
     }
   }
-  throw new AppError("notes.never_released", "The test never let this step go.");
+  throw new KnownError("notes.never_released", "The test never let this step go.");
 };
 
 export const read = query({
@@ -166,7 +166,7 @@ export const failing = action({
     if (args.held) {
       await until(async () => await ctx.runQuery(released, { step: args.step }));
     }
-    throw new AppError("notes.failed", note);
+    throw new KnownError("notes.failed", note);
   },
 });
 `;

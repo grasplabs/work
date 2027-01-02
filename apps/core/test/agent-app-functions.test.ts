@@ -46,7 +46,7 @@ const files: TestApp = testApp(
     },
   },
   {
-    "server/notes.ts": `import { AppError, v } from "@grasp-os/sdk/app";
+    "server/notes.ts": `import { KnownError, v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 export const create = mutation({
@@ -61,7 +61,7 @@ export const failWithFirst = query({
   returns: v.null(),
   handler: async (ctx) => {
     const [first] = await ctx.db.query("notes").take(1);
-    throw new AppError("note.first", first?.title ?? "No notes.");
+    throw new KnownError("note.first", first?.title ?? "No notes.");
   },
 });
 

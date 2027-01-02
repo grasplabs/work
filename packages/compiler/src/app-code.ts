@@ -67,7 +67,7 @@ import type { BundledPackages } from "./kit.ts";
 
 /**
  * The modules an App's server isolate loads: the App SDK (values,
- * `defineApp`, `binding`, `AppError`), the server constructors the
+ * `defineApp`, `binding`, `KnownError`), the server constructors the
  * generated `server/_generated/server.ts` calls, and the runtime's runner
  * the host's main module and the generated entry call (`serverRunner`).
  * App code imports only the App SDK (`platformImports`).

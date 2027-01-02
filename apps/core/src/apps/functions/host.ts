@@ -190,7 +190,7 @@ import {
 //   `function.outcome_unknown`, never a definite `function.cancelled`
 //   that would invite running it again under a new key.
 // - A failure leaks what it shouldn't: a caller gets an `AppErrorPayload`
-//   and nothing more. An `AppError` App code threw keeps its code (never
+//   and nothing more. A `KnownError` App code threw keeps its code (never
 //   a platform one), message and bounded details; a platform error
 //   counts only if this invocation's channel raised it (App code can't
 //   pass a made-up `data.conflict` off as the store's); anything else is
