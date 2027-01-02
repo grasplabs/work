@@ -15,6 +15,7 @@ import type {
   ChatReply,
   ChatReplyEnd,
   ChatReplyUsage,
+  ChatWriting,
 } from "@grasp-os/shared/chat";
 import {
   chatAskSchema,
@@ -34,6 +35,8 @@ import type {
   ChatSoul,
 } from "@grasp-os/shared/chat-plans";
 import {
+  chatDocumentLimits,
+  chatChangeSchema,
   chatDocumentSchema,
   chatSheetSchema,
   chatStepsSchema,
@@ -49,6 +52,7 @@ import { chatConnectionProposalSchema } from "@grasp-os/shared/connector-catalog
 import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
+import { sheetComing } from "@grasp-os/shared/sheet-coming";
 import {
   nameProposalSchema,
   noteProposalSchema,
@@ -489,7 +493,13 @@ const cardsOf = (
   cards?: CardStates
 ): Pick<
   Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "appPlan" | "documents" | "secretRequest" | "soul"
+  | "asked"
+  | "planned"
+  | "appPlan"
+  | "documents"
+  | "changes"
+  | "secretRequest"
+  | "soul"
 > => {
   const secretRequest =
     cards === undefined ? undefined : secretCardOf(id, message, cards);
@@ -502,6 +512,9 @@ const cardsOf = (
     ...takenOf(message, writeDocumentName, chatDocumentSchema),
     ...takenOf(message, writeSheetName, chatSheetSchema),
   ];
+  const changes = takenOf(message, changeDocumentName, chatChangeSchema).map(
+    ({ callId, title }) => ({ callId, title })
+  );
   const soul = soulOf(id, message, cards?.soulMade);
   return {
     ...(secretRequest === undefined ? {} : { secretRequest }),
@@ -509,6 +522,7 @@ const cardsOf = (
     ...(planned === undefined ? {} : { planned }),
     ...(appPlan === undefined ? {} : { appPlan }),
     ...(documents.length === 0 ? {} : { documents }),
+    ...(changes.length === 0 ? {} : { changes }),
     ...(soul === undefined ? {} : { soul }),
   };
 };
@@ -602,18 +616,122 @@ const hasTaskCall = (message: AssistantMessage): boolean =>
     (part) => part.type === "toolCall" && taskToolNames.has(part.name)
   );
 
+const appPart = z.object({ kind: z.literal("app"), name: z.string() });
+
+/** What the App of a plan's `parts` is called, as far as they came. */
+const appNamed = (parts: unknown): string | undefined =>
+  (z.array(z.unknown()).safeParse(parts).data ?? [])
+    .map((part) => appPart.safeParse(part).data?.name)
+    .find((name) => name !== undefined);
+
+const changeParts = z.array(z.object({ replace: z.string() }).partial());
+
+/** The words a change's `edits` put in, as far as they came: never the ones they replace. */
+const changeComing = (edits: unknown): string =>
+  (changeParts.safeParse(edits).data ?? [])
+    .flatMap(({ replace = "" }) => (replace === "" ? [] : [replace]))
+    .join("\n\n");
+
+/**
+ * What a call writes for its person to read, as far as its arguments came:
+ * a document, a change of one (of a spreadsheet only which it is), a
+ * spreadsheet, a plan (`writeAppPlan`, `proposePlan`, whose App names it), or
+ * a Soul, never by a name it would be refused for.
+ * Nothing for any other, and before its first words, or a change's first edit.
+ */
+const writtenBy = (
+  name: string,
+  args: Record<string, unknown>
+): (Omit<ChatWriting, "callId" | "title"> & { title: unknown }) | undefined => {
+  const { title, markdown } = args;
+  if (name === writeSheetName) {
+    const { data: format } = chatSheetSchema.shape.format.safeParse(
+      args.format
+    );
+    const rows = sheetComing(args.tabs, false);
+    return rows === ""
+      ? undefined
+      : {
+          kind: "sheet",
+          title,
+          ...(format === undefined ? {} : { format }),
+          markdown: rows,
+        };
+  }
+  if (name === changeDocumentName) {
+    return typeof title !== "string" ||
+      (args.edits === undefined && args.cells === undefined)
+      ? undefined
+      : { kind: "change", title, markdown: changeComing(args.edits) };
+  }
+  if (name === proposeSoulName) {
+    return typeof args.playbook === "string"
+      ? {
+          kind: "soul",
+          title: soulProposalSchema.shape.name.safeParse(args.name).data,
+          markdown: args.playbook,
+        }
+      : undefined;
+  }
+  if (typeof markdown !== "string") {
+    return undefined;
+  }
+  if (name === writeDocumentName) {
+    const { data: format } = chatDocumentSchema.shape.format.safeParse(
+      args.format
+    );
+    return { title, ...(format === undefined ? {} : { format }), markdown };
+  }
+  if (name === writeAppPlanName) {
+    return { kind: "plan", title, markdown };
+  }
+  return name === proposePlanName
+    ? { kind: "plan", title: appNamed(args.parts), markdown }
+    : undefined;
+};
+
+/** What a response writes for its person, as far as it came. What streamed in was held to no bound yet. */
+const writingOf = (message: AssistantMessage): ChatWriting[] =>
+  message.content.flatMap((part) => {
+    const written =
+      part.type === "toolCall"
+        ? writtenBy(part.name, part.arguments)
+        : undefined;
+    if (part.type !== "toolCall" || written === undefined) {
+      return [];
+    }
+    const { title, ...rest } = written;
+    // Nothing to see of it yet.
+    if (rest.markdown === "" && (typeof title !== "string" || title === "")) {
+      return [];
+    }
+    return [
+      {
+        callId: part.id,
+        ...(typeof title === "string" && title !== ""
+          ? { title: title.slice(0, chatDocumentLimits.titleLength) }
+          : {}),
+        ...rest,
+      },
+    ];
+  });
+
 /** A response being written, as the person sees it so far, thought for `thinkingMs` so far. */
 export const partialOf = (
   message: AssistantMessage,
   thinkingMs?: number
-): ChatPartial => ({
-  text: textOf(message.content),
-  code: codeOf(message),
-  tools: toolsOf(message, chatToolPreviewChars),
-  reasoning: thoughtOf(message),
-  ...(thinkingMs === undefined ? {} : { thinkingMs }),
-  ...(hasTaskCall(message) ? { taskCall: true } : {}),
-});
+): ChatPartial => {
+  const documents = writingOf(message);
+  return {
+    text: textOf(message.content),
+    code: codeOf(message),
+    tools: toolsOf(message, chatToolPreviewChars),
+    reasoning: thoughtOf(message),
+    ...(thinkingMs === undefined ? {} : { thinkingMs }),
+    ...(hasTaskCall(message) ? { taskCall: true } : {}),
+    ...(documents.length === 0 ? {} : { documents }),
+  };
+};
 
 /**
  * A question of the person's a stop withdrew before it was asked, whoever
