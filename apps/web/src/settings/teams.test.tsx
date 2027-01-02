@@ -19,6 +19,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { Route } from "../routes/_shell.settings.teams.tsx";
 import { scrolledByHand } from "../testing/scrolled-by-hand.ts";
@@ -449,6 +450,18 @@ const peopleDrawn = () => {
     place: `${last?.getAttribute("aria-posinset")} of ${last?.getAttribute("aria-setsize")}`,
   };
 };
+
+/** Each drawn person row in the open team dialog: name, checkbox state, and any unsaved badge. */
+const rowStates = () =>
+  [...document.querySelectorAll('[aria-label="People to tick"] li')].map(
+    (row) => ({
+      name: nameIn(row),
+      checked:
+        row.querySelector('[role="checkbox"]')?.getAttribute("aria-checked") ===
+        "true",
+      pending: row.querySelector('[data-slot="badge"]')?.textContent ?? null,
+    })
+  );
 
 /** Types `words` in the open team dialog's search. */
 const searched = async (words: string): Promise<void> => {
@@ -1469,6 +1482,143 @@ describe("Settings › Members › Teams", () => {
         last: "Person 120",
         place: "120 of 120",
       },
+    });
+  });
+
+  it("shows saved and unsaved membership when a save is refused halfway, and sends only what is left on retry", async () => {
+    const teams: OrganizationTeam[] = [
+      {
+        id: "team-sales",
+        name: "Sales",
+        memberIds: ["person-007", "person-008"],
+      },
+    ];
+    await shownRead({ teams, members: manyMembers(8) });
+    let refused = "person-002";
+    let inFlight: PromiseWithResolvers<boolean> | undefined =
+      Promise.withResolvers<boolean>();
+    const asked: [string | undefined, string][] = [];
+    const sending = { now: 0, most: 0 };
+    vi.stubGlobal("fetch", async (url: string, { body }: { body: string }) => {
+      const { userId } = z
+        .object({ userId: z.string() })
+        .parse(JSON.parse(body));
+      const action = url.split("/").at(-1);
+      asked.push([action, userId]);
+      sending.now += 1;
+      sending.most = Math.max(sending.most, sending.now);
+      if (userId === refused) {
+        await Promise.resolve();
+        sending.now -= 1;
+        return Response.json({ code: "SOMETHING_ELSE" }, { status: 409 });
+      }
+      await (inFlight?.promise ?? Promise.resolve());
+      sending.now -= 1;
+      const current = teams[0]?.memberIds ?? [];
+      teams[0] = {
+        id: "team-sales",
+        name: "Sales",
+        memberIds:
+          action === "remove-team-member"
+            ? current.filter((id) => id !== userId)
+            : [...current, userId],
+      };
+      return Response.json({ ok: true });
+    });
+    await click(found("button", "Sales"));
+    await ticked("Person 001");
+    await ticked("Person 002");
+    await ticked("Person 003");
+    await ticked("Person 007");
+    await ticked("Person 004");
+    await ticked("Person 005");
+    await ticked("Person 006");
+    await ticked("Person 008");
+    // The refusal, and the moment the button shows it, on the test's clock: a press then does nothing.
+    vi.useFakeTimers();
+    let afterFailure: {
+      open: boolean;
+      status: string | null | undefined;
+      alert: string[];
+      rows: ReturnType<typeof rowStates>;
+    };
+    try {
+      await act(async () => {
+        found("button", "Save changes").click();
+        // Let the six requests start and the refusal settle before the other five answer.
+        for (let turn = 0; turn < 10; turn += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one turn after another
+          await Promise.resolve();
+        }
+        inFlight?.resolve(true);
+        inFlight = undefined;
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      afterFailure = {
+        open: document.querySelector('[role="dialog"]') !== null,
+        status: document.querySelector('[role="dialog"] [role="status"]')
+          ?.textContent,
+        alert: alerts(),
+        rows: rowStates(),
+      };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(durations.hold);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const first = asked.splice(0);
+    refused = "";
+    await click(found("button", "Save changes"));
+
+    expect({
+      afterFailure,
+      first,
+      again: asked,
+      most: sending.most,
+      closed: document.querySelector('[role="dialog"]') === null,
+      members: teams[0]?.memberIds.toSorted(),
+    }).toStrictEqual({
+      afterFailure: {
+        open: true,
+        status: "5 people in the team · 3 changes not saved",
+        alert: ["Sales couldn't be saved. Try again."],
+        rows: [
+          { name: "Person 007", checked: false, pending: null },
+          { name: "Person 008", checked: false, pending: "Not removed" },
+          { name: "Person 001", checked: true, pending: null },
+          { name: "Person 002", checked: true, pending: "Not added" },
+          { name: "Person 003", checked: true, pending: null },
+          { name: "Person 004", checked: true, pending: null },
+          { name: "Person 005", checked: true, pending: null },
+          { name: "Person 006", checked: true, pending: "Not added" },
+        ],
+      },
+      first: [
+        ["add-team-member", "person-001"],
+        ["add-team-member", "person-002"],
+        ["add-team-member", "person-003"],
+        ["remove-team-member", "person-007"],
+        ["add-team-member", "person-004"],
+        ["add-team-member", "person-005"],
+      ],
+      again: [
+        ["add-team-member", "person-002"],
+        ["add-team-member", "person-006"],
+        ["remove-team-member", "person-008"],
+      ],
+      most: 6,
+      closed: true,
+      members: [
+        "person-001",
+        "person-002",
+        "person-003",
+        "person-004",
+        "person-005",
+        "person-006",
+      ],
     });
   });
 

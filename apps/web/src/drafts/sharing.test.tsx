@@ -74,6 +74,7 @@ const fakeMembers = (
   offering: ShareCandidates = candidates
 ) => {
   const asked: unknown[][] = [];
+  const adding = { now: 0, most: 0 };
   let kept = initial;
   let refused: { id: string; why: string } | undefined;
   const nameOf = ({ type, id }: SubjectMemberRef): string =>
@@ -93,7 +94,10 @@ const fakeMembers = (
       _app: string,
       member: NewSubjectMember
     ): Promise<SubjectMember> => {
+      adding.now += 1;
+      adding.most = Math.max(adding.most, adding.now);
       await Promise.resolve();
+      adding.now -= 1;
       asked.push(["add", member.type, member.id, member.role]);
       if (member.id === refused?.id) {
         throw new Error(refused.why);
@@ -125,6 +129,8 @@ const fakeMembers = (
   return {
     session: { apps: { members }, workflowResources: { members } },
     asked,
+    /** The most adds that were on their way at once. */
+    mostAtOnce: () => adding.most,
     /** Refuses to share it with `id`, saying `why`; without one, nobody any more. */
     refuse: (id?: string, why = "") => {
       refused = id === undefined ? undefined : { id, why };
@@ -327,6 +333,27 @@ describe("Sharing an App or a workflow", () => {
       listed: ["Ann", "Bo"],
     });
   });
+
+  it.each([
+    ["app", 2],
+    ["workflow", 1],
+  ] as const)(
+    "sends those added to one (%s) together only where core takes them so: a workflow's each rest on the one before",
+    async (kind, most) => {
+      const { session, mostAtOnce } = fakeMembers();
+      await shown(session, app("builder"), kind);
+
+      await openPicker();
+      await pickOption("Ann");
+      await pickOption("Bo");
+      await press(button("Add"));
+
+      expect({ listed: listed(), most: mostAtOnce() }).toStrictEqual({
+        listed: ["Ann", "Bo"],
+        most,
+      });
+    }
+  );
 
   it("shares a workflow alike, through its own members", async () => {
     const { session, asked } = fakeMembers();

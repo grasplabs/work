@@ -1,6 +1,7 @@
 import type { Member, OrganizationTeam } from "@grasp-os/shared/members";
 import { Alert } from "@grasp-os/ui/components/alert";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
@@ -27,6 +28,7 @@ import {
 } from "@grasp-os/ui/components/input-group";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
   ItemMedia,
@@ -40,6 +42,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
+import { fewAtOnce } from "../core/few-at-once.ts";
 import { useDrawn } from "../hooks/use-drawn.tsx";
 import { addTeamMember, removeTeamMember, renameTeam } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
@@ -50,7 +53,8 @@ import { useTeamChange } from "./use-team-change.ts";
 // stands first, ticked, so ticking never moves a row. Save
 // changes renames it and puts on and takes off whoever changed, through
 // Better Auth's organization routes (team-changes.ts), then reads the
-// teams again; a refused change keeps the dialog open with what was asked.
+// teams again; a refused change keeps the dialog open with the requested
+// ticks while showing the saved count and marking unsaved rows.
 
 /** How many people are drawn at a time: a few lists' height, more as one scrolls. */
 const step = 50;
@@ -105,6 +109,7 @@ const styles = stylex.create({
 const PersonRow = ({
   member,
   chosen,
+  pending,
   at,
   total,
   onTick,
@@ -112,6 +117,8 @@ const PersonRow = ({
 }: {
   member: Member;
   chosen: boolean;
+  /** After a refused save, says when this row's checkbox differs from saved membership. */
+  pending: string | undefined;
   /** Its place among the `total` people found, from 0. */
   at: number;
   total: number;
@@ -151,6 +158,13 @@ const PersonRow = ({
             <ItemTitle>{member.name}</ItemTitle>
             <ItemDescription>{member.email}</ItemDescription>
           </ItemContent>
+          {pending === undefined ? null : (
+            <ItemActions>
+              <Badge size="sm" variant="warning">
+                {pending}
+              </Badge>
+            </ItemActions>
+          )}
         </Item>
       </label>
     </li>
@@ -203,12 +217,12 @@ const saveTeam = async (
     await renameTeam(team.id, name);
   }
   const inTeam = new Set(team.memberIds);
-  for (const [userId, on] of ticks) {
-    if (on !== inTeam.has(userId)) {
-      // oxlint-disable-next-line no-await-in-loop -- one change at a time, so a refusal says where it stopped
+  await fewAtOnce(
+    [...ticks].filter(([userId, on]) => on !== inTeam.has(userId)),
+    async ([userId, on]) => {
       await (on ? addTeamMember : removeTeamMember)(team.id, userId);
     }
-  }
+  );
 };
 
 /** The team's dialog: open while `team` is given. */
@@ -255,7 +269,34 @@ export const TeamDialog = ({
     matches(member, query)
   );
   const { drawn, mark, drawFor, startOver } = useDrawn(found.length, step);
-  const count = members.filter(isChosen).length;
+  // After a refused save, count who is actually in the team and how many ticks still wait.
+  const count = members.filter((member) =>
+    failure === undefined ? isChosen(member) : inTeam.has(member.userId)
+  ).length;
+  const unsaved =
+    failure === undefined
+      ? 0
+      : members.filter(
+          (member) => isChosen(member) !== inTeam.has(member.userId)
+        ).length;
+  const saved = t`${plural(count, { one: "# person in the team", other: "# people in the team" })}`;
+  const status =
+    unsaved === 0
+      ? saved
+      : t`${plural(unsaved, {
+          one: `${saved} · # change not saved`,
+          other: `${saved} · # changes not saved`,
+        })}`;
+  const pendingFor = (member: Member): string | undefined => {
+    if (failure === undefined) {
+      return undefined;
+    }
+    const chosen = isChosen(member);
+    if (chosen === inTeam.has(member.userId)) {
+      return undefined;
+    }
+    return chosen ? t`Not added` : t`Not removed`;
+  };
   const save = async (): Promise<void> => {
     const trimmed = name.trim();
     if (team === undefined) {
@@ -354,6 +395,7 @@ export const TeamDialog = ({
                           member={member}
                           onFocusAt={drawFor}
                           onTick={tick}
+                          pending={pendingFor(member)}
                           total={found.length}
                         />
                       ))}
@@ -364,7 +406,7 @@ export const TeamDialog = ({
               </ScrollArea>
               {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not every screen reader treats <output> as a live region */}
               <p role="status" {...stylex.props(styles.count)}>
-                {t`${plural(count, { one: "# person in the team", other: "# people in the team" })}`}
+                {status}
               </p>
             </section>
             {failure === undefined ? null : (

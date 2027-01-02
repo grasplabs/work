@@ -47,6 +47,7 @@ import { Fragment, useState } from "react";
 import { useCoreRead, useHeldCoreRead } from "../apps/use-core-read.ts";
 import { changeThenRefresh } from "../core/change-then-refresh.ts";
 import type { Session } from "../core/core.ts";
+import { fewAtOnce } from "../core/few-at-once.ts";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -332,9 +333,15 @@ const SharePicker = ({
             return ref === undefined ? [] : [ref];
           });
           const done = await change(async (api) => {
-            for (const ref of refs) {
-              // oxlint-disable-next-line no-await-in-loop -- one share at a time, in the order picked
+            const share = async (ref: SubjectMemberRef) =>
               await api.add(subject.id, { ...ref, role });
+            if (subject.kind === "app") {
+              await fewAtOnce(refs, share);
+              return;
+            }
+            for (const ref of refs) {
+              // oxlint-disable-next-line no-await-in-loop -- each share of a workflow is checked against the one before
+              await share(ref);
             }
           });
           if (!done) {
