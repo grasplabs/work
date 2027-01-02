@@ -23,7 +23,7 @@ export interface Brush {
   ) => void;
   /** How long the shutter stays open now, and at how many moments of that they are painted. */
   shutter: () => { moments: number; smear: number };
-  /** Paints one as it stands now, on `out`. `unit`: how many pixels one of the stage's units is. `reach`: a share of the usual glow. `sides`: over which share of the picture its light runs out at the sides. */
+  /** Paints one as it stands now, on `out`. `unit`: how many pixels one of the stage's units is. `floor`: its shadow and its light lie on that. `reach`: a share of the usual glow. `sides`: over which share of the picture its light runs out at the sides. */
   paint: (
     out: HTMLCanvasElement,
     soul: Soul,
@@ -32,6 +32,7 @@ export interface Brush {
       height: number;
       unit: number;
       night: number;
+      floor: boolean;
       reach: number;
       sides: number;
     }

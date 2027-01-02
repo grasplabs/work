@@ -470,7 +470,7 @@ export const Route = createFileRoute("/setup")({
     ...(typeof search.connection === "string" && {
       connection: search.connection,
     }),
-    // Why a sign-in a step started didn't finish (onboarding/connection-return.ts).
+    // Why a sign-in a step started didn't finish (connections/connection-return.ts).
     ...(typeof search.connectionError === "string" && {
       connectionError: search.connectionError,
     }),

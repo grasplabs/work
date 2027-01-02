@@ -17,8 +17,8 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, use } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { fieldLabel } from "../components/json-fields.tsx";
 import { ErrorText } from "../errors/error-text.tsx";
+import { humanized } from "../humanized.ts";
 import { FieldParts } from "./field-parts.tsx";
 import { partsOf, withPart } from "./param-values.ts";
 import { PersonPicker } from "./person-field.tsx";
@@ -115,7 +115,7 @@ export const useSampleWords = (): SampleWords => {
   return {
     now: today,
     text: (name) => {
-      const field = fieldLabel(name);
+      const field = humanized(name);
       switch (field.split(" ").at(-1)?.toLowerCase() ?? "") {
         case "message":
         case "question":
@@ -783,7 +783,7 @@ const Parts = ({
         ) {
           return null;
         }
-        const label = fieldLabel(field.name);
+        const label = humanized(field.name);
         const value = (
           // oxlint-disable-next-line no-use-before-define -- the two recurse
           <ValueField
@@ -842,7 +842,7 @@ const Parts = ({
                 });
               }}
             >
-              {fieldLabel(field.name)}
+              {humanized(field.name)}
             </Add>
           ))}
         </div>

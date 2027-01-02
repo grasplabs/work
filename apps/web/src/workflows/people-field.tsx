@@ -1,6 +1,5 @@
 import { decidersPattern, decisionLimits } from "@grasp-os/shared/decisions";
 import { isRecord } from "@grasp-os/shared/json";
-import { Text } from "@grasp-os/ui/components/text";
 import {
   CircleAlertIcon,
   CircleUserIcon,
@@ -25,8 +24,9 @@ import {
   subjectKey,
 } from "../people/people-teams-picker.tsx";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
+import { corners } from "./corners.stylex.ts";
 import { isExpressionNode, parsedExpression } from "./expression-reads.ts";
-import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { AddButton, FieldHead, HeadRow, RemoveButton } from "./field-parts.tsx";
 import { useFocusLanding } from "./focus-landing.ts";
 import { DataPicker } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
@@ -67,7 +67,11 @@ const styles = stylex.create({
     rowGap: space["1"],
     boxSizing: "border-box",
     minWidth: 0,
-    minHeight: size.controlDefault,
+    // A field's height: a finger's on a touch screen, as the fields under it.
+    minHeight: {
+      default: size.controlDefault,
+      [media.pointerCoarse]: size.tapTarget,
+    },
     padding: space["1"],
     paddingInlineEnd: space["3"],
     borderWidth: { default: 0, [media.forcedColors]: 1 },
@@ -81,7 +85,8 @@ const styles = stylex.create({
   // Nobody in it yet: its words start where any field's do.
   bare: { paddingInlineStart: space["3"] },
   chosen: {
-    "--damsko-radius-xl": `calc(${radius["2xl"]} - ${space["4"]})`,
+    // Its well's corner less the room round them, so they run round its middle.
+    "--damsko-radius-xl": `calc(${corners.field} - ${space["1"]})`,
     display: "flex",
     flexWrap: "wrap",
     gap: space["1"],
@@ -101,7 +106,8 @@ const styles = stylex.create({
     maxWidth: "100%",
     borderRadius: radius.xl,
     cornerShape: radius.shape,
-    backgroundColor: colors.muted,
+    // A tint over the panel, as a rule's words are, so it lifts off a dark card too.
+    backgroundColor: colors.accent,
   },
 });
 
@@ -242,11 +248,16 @@ const PeopleChosen = ({
     asked.length === 1 &&
     (typeof first !== "string" || first.startsWith("person:"));
   const add = asked.length === 0 ? t`Choose who decides` : t`Add someone`;
+  // Who may answer, behind the mark beside its name: once someone is asked.
+  let who: string | undefined;
+  if (asked.length > 0) {
+    who = onePerson
+      ? t`They can't answer their own request.`
+      : t`The first answer counts. People can't answer their own request.`;
+  }
   return (
     <div ref={shown} tabIndex={-1} {...stylex.props(styles.stack)}>
-      <Text as="div" size="sm" weight="medium">
-        {label}
-      </Text>
+      <HeadRow head={<FieldHead info={who} label={label} />} />
       <div {...stylex.props(styles.box, asked.length === 0 && styles.bare)}>
         {asked.length === 0 ? null : (
           <ul aria-label={label} {...stylex.props(styles.chosen)}>
@@ -268,6 +279,7 @@ const PeopleChosen = ({
                         aria-label={t`Change ${name}`}
                         disabled={locked}
                         icon={icon}
+                        inWell
                       >
                         {name}
                       </Word>
@@ -326,13 +338,6 @@ const PeopleChosen = ({
         }
         retry={names?.again}
       />
-      {asked.length === 0 ? null : (
-        <Text color="muted" size="sm">
-          {onePerson
-            ? t`They can't answer a run that is for them.`
-            : t`The first answer decides. Whoever a run is for can't answer it.`}
-        </Text>
-      )}
     </div>
   );
 };

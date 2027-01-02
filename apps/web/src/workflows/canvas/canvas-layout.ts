@@ -24,7 +24,9 @@ import { isNamed } from "./step-words.ts";
 // the ways stacked one under the other; the steps after the branching step
 // start a new block to the right of all its ways, and every way that goes
 // on is joined into it. A way that stops the run (its last step raises,
-// unguarded: `endsRun`) goes on to nothing.
+// unguarded: `endsRun`) goes on to nothing. A branching step whose every way
+// does, but which its own condition may skip, has one more line on, from its
+// card over its ways: how the run goes on when it is skipped.
 //
 // Every list stands in a box of its own, so no two blocks overlap, and a
 // line runs only through empty ground: one sweep from its port across the
@@ -36,7 +38,7 @@ import { isNamed } from "./step-words.ts";
 
 /** A block's width: three of them stand side by side on a laptop at full size. */
 const STAGE_W = 288;
-/** A block's header, over its cards. */
+/** The header of a way's first block, over its cards: it names the way. A block on no way's name (the first of all, one that goes on after a branch) has none. */
 export const STAGE_HEAD = 36;
 /** Round a block's cards. */
 const STAGE_PAD = 8;
@@ -56,9 +58,11 @@ const WAY_H = 40;
 const OUTCOME_GAP = 8;
 /** The row of a rule, a named path's or the Yes of a branch: a way's, with the rule under its name, as far from the next as their outcomes stand. */
 const PATH_H = ROW_H + OUTCOME_GAP;
-/** A rule's own control on its row: past the line that joins it to its step's mark, and its height. */
+/** A rule's own control on its row: past the line that joins it to its step's mark, and its height, with room over and under its two lines (a path's name, its rule) as a card has round its own. */
 export const PATH_IN = 44;
-const PATH_CONTROL_H = 44;
+const PATH_CONTROL_H = 52;
+/** Where a rule's words start in its control, its 1px border and its padding: where the way none of them leads to (Otherwise) starts its own, under them. */
+export const PATH_WORDS = 19;
 /** What a rule on two lines adds to its control and its row. */
 const RULE_LINE_H = TALL_ROW_H - ROW_H;
 /** What of the row its line on to its port has to itself. */
@@ -69,10 +73,6 @@ const ADD_PATH_H = 44;
 const OUTCOME_W = 240;
 /** Between a choice and outcomes level with its rules: their lines run straight. */
 const DIRECT_GAP = 40;
-/** What opens what the workflow gives back, by what starts it, where no way comes to the End. */
-const GIVES_W = 168;
-const GIVES_H = 32;
-const GIVES_GAP = 4;
 /** The row that adds a step, at the foot of a block, while the canvas edits. */
 const ADD_H = 32;
 /** How wide a line's sweep from one level to another is: a steep one wider, so it turns as gently. */
@@ -81,9 +81,6 @@ const SWEEP_MOST = 96;
 const SWEEP_PER_CLIMB = 0.6;
 /** The gap with no steps yet, with room for what adds the first. */
 const FIRST_GAP_X = 248;
-const FIRST_GAP_Y = 108;
-/** Down from what starts it to the first block, where it stands over it. */
-const DOWN_GAP_Y = 48;
 /** Room past a way that ends in a branch, for the `+` that adds a step after it. */
 const AFTER_ROOM = 40;
 /** The mark a loop's steps end in, which goes on to the next item. */
@@ -188,14 +185,9 @@ export interface PlacedLoop extends Box {
   step: string;
 }
 
-/**
- * Where the run ends, at the far right: every way that goes on joins it.
- * `apart` where none does: it stands by what starts it, for what the
- * workflow gives back.
- */
+/** Where the run ends, at the far right: every way that goes on joins it. */
 export interface PlacedEnd extends Box {
   port: { x: number; y: number };
-  apart: boolean;
 }
 
 /** A line between two blocks, as an SVG path from a port to the left edge of a block. */
@@ -207,7 +199,7 @@ export interface PlacedLine {
   /** The block it leaves and what it enters: a block (its first step's ID), or a card of its own (`START_ID`, `END_ID`) or a loop's end (`PlacedLoop`). */
   from: string;
   to: string;
-  /** The way it leaves by, as its row's ID; null from a block that doesn't branch. */
+  /** The way it leaves by, as its row's ID; null from a block that doesn't branch, or past a step its own condition skips. */
   way: string | null;
 }
 
@@ -233,8 +225,8 @@ export interface PlacedGap extends Box {
 export interface CanvasLayout {
   /** What starts it, at the far left, a card as the End is. */
   start: Box & { id: string };
-  /** Where it ends, at the far right. */
-  end: PlacedEnd;
+  /** Where it ends, at the far right; none where every way stops before it (each at a Finish step, which says what it returns). */
+  end: PlacedEnd | undefined;
   /** Every block of steps, in reading order. */
   stages: PlacedStage[];
   /** Every step's card, in reading order. */
@@ -262,8 +254,6 @@ export interface LayoutOptions {
   adding?: boolean;
   /** Whether a step that goes by a rule keeps room for a row that adds a path. */
   pathing?: boolean;
-  /** Whether what starts it stands over what it goes on to, rather than before it: for a narrow frame, or one that then shows it all. */
-  stacked?: boolean;
   /** The steps whose cards say two lines, by ID, and the rules that take two, by what opens them (`ruleKey`). */
   tall?: ReadonlySet<string>;
 }
@@ -300,6 +290,8 @@ interface Way {
   scope: DiagramScope | null;
   tasks: readonly DiagramTask[];
   list: StepListAt | null;
+  /** It passes the step, which its own condition skips: no row of the card shows it. */
+  skips?: boolean;
 }
 
 /** The way a step may take that it need hold no list for, by its kind. */
@@ -382,6 +374,15 @@ const waysOf = (task: DiagramTask): Way[] => {
   );
 };
 
+/** Whether `task` branches and every way of it ends the run. */
+const endsEveryWay = (task: DiagramTask): boolean =>
+  branches(task) &&
+  waysOf(task).every(
+    ({ scope, tasks }) =>
+      // oxlint-disable-next-line no-use-before-define -- steps nest in ways
+      scope?.kind !== "each" && tasks.some(endsRun)
+  );
+
 /**
  * Whether a step ends the run where it stands: it raises or finishes it, or branches and
  * every way of it ends the run, and nothing decides at run time whether it
@@ -390,12 +391,22 @@ const waysOf = (task: DiagramTask): Way[] => {
  */
 export const endsRun = (task: DiagramTask): boolean =>
   !task.guarded &&
-  (task.kind === "raise" ||
-    task.kind === "end" ||
-    (branches(task) &&
-      waysOf(task).every(
-        ({ scope, tasks }) => scope?.kind !== "each" && tasks.some(endsRun)
-      )));
+  (task.kind === "raise" || task.kind === "end" || endsEveryWay(task));
+
+/** The way past `task`, for a step its own condition may skip and none of whose ways goes on. */
+const skipOf = (task: DiagramTask): Way[] =>
+  task.guarded && endsEveryWay(task)
+    ? [
+        {
+          id: `${task.id}/skip`,
+          rule: null,
+          scope: null,
+          tasks: [],
+          list: null,
+          skips: true,
+        },
+      ]
+    : [];
 
 /** How tall a step's card stands, without its ways. */
 const rowHeight = (task: DiagramTask, tall: boolean): number =>
@@ -550,103 +561,52 @@ export const END_ID = "__end__";
 /** The card of what starts it, and the End's: as wide as the longest way a workflow starts takes, in any language. */
 const EDGE_W = 256;
 const EDGE_H = ROW_H;
-/** What a drawing with steps takes less across, and more down, with what starts it over them rather than before them. */
-export const stackedSaves = {
-  across: EDGE_W + GAP_X,
-  down: -(EDGE_H + DOWN_GAP_Y),
-} as const;
 /** The strip between two cards that takes a step between them. */
 const GAP_H = 12;
 
-/** What starts it: level with the card of the `first` step beside it, or over the middle of its block. */
+/**
+ * Where the line into a block of steps from `first` enters it, down from
+ * its place: the first block of a way (`headed`) by its header, which
+ * names the way; any other level with the middle of its first card, a
+ * branching one's own row, not its ways'. Cards stand under a header's room
+ * either way, so a block's ways stand level with them, header or none: a
+ * block with none has only the room round its cards over them.
+ */
+const entryOf = (
+  first: DiagramTask,
+  headed: boolean,
+  tall: ReadonlySet<string> | undefined
+): number =>
+  headed
+    ? STAGE_HEAD / 2
+    : STAGE_HEAD + rowHeight(first, tall?.has(first.id) === true) / 2;
+
+/** What starts it: level with the card of the `first` step beside it. */
 const startOf = (
   first: DiagramTask | undefined,
-  stacked: boolean,
   tall: ReadonlySet<string> | undefined
 ): CanvasLayout["start"] => {
   const size = { id: START_ID, width: EDGE_W, height: EDGE_H };
-  if (stacked) {
-    return { ...size, x: (STAGE_W - EDGE_W) / 2, y: 0 };
-  }
-  const middle =
-    first === undefined
-      ? EDGE_H / 2
-      : STAGE_HEAD + rowHeight(first, tall?.has(first.id) === true) / 2;
+  const middle = first === undefined ? EDGE_H / 2 : entryOf(first, false, tall);
   return { ...size, x: 0, y: middle - EDGE_H / 2 };
 };
 
-/** The End where every way stops before it: by what starts it, under it or, with the line down from there, beside it. */
-const givesBy = (start: Box, stacked: boolean): PlacedEnd => {
-  const [x, y]: Point = stacked
-    ? [start.x + EDGE_W + GIVES_GAP, start.y + (EDGE_H - GIVES_H) / 2]
-    : [start.x, start.y + EDGE_H + GIVES_GAP];
-  return {
-    x,
-    y,
-    width: GIVES_W,
-    height: GIVES_H,
-    port: { x, y: y + GIVES_H / 2 },
-    apart: true,
-  };
-};
-
-/** In a narrow frame, the one line straight down from what starts it to `to`, whose top stands at `y`. */
-const downTo = (
-  to: string,
-  start: CanvasLayout["start"],
-  y: number
-): {
-  line: PlacedLine;
-  port: CanvasLayout["ports"][number];
-  insert: PlacedInsert;
-} => {
-  const x = STAGE_W / 2;
-  const id = `${start.id}>${to}`;
-  return {
-    line: {
-      id,
-      d: `M ${say([x, start.height])} L ${say([x, y - ARROW_STOP])}`,
-      bypass: false,
-      from: start.id,
-      to,
-      way: null,
-    },
-    port: { id, x, y: start.height },
-    insert: {
-      id: `>${to}`,
-      x,
-      y: (start.height + y) / 2,
-      at: { ...topSteps, index: 0 },
-      lines: [id],
-    },
-  };
-};
-
-/**
- * The End: past everything (`edge`) with its middle at `level`; or, with no
- * steps in a narrow frame, under what starts it (`under`).
- */
+/** The End: past everything (`edge`) with its middle at `level`. */
 const endOf = ({
   blank,
   adding,
-  under,
   edge,
   level,
   gap,
 }: {
   blank: boolean;
   adding: boolean;
-  under: number | undefined;
   edge: number;
   level: number;
   /** The room for the lines that enter it. */
   gap: number;
 }): PlacedEnd => {
-  const size = { width: EDGE_W, height: EDGE_H, apart: false };
-  if (under !== undefined) {
-    const x = STAGE_W / 2;
-    return { ...size, x: x - EDGE_W / 2, y: under, port: { x, y: under } };
-  }
+  const size = { width: EDGE_W, height: EDGE_H };
   const x = edge + (blank && adding ? FIRST_GAP_X : gap);
   return { ...size, x, y: level - EDGE_H / 2, port: { x, y: level } };
 };
@@ -658,11 +618,11 @@ const endOf = ({
  */
 const laidOut = (
   diagram: WorkflowDiagram,
-  { adding = false, pathing = false, stacked = false, tall }: LayoutOptions,
+  { adding = false, pathing = false, tall }: LayoutOptions,
   levels: Map<string, number>
 ): CanvasLayout => {
   const [first] = diagram.tasks;
-  const start = startOf(first, stacked, tall);
+  const start = startOf(first, tall);
   const startLevel = start.y + EDGE_H / 2;
   const stages: PlacedStage[] = [];
   const cards: PlacedCard[] = [];
@@ -845,6 +805,12 @@ const laidOut = (
     const rowX = x + pad;
     const rowW = width - pad * 2;
     let cursor = y + (isBare ? 0 : STAGE_HEAD);
+    // No header where no way is named: its frame starts the room round its
+    // cards over the first.
+    const frameTop =
+      isBare || (way !== null && before === null)
+        ? y
+        : y + STAGE_HEAD - STAGE_PAD;
     let tail: Point = [right, cursor];
     // Nothing is added past one that ends the run: it would never run.
     const end = tasks.findIndex(endsRun);
@@ -913,9 +879,9 @@ const laidOut = (
       way,
       before,
       x,
-      y,
+      y: frameTop,
       width,
-      height: bottom - y,
+      height: bottom - frameTop,
       last: last.id,
       isBare,
     });
@@ -958,7 +924,7 @@ const laidOut = (
     const { besides } = fan;
     const isLevel = isDirect(
       last,
-      ways.map(({ way }) => way)
+      ways.flatMap(({ way }) => (way.skips === true ? [] : way))
     );
     const across = isLevel ? DIRECT_GAP - LEAD : fan.across;
     const x = edge + across + LEAD;
@@ -976,8 +942,9 @@ const laidOut = (
           continue;
         }
         // Through a lane of its own, level with a block's header there; the
-        // last under the others, straight on from its port if that is.
-        let level = top + STAGE_HEAD / 2;
+        // last under the others, straight on from its port if that is. Past
+        // outcomes level with their rows, one over them is straight on too.
+        let level = isLevel ? port[1] : top + STAGE_HEAD / 2;
         if (index > 0 && index === ways.length - 1) {
           const least = top - GAP_Y + CLEAR;
           level = port[1] >= least ? port[1] : Math.max(least, port[1] + DIP);
@@ -989,7 +956,7 @@ const laidOut = (
           lane: [x - LEAD, level],
           shift,
           from,
-          way: id,
+          way: way.skips === true ? null : id,
           bypass: true,
           own: [],
         });
@@ -1059,16 +1026,18 @@ const laidOut = (
     // Once a step ends the run, nothing in the list goes on from there: what
     // follows stays drawn, to put right, with no line to it or from it.
     let past = false;
-    for (const block of blocksOf(tasks)) {
+    const blocks = blocksOf(tasks);
+    /** Where the line into the block from `index` in the list enters it, `head` its first step. */
+    const enters = (head: DiagramTask, at: number): number =>
+      middle ?? entryOf(head, way !== null && at === 0, tall);
+    for (const [order, block] of blocks.entries()) {
       const [head, ...rest] = block;
       if (head === undefined) {
         continue;
       }
-      // What starts it goes on to the first step itself, any other line to
-      // the block by its header, which says whose way it is on.
-      const isFirst = way === null && index === 0;
-      const entry = isFirst ? startLevel : (middle ?? STAGE_HEAD / 2);
-      join(exits, [left, y + entry], edge, {
+      // A way's first block is entered by its header, which says whose way
+      // it is on; any other by the middle of its first card.
+      join(exits, [left, y + enters(head, index)], edge, {
         at: { ...owner, index },
         to: head.id,
       });
@@ -1084,7 +1053,11 @@ const laidOut = (
       edge = placed.right;
       const last = rest.at(-1) ?? head;
       if (branches(last)) {
-        const laid = stack(last, placed.ways, edge, y, head.id);
+        // Over its ways, as its card's own port is over theirs.
+        const skip = past
+          ? []
+          : skipOf(last).map((each) => ({ way: each, port: placed.tail }));
+        const laid = stack(last, [...skip, ...placed.ways], edge, y, head.id);
         exits = past ? [] : laid.exits;
         edge = Math.max(edge, laid.right);
         bottom = Math.max(bottom, laid.bottom);
@@ -1108,50 +1081,41 @@ const laidOut = (
           ? []
           : [{ port: placed.tail, from: head.id, way: null, own: [] }];
       }
-      left = edge + gapFor(levelsOf(exits), y + STAGE_HEAD / 2);
+      const next = blocks[order + 1]?.[0];
+      if (next !== undefined) {
+        left = edge + gapFor(levelsOf(exits), y + enters(next, index));
+      }
     }
     return { exits, right: edge, bottom };
   };
 
   const blank = first === undefined;
-  /** Where what it goes on to begins, in a narrow frame: under it. */
-  const under = start.height + (blank ? FIRST_GAP_Y : DOWN_GAP_Y);
-  const top = stacked && !blank ? under : 0;
   const laid = list(
     diagram.tasks,
-    stacked ? 0 : EDGE_W + GAP_X,
-    top,
-    stacked
-      ? []
-      : [{ port: [EDGE_W, startLevel], from: START_ID, way: null, own: [] }],
+    EDGE_W + GAP_X,
+    0,
+    [{ port: [EDGE_W, startLevel], from: START_ID, way: null, own: [] }],
     topSteps,
     { way: null, middle: undefined }
   );
-  if (stacked) {
-    const { line, port, insert } = downTo(first?.id ?? END_ID, start, under);
-    lines.push(line);
-    ports.push(port);
-    inserts.push(insert);
-  }
   const edge = Math.max(EDGE_W, laid.right);
   // Level with the first way into it, which goes straight on: the others join
   // that from under it. A block's header where every way stops before it.
   const entering = levelsOf(laid.exits);
-  const level =
-    entering.length === 0 ? top + STAGE_HEAD / 2 : Math.min(...entering);
-  // Every way stops before it.
-  const isApart = !blank && laid.exits.length === 0;
-  const end = isApart
-    ? givesBy(start, stacked)
-    : endOf({
-        blank,
-        adding,
-        under: stacked && blank ? under : undefined,
-        edge,
-        level,
-        gap: gapFor(entering, level),
-      });
-  if (!isApart && (!stacked || !blank)) {
+  const level = entering.length === 0 ? STAGE_HEAD / 2 : Math.min(...entering);
+  // None where every way stops before it.
+  const end =
+    !blank && laid.exits.length === 0
+      ? undefined
+      : endOf({
+          blank,
+          adding,
+          edge,
+          level,
+          gap: gapFor(entering, level),
+        });
+  const ends = [end].filter((each) => each !== undefined);
+  if (end !== undefined) {
     join(laid.exits, [end.port.x, end.port.y], edge, {
       at: { ...topSteps, index: diagram.tasks.length },
       to: END_ID,
@@ -1174,9 +1138,17 @@ const laidOut = (
     ports,
     bounds: {
       left: 0,
-      top: Math.min(0, end.y),
-      right: Math.max(STAGE_W, laid.right, end.x + end.width),
-      bottom: Math.max(start.y + EDGE_H, laid.bottom, end.y + end.height),
+      top: Math.min(0, ...ends.map(({ y }) => y)),
+      right: Math.max(
+        STAGE_W,
+        laid.right,
+        ...ends.map(({ x, width }) => x + width)
+      ),
+      bottom: Math.max(
+        start.y + EDGE_H,
+        laid.bottom,
+        ...ends.map(({ y, height }) => y + height)
+      ),
     },
   };
 };

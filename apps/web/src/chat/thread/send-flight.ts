@@ -8,7 +8,8 @@ import { useLayoutEffect, useRef } from "react";
 // empty. A copy over the page, not the bubble itself: the thread scrolls
 // at the same time, and a row of it is cut to its own box. Where the
 // bubble is read again each frame, so the two meet wherever the thread
-// has scrolled to by then. None with reduced motion.
+// has scrolled to by then. None with reduced motion, nor into a thread that
+// is out of reach.
 
 /** How long the bubble takes to draw in to its words; it rises a little longer. */
 const drawIn = durations.mark;
@@ -72,6 +73,8 @@ const fly = (log: HTMLElement, id: string): void => {
     willChange: "transform, width, height",
     color: look.color,
     backgroundColor: look.backgroundColor,
+    // A Soul chat's bubble is filled by one, in a colour its row gives it.
+    backgroundImage: look.backgroundImage,
     font: look.font,
   });
   copy.setAttribute("aria-hidden", "true");
@@ -83,7 +86,8 @@ const fly = (log: HTMLElement, id: string): void => {
   });
   words.append(...copy.childNodes);
   copy.append(words);
-  document.body.append(copy);
+  // What lies over the page, such as an open document, is over its body too.
+  (log.closest("dialog") ?? document.body).append(copy);
   const began = performance.now();
   let frame = 0;
   let hidden: HTMLElement | null = null;
@@ -142,6 +146,8 @@ export const useSendFlight = (logId: string, id: string | undefined): void => {
       same ||
       id === undefined ||
       log === null ||
+      // Out of sight: folded, or its page under an open document.
+      log.closest("[inert]") !== null ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       return;

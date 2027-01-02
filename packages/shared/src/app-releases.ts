@@ -18,13 +18,12 @@ import { releaseArtifacts } from "./packages.ts";
 // host's own record of its hash.
 
 /**
- * The format of `AppVersionManifest`, of the check evidence it names and of
- * the contracts it seals (runtime's `contractsFormatVersion`, which
- * changes with it). A release sealed in another format is refused as such
- * (`version.outdated`), sealing it again included, since its manifest is
- * stored for good: a new version replaces it, and none is read as this.
+ * The format of an App's manifest, check evidence and sealed runtime.
+ * Format 14 requires the sealed SDK to throw `KnownError` instead of
+ * `AppError`. Earlier releases are refused with `version.outdated` and
+ * must be published again. The contracts format is unchanged.
  */
-export const releaseFormatVersion = 13;
+export const releaseFormatVersion = 14;
 
 /** One artifact of a release: its path, and its bytes by their hash. */
 export const releaseArtifactSchema = z.strictObject({

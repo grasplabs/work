@@ -75,18 +75,23 @@ const untilDone = (step: (now: number) => boolean) => {
   };
 };
 
+/** Whether it can be over: one that is awaited is not before its first word. */
+const begun = (text: string, awaited: boolean) => !awaited || text !== "";
+
 /**
  * The text of an answer still being written, let out a word at a time: one each BEAT, and quicker
  * while more waits than that lets out, so all that waits is out within about CATCH_UP. On a
  * device too slow to draw them so (LATE), the words due come together, and the page rests as long
  * as they took to draw before the next. Once the stream ends, the words left go on the same way, so
  * the end never lands as a lump of its own. All of it shows at once with reduced motion, and once
- * `cut` (stopped, or failed). Nothing runs while it has caught up.
+ * `cut` (stopped, or failed). Nothing runs while it has caught up. An answer that was `awaited`
+ * begins at its first word however much of it comes at once, and also where it comes whole.
  */
 export const useWordBeat = (
   text: string,
   streaming: boolean,
-  cut: boolean
+  cut: boolean,
+  awaited = false
 ): {
   /** As much of the text as is out. */
   shown: string;
@@ -97,10 +102,12 @@ export const useWordBeat = (
 } => {
   const reduced = useReducedMotion();
   const [at, setAt] = useState(() =>
-    streaming && beatsOf(text, 0, false).length <= NEWS ? 0 : text.length
+    awaited || (streaming && beatsOf(text, 0, false).length <= NEWS)
+      ? 0
+      : text.length
   );
   // Seen being written: its last words are let out, and come into focus, as the others did.
-  const [seen, setSeen] = useState(streaming);
+  const [seen, setSeen] = useState(streaming || awaited);
   if (streaming && !seen) {
     setSeen(true);
   }
@@ -205,7 +212,7 @@ export const useWordBeat = (
     });
   }, [at, behind, streaming, text]);
   // All of it is out: once its last words have come into focus, it is an answer like any other.
-  const over = seen && !streaming && !behind;
+  const over = seen && !streaming && !behind && begun(text, awaited);
   useEffect(() => {
     if (!over) {
       return nothing;

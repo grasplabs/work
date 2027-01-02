@@ -19,8 +19,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentType, ReactNode } from "react";
 
-import { fieldLabel } from "../components/json-fields.tsx";
+import { CutLine } from "../drafts/cut-line.tsx";
 import { formatList } from "../format.ts";
+import { humanized } from "../humanized.ts";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
 import { kindIconOf, Mark, toneOf } from "./canvas/step-mark.tsx";
 import { stepName } from "./canvas/step-words.ts";
@@ -83,6 +84,8 @@ const styles = stylex.create({
     gap: space["3"],
     minWidth: 0,
   },
+  // What holds a line that is cut to its room.
+  cut: { minWidth: 0 },
   names: { display: "grid", flexGrow: 1, flexBasis: 0, minWidth: 0 },
   fields: { display: "grid", rowGap: space["3"], paddingBlock: space["2"] },
 });
@@ -219,7 +222,7 @@ const useGlance = (people: PeopleAndTeams | null) => {
       line = fields
         .flatMap(([name, held]) => {
           const said = words(held);
-          return said === "" ? [] : [`${fieldLabel(name)}: ${said}`];
+          return said === "" ? [] : [`${humanized(name)}: ${said}`];
         })
         .join(" · ");
     }
@@ -243,12 +246,18 @@ const usePartName = () => {
 /** A name, and a line about it. */
 const Named = ({ name, line }: { name: string; line?: string | undefined }) => (
   <span {...stylex.props(styles.names)}>
-    <Text as="span" color="default" size="sm" truncate weight="medium">
-      {name}
+    <Text
+      as="span"
+      color="default"
+      size="sm"
+      style={styles.cut}
+      weight="medium"
+    >
+      <CutLine>{name}</CutLine>
     </Text>
     {line === undefined ? null : (
-      <Text as="span" color="muted" size="xs" truncate>
-        {line}
+      <Text as="span" color="muted" size="xs" style={styles.cut}>
+        <CutLine>{line}</CutLine>
       </Text>
     )}
   </span>
@@ -534,7 +543,7 @@ export const ShortValue = ({ value }: { value: unknown }) =>
     <KeyValueList
       items={Object.entries(value).map(([name, held]) => ({
         id: name,
-        label: fieldLabel(name),
+        label: humanized(name),
         value: <ResultValue value={held} />,
       }))}
       orientation="horizontal"
@@ -650,13 +659,15 @@ const SummedRow = ({
   onShow: (shown: boolean) => void;
   children: ReactNode;
 }) => (
-  <Collapsible onOpenChange={onShow} open={shown}>
+  // Plain words that open, as a line of the window's own: no fill strip
+  // across it while it is open or pointed at.
+  <Collapsible onOpenChange={onShow} open={shown} variant="plain">
     <CollapsibleTrigger weight={shown ? "medium" : "normal"}>
       <span {...stylex.props(styles.summed)}>
         <span {...stylex.props(styles.whole)}>{label}</span>
         {shown ? null : (
-          <Text as="span" color="muted" size="sm" truncate>
-            {line}
+          <Text as="span" color="muted" size="sm" style={styles.cut}>
+            <CutLine>{line}</CutLine>
           </Text>
         )}
       </span>
@@ -704,7 +715,7 @@ export const SampleAnswers = ({
   const { t } = useLingui();
   const glance = useGlance(list.people);
   const { parts, drafts } = list;
-  const label = t`Uses fixed sample answers`;
+  const label = t`Sample answers`;
   const lines = parts.flatMap((part) =>
     part.step === undefined || isCertain(tasks, part.step)
       ? (glance(part, drafts[part.key] ?? "") ?? [])

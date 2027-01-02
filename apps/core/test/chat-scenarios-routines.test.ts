@@ -58,6 +58,7 @@ import {
   settled,
   startChat,
   suspend,
+  voiceOf,
   wakeChat,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
@@ -156,14 +157,6 @@ const offered = (request: { body: unknown } | undefined): string[] =>
     .object({ tools: z.array(z.object({ name: z.string() })) })
     .parse(request?.body)
     .tools.map(({ name }) => name);
-
-/** The `<style>` section a request to the model carries. */
-const styleOf = (request: { body: unknown } | undefined): string | undefined =>
-  /<style>.*?<\/style>/u.exec(
-    JSON.stringify(
-      z.object({ system: z.unknown() }).parse(request?.body).system
-    )
-  )?.[0];
 
 /** Until `person`'s Home says one thing of their routines. */
 const told = async (person: Person) =>
@@ -1578,10 +1571,25 @@ describe("a routine", slow, () => {
       away: false,
       there: false,
     });
-    // The routine run keeps the general style; the person's follow-up switches
-    // back to the Soul's voice.
-    expect(styleOf(provider.requests[0])).toContain("sharp colleague");
-    expect(styleOf(provider.requests[asked])).toContain("warm colleague");
+    // With nobody there, it keeps to what every answer does. The person's
+    // follow-up is talked with, in the Soul's voice.
+    expect({
+      run: voiceOf(provider.requests[0]),
+      followUp: voiceOf(provider.requests[asked]),
+    }).toStrictEqual({
+      run: {
+        voice: "sharp",
+        honest: true,
+        talks: false,
+        starts: "question",
+      },
+      followUp: {
+        voice: "warm",
+        honest: true,
+        talks: true,
+        starts: "message",
+      },
+    });
   });
 
   it("counts the files a Soul it asked read: both stop at 5 dollars, and no file is read after", async () => {
@@ -2033,7 +2041,16 @@ const proposed = {
   time: said.time,
 };
 const proposes = (change: Record<string, unknown> = {}) =>
-  toolStep("proposeRoutine", { act: "make", ...proposed, ...change });
+  toolStep("proposeRoutine", {
+    act: "make",
+    ...proposed,
+    ...change,
+  });
+/** As the model finds its ID: in the person's list, so the chat has read every brief they have. */
+const listsAndChanges = (id: string, change: Record<string, unknown>) => [
+  toolStep("listRoutines", {}),
+  toolStep("proposeRoutine", { act: "change", id, ...change }),
+];
 
 /** A Soul `name` of `owner`'s, which `backup` is the backup of. */
 const soulOf = async (owner: Person, name = "Finn", backup?: Person) =>
@@ -2360,7 +2377,7 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     expect(words.typed).not.toContain("Highland");
   });
 
-  it("may search for what an approved brief names on its first run in the chat, not after a no and not for untyped identifiers", async () => {
+  it("may search for what an approved brief names in the same answer, not after a no or a yes to another hour, and not for untyped identifiers", async () => {
     const ann = await member(idp);
     await addSource(env, {
       source: { producer: "upload", id: crypto.randomUUID() },
@@ -2374,44 +2391,64 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
       CONNECT: testBinding("SEARCH_CONNECT"),
     });
     try {
-      const { asks } = await askedSoul(ann);
+      const { teammateId, asks } = await askedSoul(ann);
       const task =
         "Each morning you get what Highland launched.\n\nLook at: Highland and AC-98231.";
-      await fakeProvider(
-        proposes({ task }),
-        toolStep("webSearch", { queries: ["Highland launch news"] }),
-        toolStep("webSearch", { queries: ["AC-98231 status"] }),
-        says("Done.")
-      );
-      const approved = await asks("Follow our competitors every day at eight.");
-      const { id: yesId } = await approved.proposal();
-      await approved.answers(yesId, true);
-      await approved.said("Done.");
-      const approvedResults = await approved.results();
-      const yesSearches = approvedResults.filter(
-        ({ tool }) => tool === "webSearch"
-      );
-
-      await fakeProvider(
-        proposes({ task }),
-        toolStep("webSearch", { queries: ["Highland launch news"] }),
-        says("Left it.")
-      );
-      const declined = await asks("Follow our competitors every day at eight.");
-      const { id: noId } = await declined.proposal();
-      await declined.answers(noId, false);
-      await declined.said("Left it.");
-      const declinedResults = await declined.results();
-      const noSearches = declinedResults.filter(
-        ({ tool }) => tool === "webSearch"
-      );
+      /** Which searches were refused, in the answer that went on once its person said `yes` or no to `proposal`. */
+      const refused = async (
+        question: string,
+        yes: boolean,
+        ...proposal: ReturnType<typeof toolStep>[]
+      ) => {
+        await fakeProvider(
+          ...proposal,
+          toolStep("webSearch", { queries: ["Highland launch news"] }),
+          toolStep("webSearch", { queries: ["AC-98231 status"] }),
+          says("Done.")
+        );
+        const chat = await asks(question);
+        const { id } = await chat.proposal();
+        await chat.answers(id, yes);
+        await chat.said("Done.");
+        const results = await chat.results();
+        return results
+          .filter(({ tool }) => tool === "webSearch")
+          .map(({ isError }) => isError);
+      };
+      /** One they have, whose brief is `brief`. */
+      const has = async (brief: string) => {
+        const id = crypto.randomUUID();
+        await ann.api.teammates.routines.save({
+          ...said,
+          id,
+          teammateId,
+          task: brief,
+        });
+        return id;
+      };
+      const follows = await has(task);
+      const sumsUp = await has("Each morning you get the news.");
+      const wish = "Follow our competitors every day at eight.";
 
       expect({
-        yes: yesSearches.map(({ isError }) => isError),
-        no: noSearches.map(({ isError }) => isError),
+        made: await refused(wish, true, proposes({ task })),
+        declined: await refused(wish, false, proposes({ task })),
+        // Its card shows the new hour alone, so the yes is to that alone.
+        anotherHour: await refused(
+          "Make it half past nine, and do it now.",
+          true,
+          ...listsAndChanges(follows, { time: "09:30" })
+        ),
+        anotherBrief: await refused(
+          "Follow our competitors in it too, and do it now.",
+          true,
+          ...listsAndChanges(sumsUp, { task })
+        ),
       }).toStrictEqual({
-        yes: [false, true],
-        no: [true],
+        made: [false, true],
+        declined: [true, true],
+        anotherHour: [true, true],
+        anotherBrief: [false, true],
       });
     } finally {
       await restore();

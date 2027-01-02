@@ -103,8 +103,8 @@ const kindsOf = (trigger: string) =>
 
 const CLOSING = ":is([data-ending-style])";
 const BELOW = ":is([data-side=bottom])";
-// The box's own corner: how far the panel reaches down behind its curve.
-const CORNER = radius.promptInputRadius;
+// The box's own corner, half its row: how far the panel reaches down behind its curve.
+const CORNER = `calc(${space["2"]} + ${size.controlXs} / 2)`;
 
 // Up from the box's top edge, a hair past the panel's height, and back.
 const rise = stylex.keyframes({

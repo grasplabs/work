@@ -177,8 +177,8 @@ describe("decisions", { timeout: 60_000 }, () => {
     const laterRun = await startedBy(people.builder, first.workflow.id);
     const later = await decisionOf(decider, laterRun);
     const idsOf = async (workflow?: string, run?: string) => {
-      const waiting = await decider.api.decisions.waiting(workflow, run);
-      return waiting.map(({ id }) => id).toSorted();
+      const { items } = await decider.api.decisions.waiting(workflow, run);
+      return items.map(({ id }) => id).toSorted();
     };
     // Asked by both, though neither opens for them: their inbox has both,
     // and a workflow's page, which they can't open, gives them nothing.
@@ -212,7 +212,7 @@ describe("decisions", { timeout: 60_000 }, () => {
       laterRun: [later],
       anotherWorkflows: [],
       stillUnshared: "workflow.resource_unavailable",
-      builder: [],
+      builder: { items: [], next: null, total: 0 },
     });
   });
 

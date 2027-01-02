@@ -273,7 +273,7 @@ export const AfterAnswer = ({
     return isRead || branched || onBranch === undefined ? null : (
       <div {...stylex.props(styles.section)}>
         <div {...stylex.props(styles.sectionHead)}>
-          <Text as="div" size="sm" weight="medium">
+          <Text as="div" color="default" size="sm" weight="medium">
             {t({ message: "What happens next", context: "a person's answer" })}
           </Text>
           <BranchButton locked={locked} onBranch={onBranch} timed={timed} />
@@ -316,10 +316,10 @@ export const AfterAnswer = ({
     <Alert appearance="subtle" variant="warning">
       <AlertDescription>
         {count === 0
-          ? t`The workflow may continue without a yes.`
+          ? t`The workflow continues even if it isn't approved.`
           : plural(count, {
-              one: `“${name}” may run without a yes.`,
-              other: "# later steps may run without a yes.",
+              one: `“${name}” runs even if it isn't approved.`,
+              other: "# later steps run even if it isn't approved.",
             })}
         {outside.length === 0 ? null : (
           <div>{t`Running later steps only after a yes could leave ${others} without data.`}</div>
@@ -333,14 +333,17 @@ export const AfterAnswer = ({
 /** Where each answer goes, a row that opens: settled, so out of the way; and a way of its own for no reply, which goes with a refusal till then. */
 export const AnswerWays = ({
   ways,
+  last,
   locked,
   onPartNoReply,
-}: Pick<After, "ways"> & Pick<FormState, "locked" | "onPartNoReply">) => {
+}: Pick<After, "ways"> &
+  Pick<FormState, "locked" | "onPartNoReply"> & { last: boolean }) => {
   const { t } = useLingui();
   const count = ways.length;
   return count === 0 ? null : (
     <PanelRow
       label={t({ message: "What happens next", context: "a person's answer" })}
+      last={last}
       summary={plural(count, { one: "# path", other: "# paths" })}
     >
       <div {...stylex.props(styles.section)}>

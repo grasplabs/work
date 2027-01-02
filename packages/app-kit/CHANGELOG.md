@@ -13,10 +13,18 @@ A change of behaviour alone needs an entry too, with the hash of the entry below
 
 ## Load more waits for a list's cached records, then loads
 
-Surface: 1b1c219ba1960a80
+Surface: 5600ace3e4c263db
 
 - Existing pages need no edits.
 - Behaviour: `loadMore` called while a list shows its cached records (opened again within half a minute, or reconnecting) adds one page once the server confirms the last of them. Before, it waited and loaded nothing. A call made while another still waits or loads joins it and adds no page of its own, as before.
+
+## Server functions throw KnownError
+
+Surface: 5600ace3e4c263db
+
+- `import { AppError } from "@grasp-os/sdk/app"` → `import { KnownError } from "@grasp-os/sdk/app"`.
+- `throw new AppError(code, message, details)` → `throw new KnownError(code, message, details)`. Update `instanceof AppError` → `instanceof KnownError` too.
+- Behaviour: `error.name` is now `"KnownError"`.
 
 ## The SDK's own type files are in folders
 

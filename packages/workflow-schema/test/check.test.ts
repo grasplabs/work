@@ -623,7 +623,7 @@ describe("checking a workflow", () => {
     ).toStrictEqual({ "/steps/5/error/code": "workflow.invalid_name" });
   });
 
-  it("refuses a raise whose error `AppError` can't build, at the part that can't be", () => {
+  it("refuses a raise whose error `KnownError` can't build, at the part that can't be", () => {
     expect({
       // 250 emoji: 250 characters the schema counts, 500 code units.
       longest: raising({ message: "\u{1F600}".repeat(250) }),
@@ -1075,7 +1075,9 @@ describe("expressions reaching past the run's data", () => {
     '"constructor" in args',
     "args instanceof args",
     "args.who.__lookupGetter__",
-    "Object.keys(args)",
+    "Object.getPrototypeOf(args)",
+    "Date.now()",
+    "Math.random()",
     "globalThis",
     "this",
     "(() => args)()",

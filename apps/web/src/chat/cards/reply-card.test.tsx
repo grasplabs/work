@@ -70,6 +70,7 @@ const cardTo = (to: string | null): Card => ({
   slots: [],
   notes: [],
   timesUntil: null,
+  mailsRead: [],
   actions: ["dismissDraft", "redraft", "copyDraft"],
   updatedAt: at,
   outside: true,
@@ -244,6 +245,15 @@ const written = async () => {
   }, 10_000);
 };
 
+const saysItWrites = async () => {
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(line()).toContain("Writing the reply");
+  }, 5000);
+};
+
 describe("the reply to a mail pasted in a Soul's chat", () => {
   afterEach(async () => {
     await act(async () => {
@@ -339,15 +349,7 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
       state: "writing",
       body: null,
     });
-    const says = async () => {
-      await vi.waitFor(async () => {
-        await act(async () => {
-          await Promise.resolve();
-        });
-        expect(line()).toContain("Writing the reply");
-      }, 5000);
-    };
-    await says();
+    await saysItWrites();
     const gaps: unknown[] = [];
     const watch = new MutationObserver(() => {
       if (line()?.includes("Writing") !== true && !buttons().includes("Copy")) {
@@ -357,12 +359,12 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     watch.observe(document.body, { childList: true, subtree: true });
     // Core says that the turn is over a moment after its last call.
     await goOn({ messages, running: true });
-    await says();
+    await saysItWrites();
     await goOn({ messages, running: false });
     await vi.waitFor(() => {
       expect(asked.length).toBeGreaterThan(0);
     }, 5000);
-    await says();
+    await saysItWrites();
     expect(draft()).toBeNull();
     expect(document.body.textContent).not.toContain("is writing");
 
@@ -370,8 +372,13 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     await written();
     watch.disconnect();
 
-    // At once, not faded out under the draft, which would push it down; and no moment before with neither.
-    expect({ line: line(), gaps }).toStrictEqual({ line: undefined, gaps: [] });
+    // It fades in the room it has, which stays; and there is no moment before with neither.
+    await vi.waitFor(() => {
+      expect({ line: line(), gaps }).toStrictEqual({
+        line: undefined,
+        gaps: [],
+      });
+    }, 5000);
   });
 
   it("says at that line what it reads, two by name", async () => {
@@ -504,7 +511,9 @@ describe("the reply to a mail pasted in a Soul's chat", () => {
     }, 10_000);
 
     expect(draft()?.textContent).toContain("Ada is writing");
-    expect(line() ?? "").not.toContain("Writing the reply");
+    await vi.waitFor(() => {
+      expect(line() ?? "").not.toContain("Writing the reply");
+    }, 5000);
   });
 
   it("asks whom it goes to before it can be sent, where the mail didn't say", async () => {

@@ -49,6 +49,7 @@ import { audienceOf } from "../audiences.ts";
 import { ChatBindingRecord, sameSubject } from "../binding.ts";
 import { revokeChatPermissions } from "../connections.ts";
 import {
+  connectedNoteOf,
   isAllowedKey,
   isAskedKey,
   isRoutineKey,
@@ -57,6 +58,7 @@ import {
   piTablePrefix,
   secretAnswerPrefix,
 } from "../entries.ts";
+import type { ChatSignIn } from "../entries.ts";
 import { isBareGreeting, isBareGreetingTurn } from "../greetings.ts";
 import type {
   AskKind,
@@ -94,9 +96,11 @@ import {
   chatTeammate,
   helpersIn,
   reviewsIn,
+  reactsIn,
   routineIn,
   routinesIn,
   soulsIn,
+  takesWorkIn,
 } from "../teammate.ts";
 import type { ChatTeammate } from "../teammate.ts";
 import { ChatTranscript, messageIdOf } from "../transcript.ts";
@@ -252,8 +256,11 @@ const cutOffKey = "cutOff";
 /** Whether what cut it off passes by itself (`TurnShown.passes`). */
 const passesKey = "passes";
 
-/** Set as its person allows something while a turn runs, until that turn is over (`allowedMeanwhile`). */
+/** Set as its person allows or connects something while a turn runs, until that turn is over (`allowedMeanwhile`). */
 const allowedMeanwhileKey = "allowedMeanwhile";
+
+/** The ID of the sign-in by which its person connected what its last turn offered them, until the next turn (`connected`). */
+const connectedKey = "connected";
 
 /**
  * Why its last turn stopped short (`ChatHost.show`, `ChatState.stopped`),
@@ -731,6 +738,10 @@ export class AgentConversation {
         endRun: async (runId, status) => await this.#endRun(runId, status),
         turnGuard: async (personId) => await this.#guardOf(personId),
         teammate: async (personId) => await this.#teammateFor(personId),
+        // Only asked by a call of a turn, by when the facts are kept.
+        ownedBy: async (personId) => {
+          await this.ownedBy(personId);
+        },
         planWritten: (callId, over) => {
           this.planWritten(callId, over);
         },
@@ -3559,7 +3570,10 @@ export class AgentConversation {
     }
     const found = await this.#checked("chat.teammate_unchecked", async () => {
       try {
-        return { teammate: await chatTeammate(this.#env, personId, about.id) };
+        const teammate = await chatTeammate(this.#env, personId, about.id);
+        return {
+          teammate: { ...teammate, askedFirst: this.binding.askedFirst() },
+        };
       } catch (error) {
         if (isExpectedError(error)) {
           return { refused: error };
@@ -4046,6 +4060,10 @@ export class AgentConversation {
       // recall, far longer than one call to the list.
       live.started = true;
       live.underWay.resolve(true);
+      // It reads the notes of what its person allowed or connected before
+      // it, so the chat goes on by none of that any more.
+      this.#ctx.storage.kv.delete(allowedMeanwhileKey);
+      this.#ctx.storage.kv.delete(connectedKey);
       // Kept before any of it runs: what it writes is its approval's.
       this.binding.continued(approval, turnId);
       void this.#surface.tellList?.();
@@ -4087,7 +4105,13 @@ export class AgentConversation {
             ...soulsIn(teammate, personal, scope),
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
+            ...reactsIn(teammate, personal, scope, {
+              key,
+              continues,
+              question: asks,
+            }),
             ...routineIn(personal, scope, key),
+            ...takesWorkIn(teammate, personal, scope, isAskedKey(key)),
             ...helpersIn(
               souls,
               teammate,
@@ -4186,8 +4210,34 @@ export class AgentConversation {
   }
 
   /**
-   * How `personId`'s own chat goes on by itself once they allowed what its
-   * agent asked for, as the note sent as `noteId` tells it: on the model,
+   * Keeps that `personId` connected an app by `signIn`, for their own chat to
+   * go on by (`goesOnWith`), where its last turn, over or under way, offered
+   * them that app on a card that signs them in, and they said nothing since.
+   * Whether it did: a sign-in in a chat that asked for something else, or for
+   * this one before, is none of its agent's.
+   */
+  async connected(
+    personId: string,
+    { id, provider }: ChatSignIn
+  ): Promise<boolean> {
+    await this.ownChat(personId);
+    const asked = await this.work(async (harness) => await harness.lastAsked());
+    if (
+      asked === undefined ||
+      !(await this.transcript.offersSignIn(provider, asked.entry)) ||
+      // Read last, with the write: a question may have come in meanwhile.
+      (this.live !== undefined && this.live.id !== asked.turnId)
+    ) {
+      return false;
+    }
+    this.#ctx.storage.kv.put(connectedKey, id);
+    return true;
+  }
+
+  /**
+   * How `personId`'s own chat goes on by itself once they connected what its
+   * agent offered (`connected`), by the sign-in named then, or allowed what
+   * it asked for, as the note sent as `allowed` tells it: on the model,
    * effort and payer of its last turn. None where a turn read that note or
    * was stopped or cut off, where it waits on them for something else (a
    * change it held, a question it asked back), and in a chat a routine or
@@ -4197,26 +4247,38 @@ export class AgentConversation {
    */
   async goesOnWith(
     personId: string,
-    noteId: string
+    allowed?: string
   ): Promise<
-    Pick<Question, "model" | "effort" | "credential" | "viewing"> | undefined
+    | (Pick<Question, "model" | "effort" | "credential" | "viewing"> & {
+        signIn?: string;
+      })
+    | undefined
   > {
     await this.ownChat(personId);
-    if ((await this.settled()) === "running") {
-      this.#ctx.storage.kv.put(allowedMeanwhileKey, true);
+    const { kv } = this.#ctx.storage;
+    const signIn = kv.get<string>(connectedKey);
+    if (signIn === undefined && allowed === undefined) {
       return undefined;
     }
-    const { last, note } = await this.work(async (harness) => ({
-      last: await harness.lastTaken(),
-      note: await harness.noteAt(noteId),
-    }));
+    if ((await this.settled()) === "running") {
+      kv.put(allowedMeanwhileKey, true);
+      return undefined;
+    }
+    const last = await this.work(async (harness) => await harness.lastTaken());
     if (
       last === undefined ||
-      note === undefined ||
       isRoutineKey(last.question.key) ||
       isAskedKey(last.question.key) ||
-      this.write.get() !== undefined ||
-      !(await this.transcript.restsBefore(note))
+      this.write.get() !== undefined
+    ) {
+      return undefined;
+    }
+    const connected =
+      signIn !== undefined &&
+      (await this.#restsBefore(connectedNoteOf(signIn)));
+    if (
+      !connected &&
+      (allowed === undefined || !(await this.#restsBefore(allowed)))
     ) {
       return undefined;
     }
@@ -4227,10 +4289,19 @@ export class AgentConversation {
       ...(viewing === undefined ? {} : { viewing }),
       credential:
         modelKey.credential === "personal" ? "personal" : "organization",
+      ...(connected ? { signIn } : {}),
     };
   }
 
-  /** Whether its person allowed something while the turn that just ended ran (`goesOnWith`): once each time, after that turn is over. */
+  /** Whether the chat rests since before the note sent as `noteId`, which no turn read then (`ChatTranscript.restsBefore`). */
+  async #restsBefore(noteId: string): Promise<boolean> {
+    const note = await this.work(
+      async (harness) => await harness.noteAt(noteId)
+    );
+    return note !== undefined && (await this.transcript.restsBefore(note));
+  }
+
+  /** Whether its person allowed or connected something while the turn that just ended ran (`goesOnWith`): once each time, after that turn is over. */
   async allowedMeanwhile(): Promise<boolean> {
     await this.live?.ended.promise;
     return this.#ctx.storage.kv.delete(allowedMeanwhileKey);

@@ -5,7 +5,7 @@ import {
   uncatchableFailureName,
 } from "@grasp-os/shared/workflows";
 
-import { AppError } from "../common/app-error.ts";
+import { KnownError } from "../common/known-error.ts";
 import { dataObject, frozenData } from "./workflow-data.ts";
 import { WorkflowError } from "./workflow-error.ts";
 import type { CallOptions, CaughtError } from "./workflow-steps.ts";
@@ -76,7 +76,7 @@ export class StepFailureError extends Error {
 /**
  * An error a call failed with, as a catch reads it: frozen data with no
  * prototype (`CaughtError`). A run host's failure keeps its code, its
- * message and its details; the workflow's own `AppError` likewise; a
+ * message and its details; the workflow's own `KnownError` likewise; a
  * failure of the code itself (an expression that read a field of `null`)
  * is `expression.failed`, its words the platform's, never a value's. A
  * failure the run host says no catch may take is thrown on, so every
@@ -89,7 +89,7 @@ export const caughtError = (thrown: unknown): CaughtError => {
     }
     return thrown.caught;
   }
-  if (thrown instanceof AppError) {
+  if (thrown instanceof KnownError) {
     return caughtOf(thrown.code, thrown.message, thrown.details);
   }
   if (thrown instanceof WorkflowError) {

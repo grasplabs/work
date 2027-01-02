@@ -8,6 +8,7 @@ import {
   waitsOnDecision,
   withLast,
   withLive,
+  withoutReacted,
   withUnsent,
 } from "./thread-rows.ts";
 import type { Row } from "./thread-rows.ts";
@@ -36,6 +37,31 @@ const answered = (
   end,
   at,
 });
+
+/** An answer that is only an emoji on its question, as far as its reply and result say so. */
+const reacted = (
+  id: number,
+  end: "done" | "cancelled" = "done"
+): ChatMessage[] => [
+  {
+    id,
+    role: "assistant",
+    text: "",
+    code: [],
+    tools: [],
+    end,
+    at,
+  },
+  {
+    id: id + 1,
+    role: "result",
+    callId: "call",
+    text: "It is on their message.",
+    failed: false,
+    reacted: "👍",
+    at,
+  },
+];
 
 const withdrawn = (id: number): ChatMessage => ({
   id,
@@ -214,5 +240,45 @@ describe(waitsOnDecision, () => {
     expect(waiting[0]).not.toHaveProperty("waits");
     expect(waiting[2]).toMatchObject({ waits: true });
     expect(waitsOnDecision(rows, true, true)).toBe(rows);
+  });
+});
+
+describe(withoutReacted, () => {
+  it("leaves no row of an answer that is only an emoji, once it is over", () => {
+    const said = rowsOf([asked(1, "Thanks!"), ...reacted(2)]);
+    expect(withoutReacted(said.rows)).toMatchObject([
+      { id: "q1", reaction: "👍" },
+    ]);
+    expect(idsOf(withoutReacted(withLive(said, null)))).toStrictEqual([
+      "q1",
+      "q1a1",
+    ]);
+  });
+
+  it("keeps that of an answer with something else of it to show", () => {
+    const steps: ChatMessage = {
+      id: 4,
+      role: "result",
+      callId: "steps",
+      text: "Shown.",
+      failed: false,
+      steps: [{ text: "Count them", done: true }],
+      at,
+    };
+    const { rows } = rowsOf([asked(1, "Thanks!"), ...reacted(2), steps]);
+    expect(idsOf(withoutReacted(rows))).toStrictEqual(["q1", "q1a1"]);
+  });
+
+  it("keeps that of an answer that was stopped", () => {
+    const { rows } = rowsOf([asked(1, "Thanks!"), ...reacted(2, "cancelled")]);
+    expect(idsOf(withoutReacted(rows))).toStrictEqual(["q1", "q1a1"]);
+  });
+
+  it("draws the same words sent once more as a question of their own", () => {
+    const { rows } = rowsOf([asked(1, "Thanks!"), ...reacted(2)]);
+    const again = sent("k", { text: "Thanks!" });
+    expect(
+      idsOf(withoutReacted(drawnWith(rows, again, working)))
+    ).toStrictEqual(["q1", "q:k", "q:ka1"]);
   });
 });

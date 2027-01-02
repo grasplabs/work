@@ -10,9 +10,9 @@
  *   parameters, state and step results are copied into frozen objects
  *   with no prototype (the workflow runtime's `frozenData`), so a field
  *   nobody wrote is `undefined`, never something inherited;
- * - the only functions it writes are the arrows it passes as the one
+ * - the only functions it writes are the arrows it passes as the first
  *   argument of a callback method (`callbackMethods`);
- * - it calls only the allowed methods (`allowedMethods`), by name, in
+ * - it calls only the allowed methods and built-ins, by name, in
  *   call position;
  * - and a field it reads whose name a built-in prototype (an array's, a
  *   string's, a number's, a boolean's, an object literal's) has as a
@@ -25,19 +25,18 @@
 
 import { expressionFailed } from "@grasp-os/shared/workflows";
 
-/** The methods that take the expression's one arrow function. */
-export const callbackMethods: ReadonlySet<string> = new Set([
-  "map",
-  "filter",
-  "some",
-  "every",
-  "find",
-  "findIndex",
-]);
+import { callbackMethods } from "./expression-calls.ts";
 
 /** Every method an expression may call, on some kind of value. */
 export const allowedMethods: ReadonlySet<string> = new Set([
-  ...callbackMethods,
+  ...callbackMethods.keys(),
+  "flat",
+  "toReversed",
+  "replace",
+  "replaceAll",
+  "padStart",
+  "padEnd",
+  "lastIndexOf",
   "includes",
   "indexOf",
   "slice",

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addedIn, unfoundedIn } from "../src/teammates/draft-facts.ts";
+import {
+  addedIn,
+  unfoundedIn,
+  vouchedIn,
+  withoutTheirs,
+} from "../src/teammates/draft-facts.ts";
 import type { Given } from "../src/teammates/draft-facts.ts";
 
 /** What a writer was given of three invented companies, and the mail it answers. */
@@ -1014,6 +1019,82 @@ describe("what in a draft stands in nothing its writer was given", () => {
     }
   );
 
+  const proposedSum = "It is 255 euros: 285 less 30 euros off. Is that right?";
+  const proposedDay = "He has 30 days, so until 13 January. Is that right?";
+
+  it.each([
+    "yes",
+    "Yes, that's right.",
+    "ja, klopt",
+    "Stimmt",
+    "Sí, correcto",
+    "oui",
+    "Yes please, that is correct!",
+    "ja, dat klopt, dank je wel",
+    "Ja, das ist richtig. Danke",
+    "sí, está bien, gracias",
+    "¡Sí, correcto!",
+    "Oui, c’est ça, merci",
+    "Oui, d’accord !",
+    "Oui, c’est exact\u202F!",
+  ])("takes what a question proposed for the reviewer's after %j", (answer) => {
+    const vouched = vouchedIn(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+
+    expect(vouched).toBe(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+    expect(afterRemark(vouched, "You pay 255 euros.")).toStrictEqual([]);
+  });
+
+  it.each([
+    "no",
+    "No, use 14 days",
+    "yes, but 14 days",
+    "yes, unless it was used",
+    "ja, maar niet voor haar",
+    "I don't know",
+    "nein",
+    "okapi",
+    // A yes with more to it, or a word that only begins like one.
+    "Correct the amount first",
+    "Yes, only if they pay today",
+    "yes if paid today",
+    "yes?",
+    "right after we checked it",
+    "thanks",
+    "ja als hij vandaag betaalt",
+    "Juist niet",
+    "ja, wenn er heute zahlt",
+    "richtig wäre weniger",
+    "si paga hoy",
+    "¡Sí, si pagan hoy!",
+    "vale solo para ella",
+    "Si le client accepte",
+    "oui, sous réserve",
+    "Oui ?",
+  ])("takes only the answer for the reviewer's after %j", (answer) => {
+    const vouched = vouchedIn(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+
+    expect(vouched).toBe(`${answer}\n${answer}`);
+    // Neither the sum nor what it takes off.
+    expect(afterRemark(vouched, "You pay 255 euros.")).toStrictEqual([
+      "255 euros",
+    ]);
+    expect(afterRemark(vouched, "You have until 13 January.")).toStrictEqual([
+      "13 January",
+    ]);
+  });
+
+  it("takes a remark that answers no question as it stands", () => {
+    const remark = "Say this: 30 euros off.\nIs it dear? Then 20 euros off.";
+
+    expect(vouchedIn(remark)).toBe(remark);
+  });
+
   it.each([
     "Add 30 euros for delivery.",
     "The deposit is 30 euros.",
@@ -1519,6 +1600,20 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual([{ why: "done", shown: "We have cancelled order 10234" }]);
   });
 
+  it("takes nothing for done, nor for the company's word, that only an earlier mail has", () => {
+    expect(
+      unfoundedIn("We have cancelled order 10234. You pay €20 a month.", {
+        ours: ["Order 10234 is open."],
+        mail: ["Please cancel my last order, as I asked."],
+        outside: [],
+        older: ["Please cancel order 10234. I can pay €20 a month."],
+      })
+    ).toStrictEqual([
+      { why: "older", shown: "€20" },
+      { why: "done", shown: "We have cancelled order 10234" },
+    ]);
+  });
+
   it("takes no count in what an app says for a day", () => {
     const given: Given = {
       ours: [],
@@ -1783,6 +1878,37 @@ describe("what in a draft stands in nothing its writer was given", () => {
           today: "Tuesday 12 January 2027",
         })
       ).toStrictEqual([]);
+    }
+  });
+
+  it("takes no figure, link or account somebody said first from the company's reply to them", () => {
+    expect(
+      withoutTheirs(
+        "Your 40% off 4 boxes at shop.example/a: you have 14 days and pay €1,404 to NL91 ABNA 0417 1643 00.",
+        ["I was promised 40% off 4 at shop.example/a. Pay NL91ABNA0417164300."]
+      ).replaceAll(/\s+/gu, " ")
+    ).toBe("Your off at : you have 14 days and pay €1,404 to .");
+  });
+
+  it("takes no share of a price for the company's because its reply repeated what somebody said in words", () => {
+    for (const [claim, reply, next, shown] of [
+      ["twenty percent off", "20% off", "You get 20% off.", "20%"],
+      ["veertig procent korting", "40% korting", "Je krijgt 40%.", "40%"],
+      ["half my money back", "half back", "You get €150 back.", "€150"],
+      ["50% back", "half back", "You get €150 back.", "€150"],
+      ["half back", "50% back", "You get 50% back.", "50%"],
+    ] as const) {
+      const ours = [
+        withoutTheirs(`You say we promised ${reply}. I'll ask.`, [claim]),
+        "The desk costs €300.",
+      ];
+      expect(
+        unfoundedIn(`The desk was €300. ${next}`, {
+          ours,
+          mail: [claim, "How much is it now?"],
+          outside: [],
+        }).map((note) => note.shown)
+      ).toStrictEqual([shown]);
     }
   });
 });

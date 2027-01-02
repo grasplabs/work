@@ -1,4 +1,5 @@
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { valueDepth } from "@grasp-os/shared/value-depth";
 import { workflowErrors } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -664,6 +665,64 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
     });
   });
 
+  it("catches a reduction that nests too deeply before sending the call to the host", async () => {
+    const { source, sealed: withTable } = await generated(
+      [
+        {
+          id: "guard",
+          type: "try",
+          try: [
+            {
+              id: "notify",
+              type: "call",
+              connection: "mail",
+              action: "mail.send",
+              args: {
+                to: "ops",
+                subject: {
+                  $expr:
+                    'args.rows.reduce((rest, item) => ({ item, rest }), JSON.parse("null"))',
+                },
+              },
+            },
+          ],
+          catch: {
+            do: [
+              {
+                id: "report",
+                type: "call",
+                connection: "mail",
+                action: "mail.send",
+                args: { to: "depth", subject: { $expr: "error.code" } },
+              },
+            ],
+          },
+        },
+      ],
+      undefined,
+      declared.bindings,
+      declared.state,
+      rowsOf({ kind: "number" })
+    );
+    const runId = await waitingRun(sealed);
+    const rows = Array.from({ length: valueDepth + 1 }, (_, i) => i);
+    const ran = await ranAs(runId, source, {
+      engine: retryingEngine(),
+      sealed: (run) => withTable({ ...run, input: { rows } }),
+    });
+    const { sent } = await sealed.mail.did();
+    const checked = await checkedCalls(runId);
+    expect({
+      ran,
+      sent: sent.filter(({ to }) => to === "depth"),
+      checked: checked.map(({ step }) => step),
+    }).toStrictEqual({
+      ran: { ended: null, tampered: [] },
+      sent: [{ to: "depth", subject: "expression.failed" }],
+      checked: ["report:task"],
+    });
+  });
+
   it("takes an `if` that throws in an item in the item's own catch, as its code's failure, refusing nothing", async () => {
     const { source, sealed: withTable } = await generated(
       [
@@ -923,8 +982,8 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
     });
   });
 
-  it("fails the run with a raise no catch takes, its error as long as an `AppError`'s may be", async () => {
-    // 250 emoji: the most code units an `AppError`'s message holds.
+  it("fails the run with a raise no catch takes, its error as long as a `KnownError`'s may be", async () => {
+    // 250 emoji: the most code units a `KnownError`'s message holds.
     const message = "\u{1F600}".repeat(250);
     const { source, sealed: withTable } = await generated([
       {

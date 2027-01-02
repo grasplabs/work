@@ -15,6 +15,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { onResolvedThemeChange } from "../frame/theme.ts";
 import { loadDrawing, usePlain } from "./drawing.ts";
 import type { Drawing } from "./drawing.ts";
+import { liveIn } from "./life.ts";
+import type { Life } from "./life.ts";
 import { PlainHead } from "./plain-head.tsx";
 import { useSeed } from "./soul-head.tsx";
 import { usePointed } from "./use-pointed.ts";
@@ -22,9 +24,9 @@ import { useWaves } from "./use-waves.ts";
 
 // A Soul's whole figure, alive where it is what the page is about: it
 // breathes, looks to the pointer, and now and then waves to who stays with it
-// (use-waves.ts). One of several on a page stands still, and only looks to who
-// points at it. Under reduced motion it always stands still. Paused it sleeps:
-// it is one still picture that breathes slowly.
+// (use-waves.ts). One of many on a page is mostly at rest, and only shows now
+// and then that it lives (life.ts). Under reduced motion it always stands
+// still. Paused it sleeps: it is one still picture that breathes slowly.
 
 const breathe = stylex.keyframes({
   from: { transform: "scale(1)" },
@@ -58,6 +60,7 @@ const styles = stylex.create({
     transitionDuration: duration.open,
     transitionTimingFunction: duration.ease,
   }),
+  headGlow: { insetBlockStart: "5%", insetBlockEnd: "5%" },
   gone: { opacity: 0 },
   // From the floor it stands on.
   asleep: {
@@ -82,6 +85,8 @@ const sizes = stylex.create({
   fill: { width: "100%", height: "100%" },
 });
 
+/** How far down its square its face is: of a whole figure, and of a head by itself. */
+const FACE = { figure: 0.3, head: 0.5 };
 /** How far off the pointer still turns its head, in px. */
 const NEAR = 420;
 
@@ -96,7 +101,7 @@ export interface Talk {
 export const SoulFigure = ({
   design,
   asleep = false,
-  still = false,
+  calm = false,
   chosen = false,
   size,
   talk,
@@ -107,13 +112,13 @@ export const SoulFigure = ({
   design: SoulDesign;
   /** Paused: it stands there without its colour, its eyes shut. */
   asleep?: boolean;
-  /** It moves only while it is pointed at, and then only looks up. */
-  still?: boolean;
+  /** At rest but for a moment now and then, and it never waves: for one that is not what the page is about. */
+  calm?: boolean;
   /** Its look is being chosen: it waves as it comes, and keeps its own colours whatever it feels. */
   chosen?: boolean;
   size: keyof typeof sizes;
   talk?: Talk;
-  /** What it stands on: the page, a plate in its colours, or a stage of its own, which it can come in on. */
+  /** What it stands on: the page, a plate in its colours, or a stage of its own, which it can come in on; on none it is only its head. */
   ground?: Ground;
   /** How it comes in; undefined again, it stands there. */
   entrance?: Entrance;
@@ -132,20 +137,22 @@ export const SoulFigure = ({
   const seed = 1 + (useSeed() % 11);
   const doing = asleep ? "sleeping" : (talk?.doing ?? "idle");
   /** It moves of itself only for what it is asked. */
-  const quiet = asleep || (still && !pointed);
+  const quiet = asleep || (calm && !pointed);
+  const headOnly = ground === "none";
+  const face = headOnly ? FACE.head : FACE.figure;
   /** As it is now, for the loop to read. */
-  const now = useRef({ pointed, quiet });
+  const now = useRef({ asleep, pointed, quiet });
 
   useEffect(() => {
-    now.current = { pointed, quiet };
+    now.current = { asleep, pointed, quiet };
     place.current?.wake();
-  }, [pointed, quiet]);
+  }, [asleep, pointed, quiet]);
   // Paused it falls asleep, and wakes again, before one's eyes.
   useEffect(() => {
     standing.current?.does(doing, reduced);
     place.current?.wake();
   }, [doing, reduced]);
-  useWaves(pointed && !still, () => {
+  useWaves(pointed && !calm, () => {
     if (standing.current !== null && standing.current.act !== "wave") {
       standing.current.wave();
       place.current?.wake();
@@ -203,25 +210,29 @@ export const SoulFigure = ({
       });
       standing.current = figure;
       takeOver(figure);
-      const toPointer = (pointer: { x: number; y: number }) => {
+      const lookAt = (it: { x: number; y: number }, near: number) => {
         const { left, top, width, height } = around.getBoundingClientRect();
-        const x = pointer.x - (left + width / 2);
-        const y = pointer.y - (top + height * 0.3);
+        const x = it.x - (left + width / 2);
+        const y = it.y - (top + height * face);
         const far = Math.hypot(x, y);
         figure.look(
           clamp(x / 260),
           clamp(y / 260),
-          far < NEAR ? 1 - (far / NEAR) * 0.5 : 0
+          far < near ? 1 - (far / near) * 0.5 : 0
         );
       };
+      let life: Life | undefined;
       const staged = drawing.onStage(
         // Not its canvas: coming in, that is off the stage at times.
         around,
         (seconds, pointer) => {
-          if (!still || now.current.pointed) {
-            toPointer(pointer);
-          } else {
+          const seen = life?.look;
+          if (!calm || now.current.pointed) {
+            lookAt(pointer, NEAR);
+          } else if (seen === undefined) {
             figure.look(0, 0, 0);
+          } else {
+            lookAt(seen, seen.near);
           }
           figure.speaks(loud());
           figure.step(seconds);
@@ -232,9 +243,24 @@ export const SoulFigure = ({
         }
       );
       place.current = staged;
+      const wake = () => {
+        if (!now.current.asleep) {
+          staged.wake();
+        }
+      };
+      if (calm && !reduced) {
+        life = liveIn(around, {
+          stir: () => {
+            figure.stir();
+            wake();
+          },
+          wake,
+        });
+      }
       const stopTheme = onResolvedThemeChange(figure.relight);
       stop = () => {
         stopTheme();
+        life?.leave();
         staged.leave();
         figure.stop();
         standing.current = null;
@@ -249,7 +275,7 @@ export const SoulFigure = ({
       gone = true;
       stop?.();
     };
-  }, [still, reduced, plain]);
+  }, [calm, face, reduced, plain]);
 
   const [, light, , deep] = asleep ? silver : colours;
   return (
@@ -267,7 +293,12 @@ export const SoulFigure = ({
         <>
           <span
             {...stylex.props(
-              styles.glow(`${bodyOf(design).wide * 100}%`, light, deep),
+              styles.glow(
+                headOnly ? "90%" : `${bodyOf(design).wide * 100}%`,
+                light,
+                deep
+              ),
+              headOnly && styles.headGlow,
               drawn && styles.gone
             )}
           />

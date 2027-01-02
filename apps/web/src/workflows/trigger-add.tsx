@@ -12,6 +12,7 @@ import type {
   TriggerKind,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
+import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
@@ -63,6 +64,8 @@ import { eventNameOf } from "../connections/event-names.ts";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { useCore } from "../core/use-core.ts";
 import { ErrorText } from "../errors/error-text.tsx";
+import { WithInfo } from "../frame/info-tip.tsx";
+import { Mark } from "./canvas/step-mark.tsx";
 import { useStartPeople } from "./people-names.ts";
 import { asksPerson, shapeOfSchema } from "./sample-values.ts";
 import type { SampleFault } from "./sample-values.ts";
@@ -96,6 +99,7 @@ import type { EventValue, FixedInput, Sources } from "./trigger-inputs.ts";
 const IN_PANEL = ":is([data-slot='panel-body'] *)";
 
 const styles = stylex.create({
+  whole: { hyphens: "none" },
   // A refused read and its way to try again, on one line.
   line: {
     display: "flex",
@@ -104,6 +108,16 @@ const styles = stylex.create({
     gap: space["2"],
   },
   head: { display: "grid", rowGap: space["1"] },
+  // The form: what is filled in, then its foot. In a step's panel it takes
+  // all the room the panel gives it, the foot at the panel's end however
+  // little is above it, as on a phone.
+  form: { flexGrow: { default: null, [IN_PANEL]: 1 } },
+  fields: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    rowGap: space.formGap,
+    alignSelf: "start",
+  },
   // Its buttons, with why it wasn't saved. In a step's panel they stay in view
   // at its foot, on the panel's own ground from edge to edge, as what is over
   // them scrolls under them: a line parts the two while there is more below.
@@ -111,6 +125,7 @@ const styles = stylex.create({
   foot: {
     display: "grid",
     rowGap: space["2"],
+    alignSelf: "end",
     position: { default: null, [IN_PANEL]: "sticky" },
     insetBlockEnd: 0,
     zIndex: { default: null, [IN_PANEL]: 1 },
@@ -449,6 +464,26 @@ const lacksConnection = (
 };
 
 /**
+ * What a form holds out of the way until wanted: a row across the form,
+ * its name at the start and its chevron at the end, as a step's More
+ * options.
+ */
+const OptionalRow = ({
+  label,
+  defaultOpen = false,
+  children,
+}: {
+  label: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) => (
+  <Collapsible defaultOpen={defaultOpen}>
+    <CollapsibleTrigger weight="normal">{label}</CollapsibleTrigger>
+    <CollapsibleContent>{children}</CollapsibleContent>
+  </Collapsible>
+);
+
+/**
  * What a builder fills in for a connection's trigger: any native, active
  * connection first (which events it reports, it says), then one of its
  * events, and the part of the connection where the event takes one: out of
@@ -523,34 +558,35 @@ const ConnectionTriggerFields = ({
       )}
       {picked.part === "required" ? (
         <Field>
-          <FieldLabel>{t`ID of the place where it happens`}</FieldLabel>
+          <WithInfo
+            info={t`This event happens in one place, such as a shared drive or a pipeline. Enter its ID.`}
+            label={t`More about this setting`}
+          >
+            <FieldLabel>{t`ID of the place where it happens`}</FieldLabel>
+          </WithInfo>
           <Input
             onValueChange={picked.handleResource}
             spellCheck={false}
             value={picked.resource}
           />
-          <FieldDescription>
-            {t`This event happens in one place, such as a shared drive or a pipeline. Enter its ID.`}
-          </FieldDescription>
         </Field>
       ) : null}
       {picked.part === "optional" ? (
-        <Collapsible variant="plain" fitContent>
-          <CollapsibleTrigger>{t`Use another mailbox or drive`}</CollapsibleTrigger>
-          <CollapsibleContent>
-            <Field>
+        <OptionalRow label={t`Use another mailbox or drive`}>
+          <Field>
+            <WithInfo
+              info={t`Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean.`}
+              label={t`More about this setting`}
+            >
               <FieldLabel>{t`ID of the mailbox or drive (optional)`}</FieldLabel>
-              <Input
-                onValueChange={picked.handleResource}
-                spellCheck={false}
-                value={picked.resource}
-              />
-              <FieldDescription>
-                {t`Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean.`}
-              </FieldDescription>
-            </Field>
-          </CollapsibleContent>
-        </Collapsible>
+            </WithInfo>
+            <Input
+              onValueChange={picked.handleResource}
+              spellCheck={false}
+              value={picked.resource}
+            />
+          </Field>
+        </OptionalRow>
       ) : null}
     </>
   );
@@ -562,14 +598,31 @@ const ConnectionTriggerFields = ({
  * with `+` and a code nobody can guess), or that no email reaches it while
  * the organization has no inbox; and which mail starts nothing.
  */
-const AddressNotes = ({ inbox }: { inbox: string | null }) => {
+const AddressNotes = ({
+  inbox,
+  kind,
+  editing,
+}: {
+  inbox: string | null;
+  kind: AddedKind;
+  /** An address being changed keeps its own: nothing to know of it anew. */
+  editing: boolean;
+}) => {
   const { t } = useLingui();
+  if (kind !== "email" || editing) {
+    return null;
+  }
   return (
-    <Text color="muted" size="sm">
-      {inbox === null
-        ? t`Incoming email isn't set up for this company yet, so no email reaches it.`
-        : t`Anyone who has the address can send to it. Automatic messages, such as out-of-office replies, start nothing.`}
-    </Text>
+    <Alert variant="warning">
+      <AlertDescription>
+        {/* Whole words: a narrow sheet would break a long one in two. */}
+        <span {...stylex.props(styles.whole)}>
+          {inbox === null
+            ? t`Incoming email isn't set up for this company yet, so no email reaches it.`
+            : t`Anyone who has the address can send to it. Automatic messages, such as out-of-office replies, start nothing.`}
+        </span>
+      </AlertDescription>
+    </Alert>
   );
 };
 
@@ -583,23 +636,22 @@ const AddressName = ({
 }) => {
   const { t } = useLingui();
   return (
-    <Collapsible defaultOpen={value !== ""} fitContent variant="plain">
-      <CollapsibleTrigger>{t`Name this address`}</CollapsibleTrigger>
-      <CollapsibleContent>
-        <Field>
+    <OptionalRow defaultOpen={value !== ""} label={t`Name this address`}>
+      <Field>
+        <WithInfo
+          info={t`What it's called in Grasp, never part of its address.`}
+          label={t`More about this setting`}
+        >
           <FieldLabel>{t`Name (optional)`}</FieldLabel>
-          <Input
-            maxLength={80}
-            onValueChange={onChange}
-            placeholder={t`Invoices`}
-            value={value}
-          />
-          <FieldDescription>
-            {t`What it's called in Grasp, never part of its address.`}
-          </FieldDescription>
-        </Field>
-      </CollapsibleContent>
-    </Collapsible>
+        </WithInfo>
+        <Input
+          maxLength={80}
+          onValueChange={onChange}
+          placeholder={t`Invoices`}
+          value={value}
+        />
+      </Field>
+    </OptionalRow>
   );
 };
 
@@ -620,8 +672,9 @@ export const KindChoice = ({
           }}
           size="xs"
         >
-          <ItemMedia variant="icon">
-            <Icon icon={kindIcons[kind]} />
+          {/* On the tile a step's card has, in the green wash of what is done in an app: the solid green stays the head's. A tile, in the middle of its two lines as the chevron is. */}
+          <ItemMedia align="center">
+            <Mark icon={kindIcons[kind]} tone="apps" />
           </ItemMedia>
           <ItemContent>
             <ItemTitle>{t(kindWords[kind].title)}</ItemTitle>
@@ -646,10 +699,13 @@ interface WebhookPick {
 /** Which webhook, and which of its events. */
 const WebhookFields = ({
   sources,
+  admin,
   value,
   onChange,
 }: {
   sources: readonly EventSource[];
+  /** Whether the reader adds webhooks, in Workflows › Webhooks. */
+  admin: boolean;
   value: WebhookPick;
   onChange: (value: WebhookPick) => void;
 }) => {
@@ -657,7 +713,9 @@ const WebhookFields = ({
   if (sources.length === 0) {
     return (
       <Text color="muted" size="sm">
-        {t`No webhook yet: an admin adds one in Workflows › Webhooks, with the URL and secret its sender uses.`}
+        {admin
+          ? t`No webhook is set up yet. Add one under Workflows\u00A0›\u00A0Webhooks first, then come back here.`
+          : t`No webhook is set up yet. Once one is added under Workflows\u00A0›\u00A0Webhooks, this workflow can start from it.`}
       </Text>
     );
   }
@@ -679,7 +737,12 @@ const WebhookFields = ({
         </Select>
       </Field>
       <Field>
-        <FieldLabel>{t`Event name`}</FieldLabel>
+        <WithInfo
+          info={t`As the other system names it. What it sends along becomes the run's starting information.`}
+          label={t`More about this setting`}
+        >
+          <FieldLabel>{t`Event name`}</FieldLabel>
+        </WithInfo>
         <Input
           onValueChange={(type) => {
             onChange({ ...value, type });
@@ -688,9 +751,6 @@ const WebhookFields = ({
           spellCheck={false}
           value={value.type}
         />
-        <FieldDescription>
-          {t`As the other system names it. What it sends along becomes the run's starting information.`}
-        </FieldDescription>
       </Field>
     </>
   );
@@ -1068,14 +1128,12 @@ const givenOf = (
   };
 };
 
-/** Whom a new trigger's runs act for and what it waits for, and for an email who can send to it; of an email being changed, that its address stays. */
+/** That a link filled it in; of an email being changed, that its address stays. */
 const Notes = ({
   kind,
-  of,
-  inbox,
   editing,
   prefilled,
-}: Pick<FormOf, "of" | "inbox"> & {
+}: {
   kind: AddedKind;
   editing: boolean;
   /** Whether a link filled it in, not its builder. */
@@ -1089,21 +1147,11 @@ const Notes = ({
       </Text>
     ) : null;
   }
-  return (
-    <>
-      {prefilled ? (
-        <Text size="sm">
-          {t`This was filled in for you. Check it before you set it up.`}
-        </Text>
-      ) : null}
-      <Text color="muted" size="sm">
-        {of === "draft"
-          ? t`It runs as you, once it's published and approved.`
-          : t`It runs as you, once it's approved.`}
-      </Text>
-      {kind === "email" ? <AddressNotes inbox={inbox} /> : null}
-    </>
-  );
+  return prefilled ? (
+    <Text size="sm">
+      {t`This was filled in for you. Check it before you set it up.`}
+    </Text>
+  ) : null;
 };
 
 /** What core said is wrong with what it refused, one line each. */
@@ -1116,36 +1164,91 @@ const Issues = ({ issues }: { issues: readonly string[] }) =>
     </ul>
   );
 
-/** Back, and what comes next: sending the form, or Connectors where it has no connection to be set up on. */
+/**
+ * What a new trigger has nothing to be set up on: no connection that can
+ * start a run (`none`, or `unread` before one was chosen), or no webhook.
+ */
+type Lacking = ReturnType<typeof lacksConnection> | "webhook";
+
+/**
+ * Back, and what comes next: sending the form, or where what it lacks is
+ * added: Connectors, or Webhooks for whoever adds them. Never a button that
+ * sends a form with nothing to choose in it.
+ */
 const FormButtons = ({
   disabled,
   lacking,
+  admin,
   submit,
   onBack,
 }: {
   disabled: boolean;
-  lacking: ReturnType<typeof lacksConnection>;
+  lacking: Lacking;
+  admin: boolean;
   /** What sends the form, in words. */
   submit: string;
   onBack: () => void;
 }) => {
   const { t } = useLingui();
+  const next = (): ReactNode => {
+    if (lacking === "none") {
+      return (
+        <Button asChild>
+          <Link to="/connectors">{t`Open Connectors`}</Link>
+        </Button>
+      );
+    }
+    if (lacking === "webhook") {
+      return admin ? (
+        <Button asChild>
+          <Link to="/workflows/webhooks">{t`Open Webhooks`}</Link>
+        </Button>
+      ) : null;
+    }
+    return (
+      <Button disabled={disabled || lacking === "unread"} type="submit">
+        {submit}
+      </Button>
+    );
+  };
   return (
     <div {...stylex.props(styles.buttons)}>
       <Button onClick={onBack} type="button" variant="ghost">
         {t({ message: "Back", context: "to the step before" })}
       </Button>
-      {lacking === "none" ? (
-        <Button asChild>
-          <Link to="/connectors">{t`Open Connectors`}</Link>
-        </Button>
-      ) : (
-        <Button disabled={disabled || lacking === "unread"} type="submit">
-          {submit}
-        </Button>
-      )}
+      {next()}
     </div>
   );
+};
+
+/** What a new trigger of `kind` lacks to be set up on; one being changed keeps its connection. */
+const lackingOf = (
+  kind: AddedKind,
+  {
+    connections,
+    connectionsFailure,
+    sources,
+  }: ConnectionsRead & Pick<FormOf, "sources">,
+  picked: EventPick,
+  kept: Given["kept"]
+): Lacking => {
+  if (kind === "webhook") {
+    return sources.length === 0 ? "webhook" : undefined;
+  }
+  return kind === "connector" && kept === undefined
+    ? lacksConnection({ connections, connectionsFailure }, picked)
+    : undefined;
+};
+
+/** Whom a new trigger's runs act for, and what it waits for; nothing of one being changed. */
+const useRunsAs = (of: FormOf["of"], editing: boolean): string | undefined => {
+  const { t } = useLingui();
+  if (editing) {
+    return undefined;
+  }
+  return of === "draft"
+    ? t`It runs as you, once it's published and approved.`
+    : t`It runs as you, once it's approved.`;
 };
 
 /**
@@ -1167,6 +1270,7 @@ export const TriggerForm = ({
     sources: webhooks,
     inbox,
   },
+  admin,
   onSaved,
   onBack,
   stale,
@@ -1174,6 +1278,8 @@ export const TriggerForm = ({
   onTakeIn,
 }: {
   kind: AddedKind;
+  /** Whether the reader is an admin, who adds webhooks. */
+  admin: boolean;
   /** The one being changed, and what it is, in words. */
   editing?: { trigger: WorkflowTrigger; what: string };
   making: ReturnType<typeof useTriggerDraft>;
@@ -1202,11 +1308,12 @@ export const TriggerForm = ({
   // A webhook's event is its run's starting information as it is.
   // After a save that failed it is read again first: it may have been made.
   const unread = stale || (kind !== "webhook" && formUnread);
-  // One being changed keeps its connection, whatever there is to choose.
-  const lacking =
-    kind === "connector" && given.kept === undefined
-      ? lacksConnection({ connections, connectionsFailure }, picked)
-      : undefined;
+  const lacking = lackingOf(
+    kind,
+    { connections, connectionsFailure, sources: webhooks },
+    picked,
+    given.kept
+  );
   // A new email's workflow that takes in nothing takes in the email, as the
   // form says: never for one being changed, whose fields someone removed.
   const takeIn =
@@ -1288,12 +1395,14 @@ export const TriggerForm = ({
         onChange={(webhook) => {
           update({ webhook });
         }}
+        admin={admin}
         sources={webhooks}
         value={made.webhook}
       />
     ),
   };
   const title = editing?.what ?? t(kindWords[kind].title);
+  const runsAs = useRunsAs(of, editing !== undefined);
   return (
     <Form
       // Each field says what is wrong with it, in the page's words.
@@ -1303,46 +1412,61 @@ export const TriggerForm = ({
         submitted.preventDefault();
         void save();
       }}
+      style={styles.form}
     >
-      <div {...stylex.props(styles.head)}>
-        <Text weight="medium">{title}</Text>
-        <Notes
+      <div {...stylex.props(styles.fields)}>
+        <div {...stylex.props(styles.head)}>
+          {/* Whom a new one's runs act for, and what it waits for: for whoever asks. */}
+          {runsAs === undefined ? (
+            <Text weight="medium">{title}</Text>
+          ) : (
+            <WithInfo info={runsAs} label={t`More about this setting`}>
+              <Text weight="medium">{title}</Text>
+            </WithInfo>
+          )}
+          <Notes
+            editing={editing !== undefined}
+            kind={kind}
+            prefilled={made.prefilled === kind}
+          />
+        </div>
+        {/* Of a new email, who can send to it: a field's room under the
+        title, as another kind's first field stands. */}
+        <AddressNotes
           editing={editing !== undefined}
           inbox={inbox}
           kind={kind}
-          of={of}
-          prefilled={made.prefilled === kind}
         />
+        {fields[kind]}
+        {form === undefined || takeIn !== undefined ? null : (
+          <TriggerInputFields
+            about={
+              ahead
+                ? t`What the published version asks for. Changes in your draft count once you publish them.`
+                : undefined
+            }
+            fault={refused.fault}
+            given={given}
+            kind={kind}
+            of={of}
+            onFixed={(next) => {
+              update({ fixed: { asked: askedKey(form), input: next } });
+            }}
+            onSources={(next) => {
+              update({
+                sources: { ...made.sources, [given.arrives]: next },
+              });
+            }}
+            onEditFields={onEditFields}
+            workflow={workflow}
+          />
+        )}
+        {takeIn === undefined ? null : (
+          <Text color="muted" size="sm">
+            {t`Each run starts with the email's sender, subject, message and first attachment.`}
+          </Text>
+        )}
       </div>
-      {fields[kind]}
-      {form === undefined || takeIn !== undefined ? null : (
-        <TriggerInputFields
-          about={
-            ahead
-              ? t`What the published version asks for. Changes in your draft count once you publish them.`
-              : undefined
-          }
-          fault={refused.fault}
-          given={given}
-          kind={kind}
-          of={of}
-          onFixed={(next) => {
-            update({ fixed: { asked: askedKey(form), input: next } });
-          }}
-          onSources={(next) => {
-            update({
-              sources: { ...made.sources, [given.arrives]: next },
-            });
-          }}
-          onEditFields={onEditFields}
-          workflow={workflow}
-        />
-      )}
-      {takeIn === undefined ? null : (
-        <Text color="muted" size="sm">
-          {t`Each run starts with the email's sender, subject, message and first attachment.`}
-        </Text>
-      )}
       <div data-slot="trigger-foot" {...stylex.props(styles.foot)}>
         <ErrorText>
           {refused.problem === undefined ? failure : t(refused.problem)}
@@ -1350,6 +1474,7 @@ export const TriggerForm = ({
         <Issues issues={issues} />
         <FormButtons
           disabled={busy || unread}
+          admin={admin}
           lacking={lacking}
           onBack={onBack}
           submit={editing === undefined ? t(setUpWords[kind]) : t`Save`}

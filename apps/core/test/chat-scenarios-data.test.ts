@@ -1027,13 +1027,13 @@ describe(
       const closing = await liveNotes(
         builder,
         withFiles(notesFiles, {
-          "server/notes.ts": `${source.replace("import { v }", "import { AppError, v }")}
+          "server/notes.ts": `${source.replace("import { v }", "import { KnownError, v }")}
 /** Fails, with words of the App's own: what it read may be among them. */
 export const closed = query({
   args: {},
   returns: v.null(),
   handler: () => {
-    throw new AppError("notes.closed", "Notes are closed today.");
+    throw new KnownError("notes.closed", "Notes are closed today.");
   },
 });
 `,

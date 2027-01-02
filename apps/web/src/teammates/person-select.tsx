@@ -13,7 +13,8 @@ export const usePeople = (people: Listed<Person>) =>
   usePages(
     people,
     ({ userId }) => userId,
-    async (api, cursor) => await api.people({ cursor, limit: 100 })
+    async ({ teammates }, cursor) =>
+      await teammates.people({ cursor, limit: 100 })
   );
 
 /**

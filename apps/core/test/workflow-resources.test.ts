@@ -21,7 +21,6 @@ import {
   createWorkflowResource,
   getWorkflowResource,
   listWorkflowResources,
-  setWorkflowProcess,
   setWorkflowTitle,
 } from "../src/workflows/resources.ts";
 import {
@@ -632,73 +631,6 @@ describe("role ceilings", () => {
   });
 });
 
-describe("the business process a workflow serves", () => {
-  it("is set and cleared by its builders, Grasp staff among them, shown to everyone with a role, audited, and only one of the list", async () => {
-    const ada = await person("builder");
-    const bob = await person("builder");
-    const staff = await person("admin", [], true);
-    const workflow = await workflowOf(ada);
-    await shareWorkflowResource(env, ada, workflow.id, {
-      type: "person",
-      id: bob.userId,
-      role: "user",
-    });
-
-    const before = await getWorkflowResource(env, bob, workflow.id);
-    const set = await setWorkflowProcess(env, ada, workflow.id, "p2p");
-    const listed = await listWorkflowResources(env, bob);
-    const again = await setWorkflowProcess(env, ada, workflow.id, "p2p");
-    const refused = {
-      user: await outcome(setWorkflowProcess(env, bob, workflow.id, "o2c")),
-      unknown: await outcome(setWorkflowProcess(env, ada, workflow.id, "x2y")),
-    };
-    const byStaff = await setWorkflowProcess(env, staff, workflow.id, "r2r");
-    const cleared = await setWorkflowProcess(env, ada, workflow.id, null);
-    const after = await getWorkflowResource(env, bob, workflow.id);
-    const events = await allEvents();
-
-    expect({
-      before: before.process,
-      set: set.process,
-      listed: listed.find(({ id }) => id === workflow.id)?.process,
-      again: again.process,
-      refused,
-      byStaff: byStaff.process,
-      cleared: cleared.process,
-      after: after.process,
-      audited: events
-        .filter(
-          ({ action, target }) =>
-            action === "workflow.process_set" && target?.id === workflow.id
-        )
-        .map(({ actor, detail }) => ({ actor, detail })),
-    }).toStrictEqual({
-      before: null,
-      set: "p2p",
-      listed: "p2p",
-      again: "p2p",
-      refused: { user: "role.forbidden", unknown: "workflow.resource_invalid" },
-      byStaff: "r2r",
-      cleared: null,
-      after: null,
-      audited: [
-        {
-          actor: { type: "person", userId: ada.userId },
-          detail: { process: "p2p", previousProcess: null },
-        },
-        {
-          actor: { type: "staff", userId: staff.userId },
-          detail: { process: "r2r", previousProcess: "p2p" },
-        },
-        {
-          actor: { type: "person", userId: ada.userId },
-          detail: { process: null, previousProcess: "r2r" },
-        },
-      ],
-    });
-  });
-});
-
 describe("the name people give a workflow", () => {
   it("is given as it is created or later, changed and cleared by its builders, shown to everyone with a role, audited without its text, and never its key", async () => {
     const ada = await person("builder");
@@ -820,31 +752,25 @@ const once = (first: () => Promise<unknown>) => {
     }),
   };
 };
-/** What the log says of each title and process set on workflow `id`. */
+/** What the log says of each title set on workflow `id`. */
 const changesOf = async (id: string) => {
   const events = await allEvents();
   return events
     .filter(
       ({ action, target }) =>
-        (action === "workflow.title_set" ||
-          action === "workflow.process_set") &&
-        target?.id === id
+        action === "workflow.title_set" && target?.id === id
     )
     .map(({ detail }) => detail);
 };
 
-/** The title and process stored for workflow `id`, deleted or not. */
+/** The title stored for workflow `id`, deleted or not. */
 const keptOf = async (id: string) =>
-  await env.DB.prepare(
-    `SELECT title, (SELECT process FROM workflow_resource_processes
-      WHERE workflow_resource_id = id) AS process
-      FROM workflow_resources WHERE id = ?`
-  )
+  await env.DB.prepare("SELECT title FROM workflow_resources WHERE id = ?")
     .bind(id)
     .first();
 
-describe("a workflow's title and business process", () => {
-  it("are audited with what they replace, though someone else changed it meanwhile", async () => {
+describe("a change of a workflow's title", () => {
+  it("is audited with what it replaces, though someone else changed it meanwhile", async () => {
     const ada = await person("builder");
     const { id } = await workflowOf(ada);
     await setWorkflowTitle(
@@ -853,68 +779,34 @@ describe("a workflow's title and business process", () => {
       id,
       "Second"
     );
-    await setWorkflowProcess(
-      once(async () => await setWorkflowProcess(env, ada, id, "p2p")),
-      ada,
-      id,
-      "r2r"
-    );
 
     expect({
       kept: await keptOf(id),
       audited: await changesOf(id),
     }).toStrictEqual({
-      kept: { title: "Second", process: "r2r" },
+      kept: { title: "Second" },
       audited: [
         { title: "First", previousTitle: null },
         { title: "Second", previousTitle: "First" },
-        { process: "p2p", previousProcess: null },
-        { process: "r2r", previousProcess: "p2p" },
       ],
     });
   });
 
-  it("change and record nothing on a workflow deleted meanwhile", async () => {
+  it("changes and records nothing on a workflow deleted meanwhile", async () => {
     const ada = await person("builder");
-    const [titled, served, cleared] = await Promise.all([
-      workflowOf(ada),
-      workflowOf(ada),
-      workflowOf(ada),
-    ]);
-    await setWorkflowProcess(env, ada, cleared.id, "p2p");
-    const deleting = (id: string) =>
-      once(async () => {
-        await deleteWorkflowResource(env, ada, id);
-      });
+    const { id } = await workflowOf(ada);
+    const deleting = once(async () => {
+      await deleteWorkflowResource(env, ada, id);
+    });
 
     expect({
-      titled: await outcome(
-        setWorkflowTitle(deleting(titled.id), ada, titled.id, "Late")
-      ),
-      served: await outcome(
-        setWorkflowProcess(deleting(served.id), ada, served.id, "p2p")
-      ),
-      cleared: await outcome(
-        setWorkflowProcess(deleting(cleared.id), ada, cleared.id, null)
-      ),
-      kept: await Promise.all(
-        [titled, served, cleared].map(async ({ id }) => await keptOf(id))
-      ),
-      audited: [
-        await changesOf(titled.id),
-        await changesOf(served.id),
-        await changesOf(cleared.id),
-      ],
+      titled: await outcome(setWorkflowTitle(deleting, ada, id, "Late")),
+      kept: await keptOf(id),
+      audited: await changesOf(id),
     }).toStrictEqual({
       titled: "workflow.resource_unavailable",
-      served: "workflow.resource_unavailable",
-      cleared: "workflow.resource_unavailable",
-      kept: [
-        { title: null, process: null },
-        { title: null, process: null },
-        { title: null, process: "p2p" },
-      ],
-      audited: [[], [], [{ process: "p2p", previousProcess: null }]],
+      kept: { title: null },
+      audited: [],
     });
   });
 });

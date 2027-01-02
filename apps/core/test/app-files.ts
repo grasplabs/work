@@ -64,7 +64,7 @@ export const files: TestApp = testApp(
     ],
   },
   {
-    "server/notes.ts": `import { AppError, v } from "@grasp-os/sdk/app";
+    "server/notes.ts": `import { KnownError, v } from "@grasp-os/sdk/app";
 import { doc, mutation, query } from "@server/_generated/server";
 
 export const get = query({
@@ -84,11 +84,11 @@ export const attachFile = mutation({
   returns: doc("notes"),
   handler: async (ctx, args) => {
     const note = await ctx.db.get("notes", args.id);
-    if (!note) throw new AppError("note.not_found", "The note is unavailable.");
+    if (!note) throw new KnownError("note.not_found", "The note is unavailable.");
     if (note.attachments.some((file) => file.id === args.file.id)) return note;
     await ctx.db.patch("notes", args.id, { attachments: [...note.attachments, args.file] });
     const updated = await ctx.db.get("notes", args.id);
-    if (!updated) throw new AppError("note.not_found", "The note is unavailable.");
+    if (!updated) throw new KnownError("note.not_found", "The note is unavailable.");
     return updated;
   },
 });
@@ -98,7 +98,7 @@ export const detachFile = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const note = await ctx.db.get("notes", args.id);
-    if (!note) throw new AppError("note.not_found", "The note is unavailable.");
+    if (!note) throw new KnownError("note.not_found", "The note is unavailable.");
     await ctx.db.patch("notes", args.id, { attachments: note.attachments.filter((file) => file.id !== args.file.id) });
     return null;
   },

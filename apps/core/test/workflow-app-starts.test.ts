@@ -1,5 +1,5 @@
 import {
-  AppError,
+  KnownError,
   defineApp,
   defineSchema,
   defineTable,
@@ -165,7 +165,7 @@ const submit = mutation({
     const id = await ctx.db.insert("requests", { title: args.who });
     await ctx.workflows.followUp.start({ who: args.who });
     if (args.fail) {
-      throw new AppError("desk.refused", "The request was refused.");
+      throw new KnownError("desk.refused", "The request was refused.");
     }
     return id;
   },

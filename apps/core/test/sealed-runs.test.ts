@@ -1216,10 +1216,10 @@ return { status: line };`);
         `try { ${failing}; } catch (thrown) { throw thrown; } return { status: "done" };`
       ),
       raised: await runPastFailure(
-        'throw new AppError("test.stop", "Not its words.");'
+        'throw new KnownError("test.stop", "Not its words.");'
       ),
       notRaised: await runPastFailure(
-        'throw new AppError("test.other", "Not sealed.");'
+        'throw new KnownError("test.other", "Not sealed.");'
       ),
       ended: await runPastFailure('return { status: "done" };'),
     }).toStrictEqual({

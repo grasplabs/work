@@ -12,6 +12,7 @@ import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { zipSync } from "fflate";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -469,6 +470,42 @@ describe("files attached to a question", slow, () => {
       oneMore: "agent.too_many_files",
       tooMany: "agent.invalid_question",
       twice: "agent.invalid_question",
+    });
+  });
+
+  it("take slides, read as the words on each, and refuse a presentation that isn't one or keeps programs", async () => {
+    const ann = await signedInApi(idp, "user");
+    const chat = await startedChat(ann, "Slides");
+    const attach = async (name: string, bytes: Uint8Array) =>
+      await outcome(ann.api.chats.attachFile(chat.id, { name, bytes }));
+    const deck = zipSync({
+      "ppt/presentation.xml": utf8(
+        '<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>'
+      ),
+      "ppt/_rels/presentation.xml.rels": utf8(
+        '<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/></Relationships>'
+      ),
+      "ppt/slides/slide1.xml": utf8(
+        '<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>We open in May</a:t></a:r></a:p></p:sld>'
+      ),
+    });
+    const { type } = await ann.api.chats.attachFile(chat.id, {
+      name: "kickoff.pptx",
+      bytes: deck,
+    });
+    expect({
+      type,
+      withPrograms: await attach("kickoff.pptm", deck),
+      notSlides: await attach("kickoff.pptx", utf8("Not slides")),
+      noSlides: await attach(
+        "kickoff.pptx",
+        zipSync({ "ppt/presentation.xml": utf8("<p:presentation/>") })
+      ),
+    }).toStrictEqual({
+      type: "pptx",
+      withPrograms: "agent.file_unsupported",
+      notSlides: "agent.file_unsupported",
+      noSlides: "upload.unreadable",
     });
   });
 

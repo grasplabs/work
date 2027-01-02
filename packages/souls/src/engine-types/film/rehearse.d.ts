@@ -1,5 +1,4 @@
 import type { Soul, Take } from "./soul.d.ts";
-import type { Scene, prepareHug } from "./together.d.ts";
 
 /**
  * A double nobody sees goes through `take`: called again and again with how
@@ -11,11 +10,3 @@ export function rehearse(
   take: Take,
   watch?: ((soul: Soul, t: number) => void) | null
 ): (ms: number) => boolean;
-/** The same for a scene with several of them: with who takes part and where, as `now` says. */
-export function readiness(
-  scenes: { hug: typeof prepareHug },
-  now: () => Parameters<typeof prepareHug>
-): {
-  go: (ms: number) => boolean;
-  begin: (name: "hug", like: Parameters<typeof prepareHug>) => Scene;
-};

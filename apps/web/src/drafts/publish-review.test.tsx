@@ -389,7 +389,9 @@ describe("Publish over a draft written while its page is open", () => {
     await press("Publish changes");
     const refused = footer()?.querySelector('[role="alert"]') !== null;
     await act(async () => {
-      const publish = footer()?.querySelector("button");
+      const publish = [...(footer()?.querySelectorAll("button") ?? [])].find(
+        (each) => each.textContent.trim().startsWith("Publish changes")
+      );
       publish?.click();
       publish?.click();
       await settled();

@@ -47,10 +47,10 @@ const mostLines = 80;
 const answerRead = 600;
 
 /**
- * The thread's fade at its top (chat/chat-page.tsx), in pixels: a question gone
- * to stands clear below it.
+ * How high the bar over the thread's top stands (chat/chat-bar.tsx), in
+ * pixels: a question gone to stands clear below it.
  */
-const topFade = 64;
+const underBar = 64;
 
 const apart = space["2"];
 
@@ -162,7 +162,7 @@ const styles = stylex.create({
 const places = stylex.create({
   tall: (lines: number) => ({ height: `calc(${lines} * ${apart})` }),
   at: (share: string) => ({ top: share }),
-  // By its line, but never up in the thread's fade: the lines stand halfway
+  // By its line, but never under the bar over the thread: the lines stand halfway
   // up the view, so its top is half the view over their middle.
   cardAt: (share: string) => ({
     top: `max(${share}, 50% - 50cqh + ${space["16"]} + ${halfCard})`,
@@ -205,7 +205,7 @@ const Rail = ({ questions }: { questions: readonly RailQuestion[] }) => {
       scrollToMessage(to.id, {
         align: "start",
         behavior: "smooth",
-        scrollMargin: topFade,
+        scrollMargin: underBar,
       });
     }
   };

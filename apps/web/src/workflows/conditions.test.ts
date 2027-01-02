@@ -209,6 +209,81 @@ const says = (
 /** The rules `text` reads as, as `asked` says them. */
 const rulesOf = (text: string) => asked(text)?.rules;
 
+/** What `rulesOf` says of one rule about the customer. */
+const customer = (op: RuleOp, value?: string) => [["args.customer", op, value]];
+
+/** What `text` comes to where the customer, the note and the total are each `held`, run as JavaScript. */
+const comesTo = (text: string, held: unknown): boolean | "throws" => {
+  try {
+    return Boolean(
+      runInNewContext(text, {
+        args: { customer: held },
+        review: { note: held, total: held, urgent: false },
+      })
+    );
+  } catch {
+    return "throws";
+  }
+};
+
+/** What `text` comes to where a step was skipped and no answer came, run as JavaScript. */
+const ofNone = (text: string): boolean | "throws" => {
+  try {
+    return Boolean(
+      runInNewContext(text, {
+        review: { team: "Sales" },
+        skipped: null,
+        approve: { timedOut: true },
+      })
+    );
+  } catch {
+    return "throws";
+  }
+};
+
+/** The condition `text` once the rule that it is urgent is added to it. */
+const besideUrgent = (text: string): string =>
+  conditionText({
+    join: "all",
+    rules: [
+      ...(conditionIn(text, dataHere())?.rules ?? []),
+      { source: "review.urgent" },
+    ],
+  });
+
+/** The rule of `op` on the data `read`, as this page writes it. */
+const writtenOf = (read: string, op: RuleOp): string => {
+  const item = dataHere().find(({ expression }) => expression === read);
+  return item === undefined ? "" : ruleOf(item, op).source;
+};
+
+/** Each way that says of `read` that it is empty, or filled in, also where it is missing. */
+const waysFor = (read: string) => ({
+  empty: [
+    `(${read} ?? "").trim() === ""`,
+    `(${read} ?? "").trim().length === 0`,
+    `!(${read} ?? "").trim()`,
+    `${read} == null || ${read}.trim() === ""`,
+    `${read} == undefined || ${read}.trim().length === 0`,
+    `${read} == null || !${read}.trim()`,
+    `!${read}?.trim()`,
+  ],
+  filled: [
+    `(${read} ?? "").trim() !== ""`,
+    `(${read} ?? "").trim().length > 0`,
+    `Boolean((${read} ?? "").trim())`,
+    `${read} != null && ${read}.trim() !== ""`,
+    `${read} != undefined && ${read}.trim().length > 0`,
+    `${read} != null && Boolean(${read}.trim())`,
+    `Boolean(${read}?.trim())`,
+    `${read}?.trim().length > 0`,
+  ],
+});
+
+/** All that text may hold, and what text that may be missing may hold besides. */
+const heldTexts = ["", "   ", "0", "hello"];
+const heldOrNone = [undefined, null, ...heldTexts];
+
 describe("a step's data, as rules and among words", () => {
   beforeAll(async () => {
     await loadExpressionParser();
@@ -553,6 +628,15 @@ describe("a step's data, as rules and among words", () => {
         read("lateAsk", "!lateAsk?.timedOut && !lateAsk?.approved"),
         read("lateReply", "!lateReply?.timedOut"),
       ],
+      // Each fails where the step was skipped, as no rule does.
+      fails: [
+        read("lateAsk", "lateAsk.approved"),
+        read("lateAsk", "!lateAsk.timedOut && lateAsk.approved"),
+        read("lateAsk", "lateAsk.approved === false"),
+        read("lateAsk", "lateAsk.timedOut"),
+        read("lateReply", "!lateReply.timedOut"),
+        read("lateReply", "lateReply.timedOut === false"),
+      ],
     }).toStrictEqual({
       declined: Array.from({ length: 4 }, () => ["declined", "declined", true]),
       approved: Array.from({ length: 3 }, () => ["approved", "approved", true]),
@@ -562,9 +646,317 @@ describe("a step's data, as rules and among words", () => {
         ["formula", "declined unanswered", true],
         ["formula", "declined unanswered", true],
         ["formula", "declined unanswered skipped", true],
-        ["formula formula", "declined skipped", true],
+        ["formula", "declined skipped", true],
         ["formula", "reply skipped", true],
       ],
+      fails: [
+        ["formula", "approved", true],
+        ["formula", "approved", true],
+        ["formula", "declined", true],
+        ["formula", "unanswered", true],
+        ["formula", "reply", true],
+        ["formula", "reply", true],
+      ],
+    });
+  });
+
+  it("reads text as empty or filled in only where the formula comes to just what that rule does, whatever the text holds or lacks", () => {
+    const one = "args.customer";
+    const none = "review.note";
+    const there = {
+      empty: [
+        ...waysFor(one).empty,
+        `${one}.trim() === ""`,
+        `${one}.trim().length === 0`,
+        `!${one}.trim()`,
+        `${one}?.trim() === ""`,
+      ],
+      filled: [
+        ...waysFor(one).filled,
+        `${one}.trim() !== ""`,
+        `${one}.trim().length > 0`,
+        `Boolean(${one}.trim())`,
+        `${one}?.trim() !== ""`,
+      ],
+    };
+    const cases = [
+      { read: one, held: heldTexts, ways: there },
+      { read: none, held: heldOrNone, ways: waysFor(none) },
+    ].flatMap(({ read, held, ways }) =>
+      (["empty", "filled"] as const).flatMap((op) =>
+        ways[op].map((text) => ({ read, held, op, text }))
+      )
+    );
+    expect({
+      writes: [writtenOf(one, "empty"), writtenOf(none, "filled")],
+      rules: cases.map(({ text }) => rulesOf(text)),
+      // Run on each, a throw told from a no.
+      comes: cases.map(({ text, held }) =>
+        held.map((each) => comesTo(text, each))
+      ),
+    }).toStrictEqual({
+      writes: [
+        '(args.customer ?? "").trim() == ""',
+        '(review.note ?? "").trim() != ""',
+      ],
+      rules: cases.map(({ read, op }) => [[read, op, undefined]]),
+      comes: cases.map(({ read, op, held }) =>
+        held.map((each) => comesTo(writtenOf(read, op), each))
+      ),
+    });
+  });
+
+  it("leaves text asked about in a way that comes to anything else, or fails where it is missing, a formula", () => {
+    const texts = {
+      "args.customer": [
+        "args.customer.length === 0",
+        "args.customer.length > 0",
+        "!args.customer",
+        '(args.customer ?? "") === ""',
+      ],
+      "review.note": [
+        "review.note.length === 0",
+        "!review.note",
+        "!review.note.trim()",
+        'review.note.trim() === ""',
+        'review.note?.trim() === ""',
+        'review.note?.trim() !== ""',
+        '(review.note ?? "") !== ""',
+        // Past the parentheses, no `?.` answers for text that is missing.
+        "(review.note?.trim()).length > 0",
+        "((review.note)?.trim()).length > 0",
+        // Strictly, `null` and `undefined` are two.
+        'review.note === null || review.note.trim() === ""',
+        'review.note !== null && review.note.trim() !== ""',
+        'review.note === undefined || review.note.trim() === ""',
+        'review.note !== undefined && review.note.trim() !== ""',
+      ],
+    };
+    const cases = Object.entries(texts).flatMap(([read, all]) =>
+      all.map((text) => ({
+        text,
+        held: read === "args.customer" ? heldTexts : heldOrNone,
+        rules: [writtenOf(read, "empty"), writtenOf(read, "filled")],
+      }))
+    );
+
+    expect({
+      rules: cases.map(({ text }) => rulesOf(text)),
+      // None comes to what a rule does, whatever it holds.
+      same: cases.filter(({ text, held, rules }) =>
+        rules.some((rule) =>
+          held.every((each) => comesTo(text, each) === comesTo(rule, each))
+        )
+      ),
+      // Compared with no text at all, it is what it says.
+      is: rulesOf('args.customer === ""'),
+      isNot: rulesOf('args.customer != ""'),
+      acme: rulesOf('args.customer === "Acme"'),
+    }).toStrictEqual({
+      rules: cases.map(({ text }) => [text]),
+      same: [],
+      is: customer("is", ""),
+      isNot: customer("isNot", ""),
+      acme: customer("is", "Acme"),
+    });
+  });
+
+  it("reads a rule with its guard among others that any one of will do, and a number's however its guard is written", () => {
+    const text =
+      'review.urgent || review.note == null || review.note.trim() === ""';
+    const condition = conditionIn(text, dataHere());
+    const back = condition === undefined ? "" : conditionText(condition);
+    const numbers = [undefined, null, -1, 6];
+    const guarded = [">", "<="].map((than) => ({
+      loose: `review.total != null && review.total ${than} 5`,
+      strict: `review.total !== null && review.total ${than} 5`,
+    }));
+
+    expect({
+      any: asked(text),
+      same: heldOrNone.map((each) => comesTo(back, each)),
+      numbers: guarded.map(({ strict }) => rulesOf(strict)),
+      comes: guarded.map(({ strict }) =>
+        numbers.map((each) => comesTo(strict, each))
+      ),
+    }).toStrictEqual({
+      any: {
+        join: "any",
+        rules: [
+          ["review.urgent", "yes", undefined],
+          ["review.note", "empty", undefined],
+        ],
+      },
+      same: heldOrNone.map((each) => comesTo(text, each)),
+      numbers: [[["review.total", "over", 5]], [["review.total", "atMost", 5]]],
+      comes: guarded.map(({ loose }) =>
+        numbers.map((each) => comesTo(loose, each))
+      ),
+    });
+  });
+
+  it("reads parts in parentheses as the one rule they are together, to the letter", () => {
+    const empty = [
+      '(review.note == null) || review.note.trim() === ""',
+      'review.note == null || (review.note.trim() === "")',
+      '((review.note == null)) || /* ( */ (review.note.trim() === "")',
+    ];
+    const texts = empty.flatMap((each) => [
+      `review.urgent || ${each}`,
+      `${each} || review.urgent`,
+      `(review.urgent || ${each})`,
+      `(${each} || review.urgent)`,
+      `(review.urgent) /* ) */ || ${each} || (review.urgent)`,
+    ]);
+    const conditions = texts.map((text) => conditionIn(text, dataHere()));
+    const ops = conditions.map((condition) =>
+      condition?.rules.map(({ read }) => read?.op)
+    );
+
+    expect({
+      ops,
+      sources: conditions.map(
+        (condition) =>
+          condition?.rules.find(({ read }) => read?.op === "empty")?.source
+      ),
+      comes: conditions.map((condition) =>
+        heldOrNone.map((each) =>
+          comesTo(condition === undefined ? "" : conditionText(condition), each)
+        )
+      ),
+    }).toStrictEqual({
+      ops: empty.flatMap(() => [
+        ["yes", "empty"],
+        ["empty", "yes"],
+        ["yes", "empty"],
+        ["empty", "yes"],
+        ["yes", "empty", "yes"],
+      ]),
+      sources: empty.flatMap((each) => Array.from({ length: 5 }, () => each)),
+      comes: texts.map((text) => heldOrNone.map((each) => comesTo(text, each))),
+    });
+  });
+
+  it("reads text that may be missing as containing words only where asked with ?., which never fails", () => {
+    const [safe, bare] = [
+      'review.note?.includes("hello")',
+      'review.note.includes("hello")',
+    ];
+
+    expect({
+      safe: [safe, `!${safe}`].map(rulesOf),
+      bare: [bare, `!${bare}`].map(rulesOf),
+      // Always there, so nothing can fail.
+      there: rulesOf('args.customer.includes("hello")'),
+      comes: [safe, bare].map((text) => comesTo(text, null)),
+    }).toStrictEqual({
+      safe: [
+        [["review.note", "contains", "hello"]],
+        [["review.note", "notContains", "hello"]],
+      ],
+      bare: [[bare], [`!${bare}`]],
+      there: customer("contains", "hello"),
+      comes: [false, "throws"],
+    });
+  });
+
+  it("leaves what reads past a skipped step or an answer that never came without ?. a formula, as it fails there and no rule does", () => {
+    // Each beside the rule it looks like, and is once it reads with `?.`.
+    const cases = [
+      ['(skipped.note ?? "").trim() === ""', "skipped?.note", "empty"],
+      ['(skipped.note ?? "").trim() !== ""', "skipped?.note", "filled"],
+      ['skipped.note == "Acme"', "skipped?.note", "is"],
+      ['skipped.note?.includes("Acme")', "skipped?.note", "contains"],
+      ["skipped.total > 5", "skipped?.total", "over"],
+      ["skipped.urgent", "skipped?.urgent", "yes"],
+      ["(skipped.tags?.length ?? 0) > 0", "skipped?.tags", "filled"],
+      ["skipped.team == review.team", "skipped?.team", "is"],
+      [
+        '(approve.payload.comment ?? "").trim() === ""',
+        "approve.timedOut === false ? approve.payload?.comment : null",
+        "empty",
+      ],
+    ] as const;
+    const safe = cases.map(([text]) =>
+      text
+        .replace("skipped.", "skipped?.")
+        .replace("approve.payload.", "approve.payload?.")
+    );
+
+    expect({
+      bare: cases.map(([text]) => [rulesOf(text), ofNone(text)]),
+      safe: safe.map((text) =>
+        conditionIn(text, dataHere())?.rules.map(({ read, pair }) => {
+          const asks = read ?? pair;
+          return [asks?.item.expression, asks?.op];
+        })
+      ),
+      comes: safe.map(ofNone),
+    }).toStrictEqual({
+      bare: cases.map(([text]) => [[text], "throws"]),
+      safe: cases.map(([, read, op]) => [[read, op]]),
+      // Missing is empty, and nothing else.
+      comes: cases.map((each) => each[2] === "empty"),
+    });
+  });
+
+  it("reads a comparison of what may be missing as a rule only where it says the same of null and undefined", () => {
+    const held = [undefined, null, -5, -1, 0, 1, 5, 6];
+    const total = "review.total";
+    const fixed = [-5, 0, 5].flatMap((value) =>
+      (["over", "atLeast", "under", "atMost", "is", "isNot"] as const).map(
+        (op) => ({ op, value })
+      )
+    );
+    const symbols: Partial<Record<RuleOp, string>> = {
+      over: ">",
+      atLeast: ">=",
+      under: "<",
+      atMost: "<=",
+      is: "==",
+      isNot: "!=",
+    };
+    const item = dataHere().find(({ expression }) => expression === total);
+    const alone = fixed.map(({ op, value }) => {
+      const text = `${total} ${symbols[op] ?? ""} ${String(value)}`;
+      const written = item && ruleOf(item, op, value).source;
+      return {
+        text,
+        reads: conditionIn(text, dataHere())?.rules[0]?.read?.op === op,
+        same: held.every(
+          (each) => comesTo(text, each) === comesTo(written ?? "", each)
+        ),
+      };
+    });
+    const pairs = Object.values(symbols).flatMap((symbol) => [
+      `state.seen ${symbol} ${total}`,
+      `${total} ${symbol} state.seen`,
+    ]);
+
+    expect({
+      // Read as the rule just where the two say the same.
+      wrong: alone.filter(({ reads, same }) => reads !== same),
+      custom: alone.flatMap(({ text, reads }) => (reads ? [] : [text])),
+      // Data may be anything, so none says the same without a guard.
+      pairs: pairs.map(rulesOf),
+      both: ["===", "=="].map((is) =>
+        rulesOf(`state.seen != null && state.seen ${is} ${total}`)
+      ),
+      // Of two that may be missing, one that is always there needs none.
+      one: rulesOf("review.brief === review.note"),
+    }).toStrictEqual({
+      wrong: [],
+      custom: [
+        "review.total > -5",
+        "review.total >= -5",
+        "review.total >= 0",
+        "review.total <= 0",
+        "review.total < 5",
+        "review.total <= 5",
+      ],
+      pairs: pairs.map((text) => [text]),
+      both: [[["state.seen", "is", total]], [["state.seen", "is", total]]],
+      one: [["review.brief", "is", "review.note"]],
     });
   });
 
@@ -639,6 +1031,54 @@ describe("a step's data, as rules and among words", () => {
       rules: [["review.total", "over", 5], own],
       back: text,
       broken: undefined,
+    });
+  });
+
+  it("keeps a condition none of whose parts reads as a rule whole, also beside a rule added to it", () => {
+    const text = 'args.customer.startsWith("VIP_") || args.customer.length > 6';
+    const rules = conditionIn(text, dataHere())?.rules ?? [];
+
+    expect({
+      whole: asked(text),
+      beside: conditionText({
+        join: "all",
+        rules: [...rules, { source: "review.urgent" }],
+      }),
+    }).toStrictEqual({
+      whole: { join: "all", rules: [text] },
+      beside: `(${text}) && review.urgent`,
+    });
+  });
+
+  it("keeps a rule that ends in a comment whole beside another, which the comment never takes in", () => {
+    const either =
+      'args.customer.startsWith("x") || args.customer.endsWith("y")';
+    const slashes =
+      'args.customer.startsWith("http://") || args.customer.endsWith("//")';
+    const texts = [
+      `${either} // comment`,
+      `${either} /* one */ // two /* three`,
+      'args.customer.startsWith("x") // comment',
+      'args.customer == "x" // a rule',
+    ];
+
+    expect({
+      closed: texts.map(besideUrgent),
+      // Each still asks for both, and is there to be changed again.
+      comes: texts.map((text) => [
+        comesTo(besideUrgent(text), "x"),
+        comesTo(besideUrgent(text).replace("review.urgent", "true"), "x"),
+        rulesOf(besideUrgent(text))?.length,
+      ]),
+      // What only looks like one takes nothing.
+      others: [slashes, `${either} /* // */`].map(besideUrgent),
+    }).toStrictEqual({
+      closed: texts.map((text) => `(${text}\n) && review.urgent`),
+      comes: texts.map(() => [false, true, 2]),
+      others: [
+        `(${slashes}) && review.urgent`,
+        `(${either} /* // */) && review.urgent`,
+      ],
     });
   });
 

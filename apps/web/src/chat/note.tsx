@@ -23,6 +23,7 @@ const styles = stylex.create({
   note: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
+    pointerEvents: "auto",
     display: "inline-flex",
     alignItems: "center",
     boxSizing: "border-box",

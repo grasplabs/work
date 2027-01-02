@@ -4,7 +4,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { readBindingDeclaration } from "../src/app/bindings/binding-read.ts";
 import { inspectApp, readAppManifest, registerApp } from "../src/app/host.ts";
 import type { ServerModules } from "../src/app/host.ts";
-import { AppError, defineApp, binding } from "../src/app/index.ts";
+import { KnownError, defineApp, binding } from "../src/app/index.ts";
 import type { AppConfig, WorkflowEventReference } from "../src/app/index.ts";
 import { runFunction } from "../src/app/isolate/runner.ts";
 import { databaseWriter } from "../src/app/queries/database-writer.ts";
@@ -78,11 +78,11 @@ const looseConnector = binding.connector as (
 ) => ReturnType<typeof binding.connector>;
 // SAFETY: as above.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-const LooseAppError = AppError as new (
+const LooseKnownError = KnownError as new (
   code: unknown,
   message: unknown,
   details?: unknown
-) => AppError;
+) => KnownError;
 
 /** The Notes registration. */
 const registration: Registration = {};
@@ -1096,9 +1096,9 @@ describe("declarations", () => {
   });
 });
 
-describe(AppError, () => {
+describe(KnownError, () => {
   test("carries its code, message and bounded details", () => {
-    const error = new AppError("note.not_found", "The note is unavailable.", {
+    const error = new KnownError("note.not_found", "The note is unavailable.", {
       id: "n1",
     });
     expect(error).toBeInstanceOf(Error);
@@ -1108,7 +1108,7 @@ describe(AppError, () => {
       error.message,
       error.details,
     ]).toStrictEqual([
-      "AppError",
+      "KnownError",
       "note.not_found",
       "The note is unavailable.",
       { id: "n1" },
@@ -1132,19 +1132,19 @@ describe(AppError, () => {
     ["one segment", "notfound", "dotted"],
     ["upper case", "Note.Missing", "dotted"],
   ])("refuses a code in %s", (_case, code, message) => {
-    expect(refusal(() => new AppError(code, "Message"))).toContain(message);
+    expect(refusal(() => new KnownError(code, "Message"))).toContain(message);
   });
 
   test("refuses an empty or long message, and large or non-JSON details", () => {
-    expect(refusal(() => new AppError("a.b", ""))).toContain("message");
-    expect(refusal(() => new AppError("a.b", "x".repeat(501)))).toContain(
+    expect(refusal(() => new KnownError("a.b", ""))).toContain("message");
+    expect(refusal(() => new KnownError("a.b", "x".repeat(501)))).toContain(
       "message"
     );
     expect(
-      refusal(() => new AppError("a.b", "m", { text: "x".repeat(17_000) }))
+      refusal(() => new KnownError("a.b", "m", { text: "x".repeat(17_000) }))
     ).toContain("details");
     expect(
-      refusal(() => new LooseAppError("a.b", "m", { at: new Date() }))
+      refusal(() => new LooseKnownError("a.b", "m", { at: new Date() }))
     ).toContain("details");
   });
 });
@@ -1194,7 +1194,7 @@ describe("ctx.db for writing", () => {
 });
 
 describe("the runner", () => {
-  test("hands App code a called function's domain failure as its own AppError class, as it arrives across an isolate", async () => {
+  test("hands App code a called function's domain failure as its own KnownError class, as it arrives across an isolate", async () => {
     const recover = server.action({
       args: {},
       returns: v.string(),
@@ -1203,16 +1203,16 @@ describe("the runner", () => {
           await ctx.runMutation(create, { title: "a" });
           return "accepted";
         } catch (error) {
-          return error instanceof AppError
+          return error instanceof KnownError
             ? `${error.code}: ${error.message}`
-            : "not an AppError";
+            : "not a KnownError";
         }
       },
     });
     const registered = notes({}, { notes: { list, create, recover } });
-    // What crosses an isolate boundary: an Error named AppError, its class lost.
+    // What crosses an isolate boundary: an Error named KnownError, its class lost.
     const crossed = Object.assign(new Error("Notes are closed."), {
-      name: "AppError",
+      name: "KnownError",
       code: "note.closed",
     });
     const channel = {

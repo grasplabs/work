@@ -1,10 +1,5 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import {
-  businessProcessSchema,
-  storedProcessOf,
-} from "@grasp-os/shared/business-processes";
-import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 import { isAdmin, requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import {
@@ -41,11 +36,9 @@ import { activeMember } from "../auth/membership-sql.ts";
 import {
   workflowResourceLifecycles,
   workflowResourceMembers,
-  workflowResourceProcesses,
   workflowResources,
 } from "../db/core/schema.ts";
 import { inList, isUniqueViolation, notNullFailed } from "../db/d1.ts";
-import { insertWhere } from "../db/insert-where.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "../organization/sharing.ts";
 import { quotaLimits } from "./quotas.ts";
 import { stillBuildsWorkflow } from "./roles.ts";
@@ -311,7 +304,7 @@ export const requireStillBuilds = async (
 const resourceOf = (
   workflow: LiveWorkflow,
   role: MemberRole,
-  { process, paused }: { process: BusinessProcess | null; paused: boolean }
+  paused: boolean
 ): WorkflowResource => ({
   id: workflow.id,
   namespace: workflowNamespace,
@@ -321,7 +314,6 @@ const resourceOf = (
   currentVersion: workflow.currentVersion,
   liveLabel: workflow.liveLabel,
   role,
-  process,
   paused,
   createdAt: workflow.createdAt.toISOString(),
 });
@@ -344,41 +336,6 @@ const pausedAmong = async (
       )
     );
   return new Set(rows.map(({ id }) => id));
-};
-
-/**
- * The business process each of `workflows` serves, by ID, in one read: a
- * workflow none was set for has no entry.
- */
-const processesOf = async (
-  env: Env,
-  workflows: readonly string[]
-): Promise<Map<string, BusinessProcess>> => {
-  if (workflows.length === 0) {
-    return new Map();
-  }
-  const rows = await drizzle(env.DB)
-    .select({
-      id: workflowResourceProcesses.workflowResourceId,
-      process: workflowResourceProcesses.process,
-    })
-    .from(workflowResourceProcesses)
-    .where(inList(workflowResourceProcesses.workflowResourceId, workflows));
-  return new Map(
-    rows.flatMap(({ id, process }) => {
-      const stored = storedProcessOf(process);
-      return stored === null ? [] : [[id, stored] as const];
-    })
-  );
-};
-
-/** The business process workflow `id` serves; null for none. */
-const processOf = async (
-  env: Env,
-  id: string
-): Promise<BusinessProcess | null> => {
-  const processes = await processesOf(env, [id]);
-  return processes.get(id) ?? null;
 };
 
 export const workflowEntry = (
@@ -489,7 +446,7 @@ export const createWorkflowResource = async (
       createdAt,
     },
     ceilingOf(by),
-    { process: null, paused: false }
+    false
   );
 };
 
@@ -500,27 +457,19 @@ export const getWorkflowResource = async (
   id: unknown
 ): Promise<WorkflowResource> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
-  const [process, paused] = await Promise.all([
-    processOf(env, workflow.id),
-    pausedAmong(env, [workflow.id]),
-  ]);
-  return resourceOf(workflow, workflow.role, {
-    process,
-    paused: paused.has(workflow.id),
-  });
+  const paused = await pausedAmong(env, [workflow.id]);
+  return resourceOf(workflow, workflow.role, paused.has(workflow.id));
 };
 
 /**
  * Sets the name people see for workflow `id` to `input`
  * (`workflowTitleSchema`), or clears it with null or an empty one, for its
- * builders, as its business process is set: it names nobody and grants
- * nothing, and `name`, which everything references, stays. The change and
- * its audit event are one batch, the event stored first, while the title
- * before is there to read; setting what is set changes and records
- * nothing. The event has the title
- * and the one before, as the business
- * process's has: everyone with a role reads a title in place of the name,
- * and two workflows may share one, so what it was called when is on
+ * builders: it names nobody and grants nothing, and `name`, which
+ * everything references, stays. The change and its audit event are one
+ * batch, the event stored first, while the title before is there to read;
+ * setting what is set changes and records nothing. The event has the title
+ * and the one before: everyone with a role reads a title in place of the
+ * name, and two workflows may share one, so what it was called when is on
  * record.
  */
 export const setWorkflowTitle = async (
@@ -557,61 +506,6 @@ export const setWorkflowTitle = async (
       )
     ),
     db.update(workflowResources).set({ title }).where(changes),
-  ]);
-  if (written.meta.changes === 0) {
-    await requireStillBuilds(env, by, workflow.id);
-  }
-  return await getWorkflowResource(env, by, workflow.id);
-};
-
-/**
- * Sets the business process workflow `id` serves to `input`
- * (`businessProcessSchema`), or clears it with null, for its builders. The
- * change and its audit event are one batch, as a title's are
- * (`setWorkflowTitle`); setting what is set changes and records nothing.
- */
-export const setWorkflowProcess = async (
-  env: Env,
-  by: Acting,
-  id: unknown,
-  input: unknown
-): Promise<WorkflowResource> => {
-  const workflow = await requireWorkflowRole(env, by, id, "builder");
-  const process = workflowResourceErrors.parse(
-    "workflow.resource_invalid",
-    businessProcessSchema.nullable(),
-    input
-  );
-  const processes = workflowResourceProcesses;
-  const before = sql`(SELECT ${processes.process} FROM ${processes}
-    WHERE ${processes.workflowResourceId} = ${workflow.id})`;
-  const changes = sql`${before} IS NOT ${process}
-    AND ${stillBuildsWorkflow(env, by.userId, workflow.id)}`;
-  const set = { setBy: by.userId, setAt: new Date() };
-  const db = drizzle(env.DB);
-  const [, written] = await auditedBatch(env, db, [
-    outboxedEventWithDetailWhere(
-      db,
-      createAuditEvent(
-        workflowEntry(by, "workflow.process_set", workflow.id, { process }),
-        "core"
-      ),
-      { previousProcess: before },
-      changes
-    ),
-    process === null
-      ? db
-          .delete(processes)
-          .where(and(eq(processes.workflowResourceId, workflow.id), changes))
-      : insertWhere(
-          db,
-          processes,
-          { workflowResourceId: workflow.id, ...set, process },
-          changes
-        ).onConflictDoUpdate({
-          target: processes.workflowResourceId,
-          set: { ...set, process },
-        }),
   ]);
   if (written.meta.changes === 0) {
     await requireStillBuilds(env, by, workflow.id);
@@ -658,21 +552,15 @@ export const listWorkflowResources = async (
     return one.name < other.name ? -1 : 1;
   });
   const ids = rows.map(({ id }) => id);
-  const [roles, processes, paused] = await Promise.all([
+  const [roles, paused] = await Promise.all([
     rolesIn(env, by, rows),
-    processesOf(env, ids),
     pausedAmong(env, ids),
   ]);
   return rows.flatMap((row) => {
     const role = roles.get(row.id);
     return role === undefined
       ? []
-      : [
-          resourceOf(row, role, {
-            process: processes.get(row.id) ?? null,
-            paused: paused.has(row.id),
-          }),
-        ];
+      : [resourceOf(row, role, paused.has(row.id))];
   });
 };
 

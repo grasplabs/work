@@ -3073,7 +3073,7 @@ interface App<Bindings extends Binding = Binding> {
 
 export declare const defineApp: <const Declared extends AppBindings = Record<never, never>>(config: AppConfig<Declared>) => App<BindingsOf<Declared>>;
 
-export declare class AppError extends Error {
+export declare class KnownError extends Error {
   readonly code: string;
   readonly details?: JsonValue;
   constructor(code: string, message: string, details?: JsonValue);

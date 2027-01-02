@@ -1,3 +1,4 @@
+import { isRecord } from "@grasp-os/shared/json";
 import type { StartPrefill } from "@grasp-os/shared/start-prefill";
 import type {
   DiagramTask,
@@ -21,7 +22,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
 } from "@grasp-os/ui/components/empty";
@@ -34,8 +34,10 @@ import { Icon, LoaderIcon, RedoIcon, UndoIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
+  font,
   media,
   radius,
+  shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -54,7 +56,6 @@ import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
 import type { Loaded } from "../core/load-from-core.tsx";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
-import { canvasBar } from "../frame/canvas-bar.stylex.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { branchOnAnswer, partNoReply, underYes } from "./answer-branch.ts";
 import {
@@ -91,8 +92,9 @@ import {
 import type { InsertAt } from "./draft-document.ts";
 import { withEarlyEnds } from "./early-ends.ts";
 import { EndInspector, useEndingWords } from "./end-inspector.tsx";
+import type { EndFields, SaveEnd } from "./ending-field.tsx";
 import { callableMembers, insertAction, lackFor } from "./insert-action.ts";
-import { strandedBy } from "./never-runs.ts";
+import { endsBefore, strandedBy } from "./never-runs.ts";
 import type { CanvasAsk } from "./page-search.ts";
 import {
   PanelHead,
@@ -100,9 +102,10 @@ import {
   problemsAt,
   useStepKind,
 } from "./panel-frame.tsx";
-import type { RunFace } from "./start-run.tsx";
+import type { TestLink } from "./run-control.tsx";
 import { askSoul, withAttachedFiles } from "./step-bindings.ts";
 import type { ActionChoice } from "./step-bindings.ts";
+import { jsonOf } from "./step-fields.tsx";
 import { StepFacts, StepInspector } from "./step-inspector.tsx";
 import {
   fieldReaders,
@@ -160,19 +163,9 @@ const styles = stylex.create({
     paddingBlock: space["3"],
     color: colors.warning,
   },
-  // It fills the room the page gives it. Every corner on it, the canvas's and
-  // its panels' alike, is a plain round one. Damsko's radii are drawn for its
-  // squircle, whose 20px reads like a round 9 (tokens.css): round, what stands
-  // alone takes less, and what stands in another takes its radius less the
-  // gap between them, so the two corners run round one middle.
+  // It fills the room the page gives it. Its blocks, cards and panels take
+  // their corners from one place (corners.stylex.ts).
   flow: {
-    "--damsko-radius-shape": "round",
-    // A block of steps; its cards take theirs from it (canvas/canvas.styles.ts).
-    "--damsko-radius-2xl": "20px",
-    // A panel, a menu and a field.
-    "--damsko-radius-xl": "12px",
-    // A row in a menu.
-    "--damsko-radius-lg": `calc(${radius.xl} - ${space.popupPadding})`,
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
@@ -198,17 +191,33 @@ const styles = stylex.create({
   // What is said of the draft, above the canvas: however much, it scrolls
   // and leaves the canvas most of the room.
   said: { flexShrink: 0, maxHeight: "40dvh", overflowY: "auto" },
-  // Clear of the page's way back and actions, where they float over its top
-  // (frame/canvas-bar.tsx).
-  saidUnder: {
-    paddingBlockStart: {
-      default: null,
-      ":not(:empty)": {
-        default: canvasBar.under,
-        [media.maxLg]: canvasBar.underNarrow,
-      },
-    },
+  // What a step still needs, floating over the canvas's top as its other
+  // notices do, so opening or closing a step never moves the canvas.
+  // Its words at the start and Fill in at the end, on one line however
+  // narrow: on a phone the words wrap beside the button, a short bar.
+  unfinished: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+    margin: 0,
+    // As much room round its words as round its button, and as tall as the
+    // canvas's tools beside it: an xs button's 28px and twice this, 40px.
+    paddingBlock: `calc(${space["1"]} + ${space["1"]} / 2)`,
+    paddingInline: space["3"],
+    borderRadius: radius.xl,
+    backgroundColor: colors.card,
+    boxShadow: shadow.lg,
+    color: colors.warning,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    textAlign: "start",
+    pointerEvents: "auto",
+    outlineWidth: { default: null, [media.forcedColors]: 1 },
+    outlineStyle: { default: null, [media.forcedColors]: "solid" },
+    outlineColor: { default: null, [media.forcedColors]: "CanvasText" },
   },
+  fillIn: { flexShrink: 0 },
   // Why the last change didn't go through, over the canvas.
   banner: {
     width: "auto",
@@ -336,14 +345,12 @@ const OutdatedNote = ({
 };
 
 /** Nothing to draw: `words`, in the middle of the room the canvas would take. */
-const Nothing = ({ words, run }: { words: string; run?: ReactNode }) => (
+const Nothing = ({ words }: { words: string }) => (
   <div {...stylex.props(styles.nothing)}>
     <Empty size="sm" style={styles.empty}>
       <EmptyHeader>
         <EmptyDescription>{words}</EmptyDescription>
       </EmptyHeader>
-      {/* Run stays at hand with no drawing to carry its bar. */}
-      {run === undefined ? null : <EmptyContent>{run}</EmptyContent>}
     </Empty>
   </div>
 );
@@ -457,9 +464,13 @@ const tasksIn = (diagram: WorkflowDiagram | null): DiagramTask[] =>
 const isOf = (open: string, ids: readonly string[]): boolean =>
   ids.includes(open) || ids.includes(stepIdIn(open));
 
-/** What a link's `ask` opens: its Start, to set up, or a step. */
-const openedBy = (ask: CanvasAsk | undefined): string | null =>
-  ask?.start === undefined ? (ask?.step ?? null) : START_ID;
+/** What a link's `ask` opens: nothing when it opens Test on a run, else Start or a step. */
+const openedBy = (ask: CanvasAsk | undefined): string | null => {
+  if (ask?.testRun !== undefined) {
+    return null;
+  }
+  return ask?.start === undefined ? (ask?.step ?? null) : START_ID;
+};
 
 /**
  * What is open on the canvas, kept by its ID so a new drawing finds it
@@ -481,7 +492,8 @@ const useOpenStep = (diagram: WorkflowDiagram | null, ask?: CanvasAsk) => {
     setAsked(ask);
     setGiven(ask);
     const id = openedBy(ask);
-    if (id !== null) {
+    // A run to test on opens Test, which takes the open step's place.
+    if (id !== null || ask?.testRun !== undefined) {
       setOpen(id);
     }
   }
@@ -608,13 +620,14 @@ const Unfinished = ({
   }
   const name = stepName(first);
   return (
-    <output {...stylex.props(styles.caption)}>
+    <output {...stylex.props(styles.unfinished)}>
       {t`“${name}” needs a few details before you can test or publish.`}{" "}
       <Button
         onClick={() => {
           onShow(first.id);
         }}
         size="xs"
+        style={styles.fillIn}
         variant="outline"
       >
         {t`Fill in`}
@@ -624,24 +637,48 @@ const Unfinished = ({
 };
 
 /**
+ * What floats over the canvas's top: that Grasp is changing the draft, else,
+ * for who changes it here, what a step still needs while none is open (an
+ * open step's panel says that itself). Over the canvas, never above it, so
+ * opening or closing a step never moves it.
+ */
+const DraftNotice = ({
+  busy,
+  draft,
+  edits,
+  opened,
+  onShow,
+}: {
+  busy: boolean;
+  draft: WorkflowDraft;
+  edits: boolean;
+  opened: boolean;
+  onShow: (id: string) => void;
+}) => {
+  const { t } = useLingui();
+  if (busy) {
+    return (
+      <Badge icon={LoaderIcon} variant="info">
+        {t`Grasp is updating the draft…`}
+      </Badge>
+    );
+  }
+  return edits && !opened ? <Unfinished draft={draft} onShow={onShow} /> : null;
+};
+
+/**
  * What is said of the draft above its canvas: that an older Grasp wrote
  * it, that it can't be changed here, why the last change didn't go
  * through, and why the drawing may be behind.
  */
 const DraftWords = ({
-  backOver,
   editing,
   from,
   locked,
   parserFailed,
   onRetry,
   onFresh,
-  edits,
-  opened,
-  onShow,
 }: {
-  /** The page's way back floats over the canvas's top: they stand under it. */
-  backOver: boolean;
   editing: WorkflowEditing;
   from: DrawnFrom;
   locked: boolean;
@@ -650,15 +687,10 @@ const DraftWords = ({
   onRetry: () => Promise<void>;
   /** Drops what still waits to be made, as Refresh shows the draft anew. */
   onFresh: () => void;
-  /** Whether it is changed here, and a step's panel is open, which says what that step needs itself. */
-  edits: boolean;
-  opened: boolean;
-  /** Opens a step. */
-  onShow: (id: string) => void;
 }) => {
   const { draft, failure } = editing;
   return (
-    <div {...stylex.props(styles.said, backOver && styles.saidUnder)}>
+    <div {...stylex.props(styles.said)}>
       <OutdatedNote outdated={draft.outdated} />
       <ParserFailed failed={parserFailed} />
       <RemovedText style={styles.banner} />
@@ -672,7 +704,6 @@ const DraftWords = ({
           onRetry={onRetry}
         />
       )}
-      {edits && !opened ? <Unfinished draft={draft} onShow={onShow} /> : null}
       {draft.diagram === null ? (
         <Caption
           from={from}
@@ -693,7 +724,7 @@ const DraftWords = ({
   );
 };
 
-/** Undo and Redo, over the canvas's top left corner. */
+/** Undo and Redo, first on the bar at the canvas's foot. */
 const HistoryTools = ({
   editing,
   locked,
@@ -860,6 +891,12 @@ const idAt = (place: string): string => {
   return place === "/result" ? END_ID : place.slice(place.indexOf(":") + 1);
 };
 
+/** Whether a run may come to the End of `source`: one that doesn't read stops nothing before it. */
+const isEndReached = (source: string): boolean => {
+  const document = jsonOf(source)?.value;
+  return !isRecord(document) || !endsBefore(document);
+};
+
 /**
  * What of the builder's isn't in the draft yet, and the panel that holds
  * it, if one does: what is theirs to put right first, then what is typed in
@@ -953,6 +990,9 @@ const useUnsaved = (
         ? [place]
         : []
     ),
+    /** Whether the panel of `id`, open or closed, holds what isn't in the draft. */
+    holds: (id: string): boolean =>
+      held.some(({ place }) => idAt(place) === id),
     onHeld: (now: readonly HeldPlace[]): void => {
       setHeld(now);
       editing.keepPanels(new Set(now.map(({ place }) => place)));
@@ -1060,6 +1100,14 @@ const startsWithin = (
     ? undefined
     : (onSettingUp) => renderStarts({ ...at, onSettingUp });
 
+/** `fields` written over step `id` of `source`, its files attached. */
+const withStep = (
+  source: string,
+  id: string,
+  fields: Readonly<Record<string, unknown>>
+): string =>
+  withAttachedFiles(updateStep(source, pointerOf(source, id), fields), id);
+
 /** The workflow a test runs, once its draft has a drawing. */
 const workflowForTest = (draft: WorkflowDraft, workflow?: string) =>
   draft.diagram === null ? undefined : workflow;
@@ -1078,14 +1126,13 @@ export const WorkflowFlow = ({
   draft: given,
   live,
   trigger,
-  run,
+  test,
   catalog,
   busy = false,
   moreTriggers,
   startsBlocked,
   renderStarts,
   away,
-  backOver = false,
   ask,
   onUnsaved,
 }: {
@@ -1098,8 +1145,8 @@ export const WorkflowFlow = ({
   /** Its live version drawn, shown while the draft has no drawing yet; null before one is live. */
   live?: WorkflowPublishedDiagram | null;
   trigger: TriggerKind | null | undefined;
-  /** Run, which starts its live version by hand, in the face asked for; none before one is live. */
-  run?: (face: RunFace) => ReactNode;
+  /** The bar's Test, whose window docks by the canvas: none, and it isn't tested here. */
+  test?: TestLink;
   catalog: StepCatalog;
   /** Grasp's chat is changing the draft: nothing changes it here meanwhile. */
   busy?: boolean;
@@ -1111,8 +1158,6 @@ export const WorkflowFlow = ({
   renderStarts?: (at: StartAt) => ReactElement | null;
   /** Another view of the page shows instead: its keys do nothing here. */
   away?: boolean;
-  /** The page's way back floats over the canvas's top left corner. */
-  backOver?: boolean;
   /** What a link asks of it: a step to open, a run to test the draft on. */
   ask?: CanvasAsk | undefined;
   /** Hears what of the builder's isn't in the draft yet, each time that changes. */
@@ -1173,7 +1218,7 @@ export const WorkflowFlow = ({
     toast.warning(t`Nothing can run after “${stop}”`, {
       description:
         by.type === "raise" || by.type === "end"
-          ? t`It always ends the run. Put it last or in a branch, or set “Runs only when” on it first.`
+          ? t`It always ends the run. Put it last or in a branch, or add a rule under More options first.`
           : t`Every path ends the workflow. Leave one path open or move this step to the end.`,
     });
     return { source };
@@ -1313,7 +1358,7 @@ export const WorkflowFlow = ({
   const recordOf = (task: DiagramTask | undefined) =>
     task === undefined ? undefined : stepRecordAt(draft.source, task.pointer);
   const openPlace = placeOf(chosen, recordOf(step ?? undefined));
-  const { unsaved, unsavedIds, closing, onHeld } = useUnsaved(
+  const { unsaved, unsavedIds, closing, holds, onHeld } = useUnsaved(
     editing,
     openPlace,
     queued,
@@ -1425,6 +1470,40 @@ export const WorkflowFlow = ({
       },
       { what: "/args", inPanel: true }
     );
+  /**
+   * Saves what the workflow returns and End's result, in the panel at
+   * `place`, End's or Finish step `id`'s, which keeps what didn't go
+   * through: every Finish step takes them on. That step's own fields go in
+   * the same change, first, so one save is one revision and one Undo.
+   */
+  const saveEndAt =
+    (place: string, id?: string): SaveEnd =>
+    async (fields: EndFields, renames, own = {}): Promise<boolean> =>
+      await change(
+        (source) => {
+          requireSameTarget(draft.source, source, {
+            id: null,
+            fields: Object.keys(fields),
+          });
+          let stepped = source;
+          if (id !== undefined && Object.keys(own).length > 0) {
+            requireSameTarget(draft.source, source, {
+              id,
+              fields: Object.keys(own),
+            });
+            stepped = withStep(source, id, own);
+          }
+          return {
+            source: withEarlyEnds(
+              updateTop(stepped, fields),
+              stepped,
+              called,
+              renames
+            ),
+          };
+        },
+        { what: place, inPanel: true }
+      );
   const says = useSummaries(draft, called, edits);
   const deciders = useDeciders(draft.source);
   const members = callableMembers(draft.source);
@@ -1452,38 +1531,21 @@ export const WorkflowFlow = ({
         />
       );
     }
-    if (id === END_ID && !edits) {
-      return undefined;
-    }
     if (id === END_ID) {
-      return (
+      // No run comes to an End where every way stops before it: it isn't
+      // drawn. What was typed in it before that and isn't saved still opens
+      // it, to save or discard.
+      return edits && (isEndReached(draft.source) || holds(END_ID)) ? (
         <EndInspector
           calls={called}
           locked={locked}
           onClose={onClose}
-          onSave={async (fields) =>
-            await change(
-              (source) => {
-                requireSameTarget(draft.source, source, {
-                  id: null,
-                  fields: Object.keys(fields),
-                });
-                return {
-                  source: withEarlyEnds(
-                    updateTop(source, fields),
-                    source,
-                    called
-                  ),
-                };
-              },
-              { what: "/result", inPanel: true }
-            )
-          }
+          onSave={saveEndAt("/result")}
           problems={problemsAt(draft.problems, ["/result", "/returns"])}
           revision={draft.revision}
           source={draft.source}
         />
-      );
+      ) : undefined;
     }
     if (task === undefined || id === null) {
       return undefined;
@@ -1521,12 +1583,7 @@ export const WorkflowFlow = ({
                   id: task.id,
                   fields: Object.keys(fields),
                 });
-                return {
-                  source: withAttachedFiles(
-                    updateStep(source, pointerOf(source, task.id), fields),
-                    task.id
-                  ),
-                };
+                return { source: withStep(source, task.id, fields) };
               },
               // A name keeps itself where it is typed (title-edit.tsx).
               {
@@ -1565,10 +1622,14 @@ export const WorkflowFlow = ({
           onConfirming: (asking) => {
             setConfirming(asking ? id : null);
           },
+          saveEnd:
+            record.type === "end" ? saveEndAt(place, task.id) : undefined,
         }}
         // Each step opens afresh.
         key={id}
         onClose={onClose}
+        // A branch's panel opens each of its paths.
+        onOpen={openId}
         // What it isn't given yet, its fields say (connected-action.tsx).
         open={id}
         problems={problemsOf(id, draft.problems, task, tasks).filter(
@@ -1580,6 +1641,7 @@ export const WorkflowFlow = ({
         }
         source={draft.source}
         step={record}
+        summaries={says?.summaries}
         task={task}
         workflow={workflow}
       />
@@ -1610,29 +1672,24 @@ export const WorkflowFlow = ({
             {movedPath}
           </output>
           <DraftWords
-            backOver={backOver}
             editing={editing}
             from={from}
             locked={locked}
             onFresh={drop}
             onRetry={retry}
-            edits={edits}
-            onShow={openId}
-            opened={step !== null}
             parserFailed={failed}
           />
           {diagram === null ? (
             // Nothing passed yet, as a new workflow starts: its builders
             // tell Grasp how the work runs, in its chat beside the canvas.
             <Nothing
-              run={run?.("words")}
               words={t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}
             />
           ) : (
             <WorkflowCanvas
-              backOver={backOver}
               catalog={catalog}
-              chosen={chosen}
+              // An End that goes with the last of what it held is open no more.
+              chosen={content === undefined ? null : chosen}
               diagram={diagramApart(diagram)}
               editing={
                 current && edits
@@ -1655,11 +1712,13 @@ export const WorkflowFlow = ({
               ending={endingOf(draft.source)}
               label={t`Diagram`}
               notice={
-                busy ? (
-                  <Badge icon={LoaderIcon} variant="info">
-                    {t`Grasp is updating the draft…`}
-                  </Badge>
-                ) : undefined
+                <DraftNotice
+                  busy={busy}
+                  draft={draft}
+                  edits={edits}
+                  onShow={openId}
+                  opened={step !== null}
+                />
               }
               onEnd={
                 edits
@@ -1679,30 +1738,35 @@ export const WorkflowFlow = ({
               panel={
                 content === undefined ? undefined : { content, onClose: close }
               }
-              run={run?.("words")}
               deciders={deciders}
               {...says}
               unsaved={unsavedIds}
               tools={
-                edits ? (
-                  <>
-                    <HistoryTools editing={editing} locked={locked} />
-                    {testableWorkflow === undefined ? null : (
-                      <TestDraft
-                        workflow={testableWorkflow}
-                        tasks={named}
-                        key={testableWorkflow}
-                        draft={draft}
-                        locked={locked}
-                        onOpen={close}
-                        onTrace={setTrace}
-                        testRun={testRun}
-                        unsaved={unsaved}
-                      />
-                    )}
-                  </>
-                ) : undefined
+                // There from the start, out of use until it can be changed.
+                store === undefined ? undefined : (
+                  <HistoryTools editing={editing} locked={locked} />
+                )
               }
+              toolWindow={
+                !edits ||
+                test === undefined ||
+                testableWorkflow === undefined ? undefined : (
+                  <TestDraft
+                    away={away}
+                    draft={draft}
+                    key={testableWorkflow}
+                    link={test}
+                    locked={locked}
+                    onOpen={close}
+                    onTrace={setTrace}
+                    tasks={named}
+                    testRun={testRun}
+                    unsaved={unsaved}
+                    workflow={testableWorkflow}
+                  />
+                )
+              }
+              away={away}
               trigger={trigger}
               moreTriggers={moreTriggers}
               startsBlocked={startsBlocked}
@@ -1741,12 +1805,9 @@ export const DraftFlow = ({
  */
 export const LiveFlow = ({
   published,
-  run,
   catalog,
 }: {
   published: WorkflowPublishedDiagram | null;
-  /** Run, which starts it by hand, in the face asked for. */
-  run?: (face: RunFace) => ReactNode;
   catalog: StepCatalog;
 }) => {
   const { t } = useLingui();
@@ -1759,12 +1820,12 @@ export const LiveFlow = ({
         />
       ) : (
         <WorkflowCanvas
+          barOver
           catalog={catalog}
           chosen={chosen}
           diagram={diagramApart(published.diagram)}
           label={t`Diagram`}
           onStep={open}
-          run={run?.("words")}
           panel={
             step === null
               ? undefined

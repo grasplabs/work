@@ -9,8 +9,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { z } from "zod";
 
-import { fieldLabel } from "../components/json-fields.tsx";
 import { formatDateTime } from "../format.ts";
+import { humanized } from "../humanized.ts";
 import { moneyText } from "./sample-values.ts";
 import { numberText } from "./typed-number.ts";
 
@@ -100,7 +100,7 @@ export const ResultValue = ({
       <KeyValueList
         items={Object.entries(value).map(([name, held]) => ({
           id: name,
-          label: fieldLabel(name),
+          label: humanized(name),
           value: isRecord(held) ? (
             <div
               {...stylex.props(moneyText(held) === undefined && styles.nested)}

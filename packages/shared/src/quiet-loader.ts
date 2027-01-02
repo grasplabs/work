@@ -1,7 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
-import { appErrorDetailsBytes } from "./apps.ts";
+import { knownErrorDetailsMaxBytes } from "./function-limits.ts";
 import {
   freeName,
   hasNodeModules,
@@ -259,10 +259,10 @@ const builtinsModule = "grasp-sandbox-builtins.js";
 
 /**
  * The most characters of a thrown error's details, as JSON, that cross: as
- * many as core keeps of an App error's (`appErrorDetailsBytes`, as UTF-8),
+ * many as core keeps of an App error's (`knownErrorDetailsMaxBytes`, as UTF-8),
  * since no character takes less than a byte. Core checks the bytes itself.
  */
-const maxThrownDetails = appErrorDetailsBytes;
+const maxThrownDetails = knownErrorDetailsMaxBytes;
 
 /** The most characters of a thrown error's whole JSON text that are read. */
 const maxThrownText = 2 * (maxThrownMessage + maxThrownDetails + 1024);

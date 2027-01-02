@@ -1,4 +1,5 @@
 import { Button } from "@grasp-os/ui/components/button";
+import { Separator } from "@grasp-os/ui/components/separator";
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
@@ -19,6 +20,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { canvasBehaviour } from "./canvas-behaviour.ts";
 import type { Edge } from "./canvas-behaviour.ts";
+import { canvasDock } from "./canvas-dock.stylex.ts";
 import { styles } from "./canvas.styles.ts";
 import { FindStep } from "./find-step.tsx";
 
@@ -28,15 +30,70 @@ import { FindStep } from "./find-step.tsx";
 
 /** Room above the drawing, clear of what floats over the canvas's top, in screen pixels. */
 export const ROOM_ABOVE = 72;
+/** What centres an arrow (36px) on the line of the bar at the canvas's foot (40px, `space["4"]` up). */
+const BESIDE_FOOT = 18;
+
+/** A step's panel or a tool's window is open on the canvas (canvas-dock.stylex.ts). */
+const DOCK_OPEN = ":has([data-canvas-dock]:not(:empty))";
 
 /** Where each of the frame's arrows stands, clear of what floats there. */
 const edges = stylex.create({
   // At their edge's foot: at mid height they would stand on a block's ports.
-  left: { insetInlineStart: space["4"], insetBlockEnd: ROOM_ABOVE },
-  right: { insetInlineEnd: space["4"], insetBlockEnd: ROOM_ABOVE },
-  top: { insetBlockStart: ROOM_ABOVE, insetInline: 0 },
-  bottom: { insetBlockEnd: ROOM_ABOVE, insetInline: 0 },
+  // In line with the bar in its middle where there is room beside that, an
+  // open overlay's taken off; else over it.
+  foot: {
+    insetBlockEnd: {
+      default: ROOM_ABOVE,
+      [canvasDock.docked]: BESIDE_FOOT,
+      [canvasDock.snug]: {
+        default: BESIDE_FOOT,
+        [stylex.when.ancestor(DOCK_OPEN)]: ROOM_ABOVE,
+      },
+    },
+  },
+  left: { insetInlineStart: space["4"] },
+  right: {
+    insetInlineEnd: {
+      default: space["4"],
+      [canvasDock.docked]: {
+        default: space["4"],
+        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.clear,
+      },
+    },
+  },
+  top: {
+    insetBlockStart: ROOM_ABOVE,
+    insetInlineStart: 0,
+    insetInlineEnd: {
+      default: 0,
+      [canvasDock.docked]: {
+        default: 0,
+        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.reach,
+      },
+    },
+  },
+  bottom: {
+    insetBlockEnd: ROOM_ABOVE,
+    insetInlineStart: 0,
+    insetInlineEnd: {
+      default: 0,
+      [canvasDock.docked]: {
+        default: 0,
+        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.reach,
+      },
+    },
+  },
 });
+
+/** The ground's dots, panned via GPU transform instead of background-position repaints. */
+export const Dots = () =>
+  usePart(
+    canvasBehaviour,
+    "dots",
+    {},
+    { "aria-hidden": true, ...stylex.props(styles.dots) },
+    "div"
+  );
 
 /** Everything on the canvas, moved by the viewport's one transform. */
 export const World = ({ children }: { children: ReactNode }) =>
@@ -78,28 +135,13 @@ const ZoomFigure = ({
   );
 };
 
-/** What floats over the canvas's top: its builders' tools, and what is happening to the draft. */
-export const Top = ({
-  tools,
-  notice,
-  backOver,
-}: {
-  tools: ReactNode;
-  notice: ReactNode;
-  /** The page's way back floats over the tools' corner: they stand under it. */
-  backOver: boolean;
-}) => (
-  <>
-    {tools === undefined ? null : (
-      <div {...stylex.props(styles.corner, backOver && styles.cornerUnder)}>
-        {tools}
-      </div>
-    )}
-    {notice === undefined ? null : (
+/** What floats over the canvas's top, in its middle: what is happening to the draft. */
+export const Top = ({ notice }: { notice: ReactNode }) =>
+  notice === undefined ? null : (
+    <div {...stylex.props(styles.top)}>
       <div {...stylex.props(styles.notice)}>{notice}</div>
-    )}
-  </>
-);
+    </div>
+  );
 
 /** The fewest steps worth a list to find one in: fewer where some are out of sight. */
 const FIND_FROM = 4;
@@ -121,32 +163,54 @@ const WhileCropped = ({
     "span"
   );
 
-/** What stands at the canvas's foot: Find a step, its zoom, and Run. */
+/**
+ * What stands at the canvas's foot, on one bar: its builders' `tools` (Undo
+ * and Redo), Find a step and its zoom; gone while a step's sheet stands over
+ * it, where Tab would reach what nobody sees.
+ */
 export const Foot = ({
   canvas,
-  run,
+  docked,
+  stepOpen,
+  tools,
   onFit,
   find,
 }: {
   canvas: PrimitiveHandle<typeof canvasBehaviour>;
-  run: ReactNode;
+  docked: boolean;
+  stepOpen: boolean;
+  tools: ReactNode;
   find: ComponentProps<typeof FindStep>;
   /** Before it fits: what stands over the drawing goes. */
   onFit: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
-  return (
+  const divider = (
+    <Separator decorative orientation="vertical" style={styles.divider} />
+  );
+  // The line after it comes and goes with it.
+  const finder = (
+    <>
+      <FindStep {...find} />
+      {divider}
+    </>
+  );
+  return stepOpen && !docked ? null : (
     <div {...stylex.props(styles.foot)}>
-      <div {...stylex.props(styles.bar, styles.zoomBar)}>
+      <div {...stylex.props(styles.bar)}>
+        {tools === undefined ? null : (
+          <>
+            {tools}
+            {divider}
+          </>
+        )}
+        {find.steps.length >= FIND_FROM ? finder : null}
+        {find.steps.length >= FIND_FROM_CROPPED &&
+        find.steps.length < FIND_FROM ? (
+          <WhileCropped canvas={canvas}>{finder}</WhileCropped>
+        ) : null}
         <fieldset {...stylex.props(styles.zoomGroup)}>
           <legend {...stylex.props(visuallyHidden)}>{t`Zoom`}</legend>
-          {find.steps.length >= FIND_FROM ? <FindStep {...find} /> : null}
-          {find.steps.length >= FIND_FROM_CROPPED &&
-          find.steps.length < FIND_FROM ? (
-            <WhileCropped canvas={canvas}>
-              <FindStep {...find} />
-            </WhileCropped>
-          ) : null}
           <Button
             aria-label={t`Fit to the screen`}
             onClick={() => {
@@ -181,9 +245,6 @@ export const Foot = ({
           </Button>
         </fieldset>
       </div>
-      {run === undefined ? null : (
-        <div {...stylex.props(styles.bar, styles.runBar)}>{run}</div>
-      )}
     </div>
   );
 };
@@ -193,7 +254,7 @@ export const Foot = ({
  * arrow, and a short word where the frame is narrow for the way it reads.
  * What is there may be steps or its End, so it says neither.
  */
-export const Beyond = ({
+const Beyond = ({
   canvas,
   edge,
 }: {
@@ -217,6 +278,7 @@ export const Beyond = ({
       ...stylex.props(
         styles.beyond,
         edge === "right" && styles.beyondNamed,
+        (edge === "left" || edge === "right") && edges.foot,
         edges[edge]
       ),
       children: (
@@ -231,3 +293,19 @@ export const Beyond = ({
     "button"
   );
 };
+
+/** The ways on past each edge of the frame (`Beyond`), but while a step's panel stands over the frame, which has its room. */
+export const BeyondEdges = ({
+  canvas,
+  docked,
+  stepOpen,
+}: {
+  canvas: PrimitiveHandle<typeof canvasBehaviour>;
+  docked: boolean;
+  stepOpen: boolean;
+}) =>
+  stepOpen && !docked
+    ? null
+    : (["left", "right", "top", "bottom"] as const).map((edge) => (
+        <Beyond canvas={canvas} edge={edge} key={edge} />
+      ));

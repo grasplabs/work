@@ -1,19 +1,13 @@
 import { isRecord } from "@grasp-os/shared/json";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
+import { Field, FieldError, FieldLabel } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Icon, SlidersHorizontalIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
@@ -22,15 +16,15 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
-import { conditionIn } from "./conditions.ts";
+import { conditionIn, isWithoutRule } from "./conditions.ts";
 import { ActionFields } from "./connected-action.tsx";
 import { expressionOf } from "./draft-document.ts";
-import { EarlyEndField } from "./early-end-field.tsx";
+import { EndingField } from "./ending-field.tsx";
 import { EventField, EventMatch } from "./event-field.tsx";
-import { FieldParts } from "./field-parts.tsx";
+import { FieldHead, FieldParts, Section } from "./field-parts.tsx";
+import { FormulaEditor } from "./formula-editor.tsx";
 import { useValueKindWords } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
-import { endsBefore } from "./never-runs.ts";
 import { OutputFields } from "./output-fields.tsx";
 import { askedIn, PeopleField } from "./people-field.tsx";
 import type { Caret } from "./readable-data.ts";
@@ -41,6 +35,7 @@ import {
   ValueEditor,
   WordsField,
   WorksOut,
+  isDetails,
 } from "./value-editor.tsx";
 import type { OnValue } from "./value-editor.tsx";
 import type { WorkflowActionCall } from "./workflow-actions.ts";
@@ -60,10 +55,11 @@ const styles = stylex.create({
     gap: space["2"],
     minWidth: 0,
   },
-  // As wide as a time is: a number and its unit, read together.
+  // As wide as a time is: a number and its unit, read together; the number
+  // wide enough for the word an empty one shows.
   duration: {
     display: "grid",
-    gridTemplateColumns: "4.5rem minmax(0, 9rem)",
+    gridTemplateColumns: "6rem minmax(0, 9rem)",
     gap: space["2"],
   },
 });
@@ -117,6 +113,7 @@ export type Written = { fields: Record<string, unknown> } | { invalid: string };
 export interface FieldOf {
   key: string;
   label: string;
+  /** What more there is to know of it: behind the info mark beside its name. */
   description?: string;
   /**
    * What shows it. `words`, `rules` and `list` hold text of their own (words
@@ -143,12 +140,14 @@ export interface FieldOf {
   options?: readonly { value: string; label: string }[];
   /** What rules come to when there are none. */
   always?: string;
+  /** What more comes of what it holds, under its control or its text: nothing while it is empty. */
+  note?: string;
   /** How details are added, and what is said of none. */
   add?: string;
   empty?: string;
   /** Its details are worked out here, for later steps to read: calculations too. */
   worksOut?: boolean;
-  /** An example of what goes in its words, while there are none. */
+  /** An example of what goes in its words, while there are none; for a time, what an empty one is. */
   example?: string;
   /** How many lines its words have room for at first. */
   rows?: number;
@@ -210,6 +209,7 @@ const DurationControl = ({
   text,
   invalid,
   locked,
+  placeholder,
   onText,
   onCommit,
   onLeave,
@@ -217,6 +217,8 @@ const DurationControl = ({
   text: string;
   invalid: boolean;
   locked: boolean;
+  /** What an empty number means. */
+  placeholder?: string;
   onText: (text: string) => void;
   onCommit: (text: string) => void;
   onLeave: () => void;
@@ -249,6 +251,7 @@ const DurationControl = ({
           setKept(unit);
           onText(durationOf(value.trim(), unit));
         }}
+        placeholder={placeholder}
         readOnly={locked}
         value={count}
       />
@@ -270,7 +273,7 @@ const DurationControl = ({
   );
 };
 
-/** A plain field: its label, control, description and why it doesn't read. */
+/** A plain field: its label with what more there is to know of it, its control, and why it doesn't read. */
 const Labelled = ({
   field,
   invalid,
@@ -281,42 +284,12 @@ const Labelled = ({
   children: ReactNode;
 }) => (
   <Field data-invalid={invalid !== undefined}>
-    <FieldLabel>{field.label}</FieldLabel>
+    <FieldHead info={field.description} label={field.label}>
+      <FieldLabel>{field.label}</FieldLabel>
+    </FieldHead>
     {children}
-    {field.description === undefined ? null : (
-      <FieldDescription>{field.description}</FieldDescription>
-    )}
     {invalid === undefined ? null : <FieldError match>{invalid}</FieldError>}
   </Field>
-);
-
-/** Its text, as written: an expression, or JSON. */
-const FormulaControl = ({
-  label,
-  text,
-  locked,
-  onText,
-  onLeave,
-}: {
-  /** What it is called, where no field round it says so. */
-  label?: string;
-  text: string;
-  locked: boolean;
-  onText: (text: string) => void;
-  onLeave: () => void;
-}) => (
-  <Textarea
-    aria-label={label}
-    mono
-    onBlur={onLeave}
-    onValueChange={(typed: string) => {
-      onText(typed);
-    }}
-    readOnly={locked}
-    rows={3}
-    submitShortcut="mod+enter"
-    value={text}
-  />
 );
 
 /** What every field's control takes. */
@@ -341,11 +314,9 @@ export interface FieldEditorProps {
   onKeep?: (item: ShownData, caret: Caret | undefined) => number | undefined;
 }
 
-/** A label, for a control of several parts. */
-const Head = ({ label }: { label: string }) => (
-  <Text as="div" size="sm" weight="medium">
-    {label}
-  </Text>
+/** A field's name, for a control of several parts, with what more there is to know of it. */
+const Head = ({ field }: { field: FieldOf }) => (
+  <FieldHead info={field.description} label={field.label} />
 );
 
 /** Why a field of several parts doesn't read, under it; nothing where the part says so itself (""). */
@@ -377,7 +348,7 @@ const WaitControl = ({
   // moment or reads as one of the dates on its way to another.
   const [typing, setTyping] = useState(false);
   return (
-    <FieldParts label={field.label}>
+    <FieldParts description={field.description} label={field.label}>
       {until === undefined && first === undefined ? null : (
         <NativeSelect
           aria-label={t`How it waits`}
@@ -428,21 +399,35 @@ const WaitControl = ({
       )}
       {until !== undefined &&
       (typing || (item === undefined && until !== "")) ? (
-        <FormulaControl
+        <FormulaEditor
+          data={data}
           label={t`Date and time`}
           locked={locked}
-          onLeave={onLeave}
-          onText={(typed) => {
+          onBlur={onLeave}
+          onChange={(typed) => {
             setTyping(true);
             onText(jsonText({ until: { $expr: typed } }));
           }}
-          text={until}
+          value={until}
         />
       ) : null}
       <Invalid>{invalid}</Invalid>
     </FieldParts>
   );
 };
+
+const jsonLooks: ReadonlySet<FieldOf["look"]> = new Set([
+  "value",
+  "action",
+  "ending",
+  "people",
+  "event",
+  "match",
+  "wait",
+]);
+
+/** Whether a field of this look holds its value as JSON, not an expression or words. */
+const isJsonLook = (look: FieldOf["look"]): boolean => jsonLooks.has(look);
 
 /** Whether a control shows what the field holds: else only its text does. */
 const isShown = ({ field, text, data }: FieldEditorProps): boolean => {
@@ -452,18 +437,11 @@ const isShown = ({ field, text, data }: FieldEditorProps): boolean => {
   if (field.look === "list") {
     return ["", "[]"].includes(text.trim()) || dataOf(data, text) !== undefined;
   }
-  const holdsJson = [
-    "value",
-    "action",
-    "ending",
-    "people",
-    "event",
-    "match",
-    "wait",
-  ].includes(field.look);
   return (
     field.look !== "formula" &&
-    (!holdsJson || text.trim() === "" || jsonOf(text) !== undefined)
+    (!isJsonLook(field.look) ||
+      text.trim() === "" ||
+      jsonOf(text) !== undefined)
   );
 };
 
@@ -471,7 +449,7 @@ const isShown = ({ field, text, data }: FieldEditorProps): boolean => {
 const mayList = ({ kind, only }: ShownData): boolean =>
   only !== "rule" && (kind === "array" || kind === undefined);
 
-/** What is said of a field, under its control. */
+/** What a person needs to know to go on with a field, under its control. */
 const Described = ({ children }: { children: string | undefined }) =>
   children === undefined ? null : (
     <Text color="muted" size="sm">
@@ -502,11 +480,7 @@ const WordsControl = ({
   <>
     <WordsField
       data={field.data ?? data}
-      head={
-        <Text as="span" size="sm" weight="medium">
-          {field.label}
-        </Text>
-      }
+      head={<Head field={field} />}
       invalid={invalid !== undefined}
       label={field.label}
       locked={locked}
@@ -517,7 +491,6 @@ const WordsControl = ({
       rows={field.rows}
       words={text}
     />
-    <Described>{field.description}</Described>
     {field.blank !== undefined &&
     invalid === undefined &&
     text.trim() === "" ? (
@@ -535,21 +508,23 @@ const RulesControl = ({
   invalid,
   locked,
   data: given,
+  onEditFormula,
   onText,
   onCommit,
   onLeave,
-}: FieldEditorProps) => {
+}: FieldEditorProps & { onEditFormula?: () => void }) => {
   const data = field.data ?? given;
   const condition = conditionIn(text, data);
   return condition === undefined ? null : (
     <>
-      <Head label={field.label} />
+      <Head field={field} />
       <RuleEditor
         always={field.always ?? ""}
         condition={condition}
         data={data}
         locked={locked}
         onCommit={onCommit}
+        onEditFormula={onEditFormula}
         onLeave={onLeave}
         onText={onText}
       />
@@ -569,7 +544,7 @@ const ListControl = ({
   const lists = data.filter(mayList);
   return (
     <>
-      <Head label={field.label} />
+      <Head field={field} />
       <DataButton
         data={lists}
         item={dataOf(data, text)}
@@ -583,7 +558,7 @@ const ListControl = ({
       <Described>
         {lists.length === 0
           ? t`There is no list yet. Add one to the trigger, or a step before this one that gives a list.`
-          : field.description}
+          : undefined}
       </Described>
     </>
   );
@@ -591,42 +566,46 @@ const ListControl = ({
 
 const ValueControl = (props: FieldEditorProps) => {
   const { field, text, invalid, locked, data, onLeave } = props;
-  return (
+  const value = text.trim() === "" ? {} : valueIn(text);
+  // Details and lists have a name over their own names; one value alone
+  // has its own, and in a row that opens they have one already.
+  const headed =
+    field.fold === undefined && (isDetails(value) || Array.isArray(value));
+  const editor = (
     <>
-      {field.fold === undefined ? <Head label={field.label} /> : null}
       <WorksOut value={field.worksOut === true}>
         <ValueEditor
           add={field.add}
           data={data}
           empty={field.empty}
+          info={field.description}
           label={field.label}
           locked={locked}
           onLeave={onLeave}
           onValue={valueWriter(props)}
-          value={text.trim() === "" ? {} : valueIn(text)}
+          value={value}
         />
       </WorksOut>
-      <Described>{field.description}</Described>
       <Invalid>{invalid}</Invalid>
     </>
   );
+  // Under its name as Finish's and End's fields are under theirs.
+  return headed ? <Section label={field.label}>{editor}</Section> : editor;
 };
 
-/** What a step that finishes the run early gives back: each detail End names. */
+/** What a run returns where it finishes, at a Finish step or End: each field the workflow returns. */
 const EndingControl = (props: FieldEditorProps) => {
   const { field, text, invalid, locked, data, document, onLeave } = props;
   return (
     <>
-      <Head label={field.label} />
-      <EarlyEndField
+      <EndingField
         data={data.filter(({ only }) => only !== "rule")}
-        isEndApart={endsBefore(document)}
+        document={document}
         label={field.label}
         locked={locked}
         onLeave={onLeave}
         onValue={valueWriter(props)}
         result={valueIn(text)}
-        returns={document.returns}
       />
       <Invalid>{invalid}</Invalid>
     </>
@@ -746,7 +725,7 @@ const OutputControl = ({
   const kindOf = useValueKindWords();
   return (
     <>
-      {field.fold === undefined ? <Head label={field.label} /> : null}
+      {field.fold === undefined ? <Head field={field} /> : null}
       <OutputFields
         empty={field.empty}
         flagged={invalid !== undefined}
@@ -757,13 +736,12 @@ const OutputControl = ({
         onText={onText}
         text={text}
       />
-      <Described>{field.description}</Described>
     </>
   );
 };
 
 /** The control of a field, by its look, where one shows it. */
-const Control = (props: FieldEditorProps) => {
+const Control = (props: FieldEditorProps & { onEditFormula?: () => void }) => {
   const { field, text, invalid, locked, data, onText, onCommit, onLeave } =
     props;
   switch (field.look) {
@@ -814,6 +792,7 @@ const Control = (props: FieldEditorProps) => {
             onCommit={onCommit}
             onLeave={onLeave}
             onText={onText}
+            placeholder={field.example}
             text={text}
           />
           <Invalid>{invalid}</Invalid>
@@ -847,11 +826,25 @@ export const FieldEditor = (props: FieldEditorProps) => {
   const { field, text, invalid, locked, written, onWritten, onText, onLeave } =
     props;
   const { t } = useLingui();
+  // Its formula was asked for from a rule in it: focus goes along.
+  const [editing, setEditing] = useState(false);
   const shown = isShown(props);
+  const isJson = isJsonLook(field.look);
+  // What comes of no rule is said in its place.
+  const isEmpty =
+    field.look === "rules" ? isWithoutRule(text) : text.trim() === "";
+  const note = isEmpty ? undefined : field.note;
   if (shown && !written) {
     return (
       <div {...stylex.props(styles.section)}>
-        <Control {...props} />
+        <Control
+          {...props}
+          onEditFormula={() => {
+            setEditing(true);
+            onWritten(true);
+          }}
+        />
+        <Described>{note}</Described>
       </div>
     );
   }
@@ -864,23 +857,28 @@ export const FieldEditor = (props: FieldEditorProps) => {
         }}
         invalid={invalid}
       >
-        <FormulaControl
+        <FormulaEditor
+          data={isJson ? [] : (field.data ?? props.data)}
+          focus={editing}
+          language={isJson ? "json" : "js"}
           locked={locked}
-          onLeave={onLeave}
-          onText={(typed) => {
+          onBlur={onLeave}
+          onChange={(typed) => {
             // It may read as a control's halfway through a word: the text
             // stays under the caret until its builder asks for the fields.
             onWritten(true);
             onText(typed);
           }}
-          text={text}
+          value={text}
         />
       </Labelled>
+      <Described>{note}</Described>
       {written && field.look !== "formula" ? (
         <span>
           <Button
             disabled={!shown}
             onClick={() => {
+              setEditing(false);
               onWritten(false);
             }}
             size="xs"

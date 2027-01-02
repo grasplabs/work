@@ -34,6 +34,7 @@ import type {
   TeammateHandoverItem,
   WaitingApi,
   WaitingBriefMeta,
+  WaitingDecisions,
   WaitingFeed,
   WaitingItem,
   WaitingKind,
@@ -144,6 +145,7 @@ export interface PartRead {
   partial?: WaitingFeed["unread"][number];
   items: WaitingItem[];
   notifications?: Pick<WaitingFeed, "unreadNotifications">;
+  nextDecisions?: string;
   brief?: WaitingBriefMeta;
 }
 
@@ -214,6 +216,28 @@ const requestItems = async (
       request,
       reviewedVersion: reviewedVersionOf(request, current),
     })),
+  };
+};
+
+/** A page of the decisions the person may answer, after `cursor`. */
+const decisionItems = async (
+  { decisions }: Pick<WaitingSources, "decisions">,
+  { forMe }: Pick<Reader, "forMe">,
+  cursor?: string
+): Promise<WaitingDecisions> => {
+  const { items, next } = await decisions.waiting(undefined, undefined, cursor);
+  return {
+    items: items.map((decision) => ({
+      kind: "decision",
+      id: `decision:${decision.id}`,
+      at: null,
+      // Its run waits on the answer.
+      urgent: true,
+      waitsOn: forMe,
+      verdicts: [],
+      decision,
+    })),
+    next,
   };
 };
 
@@ -599,20 +623,11 @@ const parts: Parts = {
       })),
     };
   },
-  decisions: async ({ decisions }, { forMe }) => {
-    const waiting = await decisions.waiting();
-    return {
-      items: waiting.map((decision) => ({
-        kind: "decision",
-        id: `decision:${decision.id}`,
-        at: null,
-        // Its run waits on the answer.
-        urgent: true,
-        waitsOn: forMe,
-        verdicts: [],
-        decision,
-      })),
-    };
+  // The first page alone: the page reads the rest a page at a time
+  // (`WaitingRpc.decisions`), as each shows what it asks about in full.
+  decisions: async (sources, reader) => {
+    const { items, next } = await decisionItems(sources, reader);
+    return next === null ? { items } : { items, nextDecisions: next };
   },
   heldStarts: async ({ heldStarts }, { forMe }) => {
     const held = await heldStarts.list();
@@ -881,6 +896,7 @@ const feedOf = async (
   let teammateDrafts: WaitingFeed["teammateDrafts"];
   let counts: PartRead["notifications"];
   let brief: WaitingBriefMeta | undefined;
+  let nextDecisions: string | undefined;
   for (const result of read) {
     if ("code" in result) {
       unread.push(result);
@@ -892,6 +908,7 @@ const feedOf = async (
       teammateDrafts ??= result.teammateDrafts;
       counts ??= result.notifications;
       brief ??= result.brief;
+      nextDecisions ??= result.nextDecisions;
     }
   }
   const deduped = await dedupBriefItems(env, person.userId, items);
@@ -911,6 +928,7 @@ const feedOf = async (
     unreadNotifications: counts?.unreadNotifications ?? 0,
     ...(teammateDrafts === undefined ? {} : { teammateDrafts }),
     ...(brief === undefined ? {} : { brief }),
+    ...(nextDecisions === undefined ? {} : { nextDecisions }),
   };
 };
 
@@ -1000,6 +1018,18 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
       waitUntil(refreshHomeFirst(this.#env, person.userId));
       return await feedOf(this.#env, this.#sources, person, spoken);
     });
+  }
+
+  async decisions(cursor: string): Promise<WaitingDecisions> {
+    return await withPerson(
+      this.#check,
+      async ({ userId }) =>
+        await decisionItems(
+          this.#sources,
+          { forMe: { type: "person", userId } },
+          cursor
+        )
+    );
   }
 
   async snooze(

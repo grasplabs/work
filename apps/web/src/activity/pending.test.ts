@@ -93,7 +93,6 @@ const liveApp: App = {
   liveLabel: "26.12.1",
   archived: false,
   link: null,
-  process: null,
   createdAt: "2026-10-01T09:00:00.000Z",
 };
 

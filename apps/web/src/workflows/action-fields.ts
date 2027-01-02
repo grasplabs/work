@@ -1,6 +1,6 @@
 import { isRecord } from "@grasp-os/shared/json";
 
-import { humanized } from "./canvas/step-words.ts";
+import { humanized } from "../humanized.ts";
 import { stepWithId } from "./draft-document.ts";
 import type { ShownData } from "./insert-data.tsx";
 import { shapeOfSchema } from "./sample-values.ts";

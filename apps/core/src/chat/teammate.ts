@@ -1,5 +1,7 @@
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Key, Setup } from "@grasp-os/shared/teammates";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
 import { teammateObject } from "../platform/durable-objects.ts";
@@ -11,7 +13,8 @@ import {
 } from "../teammates/access.ts";
 import type { SoulNamed, TurnContext } from "./assistant/agent.ts";
 import type { AgentScope } from "./assistant/scope.ts";
-import { isRoutineKey } from "./entries.ts";
+import { isCardAnswer, isRoutineKey } from "./entries.ts";
+import type { Question } from "./turn.ts";
 
 // The teammate a chat is with (`ChatBinding.about`), as the chat's person
 // may have it now: read by its ID alone as a question comes and again
@@ -41,8 +44,14 @@ export interface ChatTeammate {
   outsideMail?: Setup["outsideMail"];
   /** Whether the person checks its drafts now: its owner or its backup. */
   reviews: boolean;
-  /** How it works, by its owner: only for who may read it. */
+  /** Whether the person may change its name and settings now: its owner or an admin. */
+  manages: boolean;
+  /** Whether it is the person's own. */
+  theirs: boolean;
+  /** How it works, by its owner: only for who may read it; empty for one with no set work yet. */
   playbook?: string;
+  /** Whether it opened this chat by asking what to help with (`ChatBinding.askedFirst`). */
+  askedFirst?: boolean;
 }
 
 /**
@@ -67,13 +76,19 @@ export const soulsIn = (
 /**
  * What a turn keeps of `teammate`, whom its chat is with
  * (`TurnContext.reviews`): its ID, where its person checks its drafts and
- * the answer reaches them alone (`personal`).
+ * the answer reaches them alone (`personal`), and whether they may rename
+ * it as well (`TurnContext.renames`), which a backup may not.
  */
 export const reviewsIn = (
   teammate: ChatTeammate | undefined,
   personal: boolean
-): Pick<TurnContext, "reviews"> =>
-  personal && teammate?.reviews === true ? { reviews: teammate.id } : {};
+): Pick<TurnContext, "renames" | "reviews"> =>
+  personal && teammate?.reviews === true
+    ? {
+        reviews: teammate.id,
+        ...(teammate.manages ? { renames: true } : {}),
+      }
+    : {};
 
 /**
  * And where a turn of `scope` may propose its person a routine
@@ -92,6 +107,66 @@ export const routinesIn = (
   personal && via === "web" && plan !== true && unattended !== true && !staff
     ? { routines: teammate?.id ?? "theirs" }
     : {};
+
+/**
+ * And where `teammate`, which has no set work yet, may take what its owner
+ * wants its help with for its work (`TurnContext.takesWork`,
+ * teammate-work.ts): in their own chat with it, in a turn they asked
+ * themselves, which no other chat did for them (`asked`).
+ */
+export const takesWorkIn = (
+  teammate: ChatTeammate | undefined,
+  personal: boolean,
+  { via, plan, unattended }: Pick<AgentScope, "plan" | "unattended" | "via">,
+  asked: boolean
+): Pick<TurnContext, "takesWork"> =>
+  personal &&
+  via === "web" &&
+  plan !== true &&
+  unattended !== true &&
+  !asked &&
+  teammate?.theirs === true &&
+  teammate.role === ""
+    ? { takesWork: teammate.id }
+    : {};
+
+/**
+ * And whether `teammate` may put an emoji on what its person wrote
+ * (`TurnContext.reacts`, chat/assistant/react.ts): in a chat of their own in
+ * Grasp, whose page shows it, in a turn they asked in words of theirs. Never
+ * in one that goes on once they answered a card (`isCardAnswer`) or from where
+ * it was cut off (`continues`), nor in one a routine or another chat asked,
+ * also asked again: they wait for what it does, and the chat shows no message
+ * of theirs to put it on.
+ */
+export const reactsIn = (
+  teammate: ChatTeammate | undefined,
+  personal: boolean,
+  { via, plan, unattended }: Pick<AgentScope, "plan" | "unattended" | "via">,
+  {
+    key,
+    continues,
+    question: { typed, handed, built },
+  }: {
+    key: string | undefined;
+    continues: boolean;
+    question: Pick<Question, "built" | "handed" | "typed">;
+  }
+): Pick<TurnContext, "reacts"> => {
+  // Of a question all theirs, core says none of these.
+  const theirs =
+    typed === undefined && handed === undefined && built === undefined;
+  return teammate !== undefined &&
+    personal &&
+    via === "web" &&
+    plan !== true &&
+    unattended !== true &&
+    !isCardAnswer(key) &&
+    !continues &&
+    theirs
+    ? { reacts: true }
+    : {};
+};
 
 /** Whether a turn of `scope` is one a routine asked (`TurnContext.routine`), by its question's `key`. */
 export const routineIn = (
@@ -154,6 +229,22 @@ export const mayChatWith = async (env: Env, personId: string, id: string) => {
 };
 
 /**
+ * Whether teammate `id` opens a chat of `personId`'s by asking what to help
+ * with (apps/web chat/first-question-card.tsx): it is theirs, and has no set
+ * work yet.
+ */
+export const asksFirst = async (
+  env: Env,
+  personId: string,
+  id: string
+): Promise<boolean> => {
+  const row = await drizzle(env.DB).get(
+    sql`select 1 from teammates where id=${id} and owner_id=${personId} and role='' and state!='erased'`
+  );
+  return row !== undefined;
+};
+
+/**
  * Teammate `id` as a chat of `personId`'s with it is told of it, where they
  * may have one (`mayChatWith`). Its playbook is told to who may read it in
  * its settings (`readsPlaybook`). Anyone else's chat isn't told that there
@@ -167,6 +258,7 @@ export const chatTeammate = async (
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- at most one retry after a concurrent ownership change
     const row = await mayChatWith(env, personId, id);
+    const manages = row.owner_id === personId || !!row.admin;
     const told = {
       id: row.id,
       name: row.name,
@@ -174,10 +266,10 @@ export const chatTeammate = async (
       ownerName: row.owner_name,
       state: row.state,
       starter: row.starter,
-      ...(row.owner_id === personId || !!row.admin
-        ? { outsideMail: row.outside_mail }
-        : {}),
+      ...(manages ? { outsideMail: row.outside_mail } : {}),
       reviews: reviewsTeammate(row, personId),
+      manages,
+      theirs: row.owner_id === personId,
     };
     if (!readsPlaybook(row, personId)) {
       // What an owner chooses to share of a playbook with colleagues would be

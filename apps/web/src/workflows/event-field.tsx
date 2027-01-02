@@ -20,9 +20,10 @@ import * as stylex from "@stylexjs/stylex";
 
 import { eventNameOf } from "../connections/event-names.ts";
 import { formatList } from "../format.ts";
-import { humanized, stepTitle } from "./canvas/step-words.ts";
+import { humanized } from "../humanized.ts";
+import { stepTitle } from "./canvas/step-words.ts";
 import { stepRecordsOf } from "./draft-document.ts";
-import { FieldParts } from "./field-parts.tsx";
+import { FieldHead, FieldParts } from "./field-parts.tsx";
 import { eventChoices } from "./insert-action.ts";
 import type { ShownData } from "./insert-data.tsx";
 import { replyAddressSteps } from "./step-readers.ts";
@@ -181,7 +182,16 @@ export const EventField = ({
   return (
     <div {...stylex.props(styles.stack)}>
       <Field>
-        <FieldLabel>{t`Goes on when`}</FieldLabel>
+        {/* Another event is the chat's to set up: said behind the mark, as
+        what a reply needs stays in view. */}
+        <FieldHead
+          info={
+            reply ? undefined : t`For another event, ask Grasp in the chat.`
+          }
+          label={t`Goes on when`}
+        >
+          <FieldLabel>{t`Goes on when`}</FieldLabel>
+        </FieldHead>
         {awaited.types.length > 1 ? (
           <span {...stylex.props(styles.chips)}>
             {awaited.types.map((type) => (
@@ -235,11 +245,7 @@ export const EventField = ({
           document={document}
           step={step}
         />
-      ) : (
-        <Text color="muted" size="sm">
-          {t`For another event, ask Grasp in the chat.`}
-        </Text>
-      )}
+      ) : null}
     </div>
   );
 };
@@ -281,7 +287,10 @@ export const EventMatch = ({
   const held = isRecord(match) ? match : {};
   const pointer = typeof held.field === "string" ? held.field : "";
   return (
-    <FieldParts label={t`Only the event whose`}>
+    <FieldParts
+      description={t`Name the detail that ties the event to this run, so a run never takes another's.`}
+      label={t`Match a specific event`}
+    >
       <Input
         aria-label={t`Detail of the event`}
         onBlur={onLeave}
@@ -298,15 +307,11 @@ export const EventMatch = ({
             false
           );
         }}
-        placeholder={t`Name of the detail, such as invoice`}
+        placeholder={t`Detail to match, such as invoice`}
         readOnly={locked}
         value={detailOf(pointer)}
       />
-      {pointer === "" ? (
-        <Text color="muted" size="sm">
-          {t`Name the detail that ties the event to this run, so a run never takes another's.`}
-        </Text>
-      ) : (
+      {pointer === "" ? null : (
         <ValueEditor
           data={data}
           label={t({ message: "is", context: "a rule: something is a value" })}

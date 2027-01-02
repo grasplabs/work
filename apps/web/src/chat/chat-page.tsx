@@ -1,7 +1,7 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { stephen } from "@grasp-os/souls/design";
-import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
+import { toast } from "@grasp-os/ui/components/toast";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { ChatSkillSuggestion } from "../brain/brain-suggestion.tsx";
+import { useConnectionReturn } from "../connections/connection-return.ts";
 import { useAnswered } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import {
@@ -18,7 +19,6 @@ import {
   PageNotLoaded,
 } from "../frame/page-states.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
-import { underButtons } from "../frame/under-buttons.stylex.ts";
 import { setActiveChat } from "./active-chat.ts";
 import { ChatBar } from "./chat-bar.tsx";
 import {
@@ -29,6 +29,7 @@ import {
   preloadThread,
 } from "./chat-body.tsx";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
+import { ChatOverDocument } from "./chat-over-document.tsx";
 import { soulTint, tintOf, useSentTo } from "./chat-soul.ts";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
@@ -36,7 +37,8 @@ import { useNotSent, useQuestions } from "./composer/pending-question.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { useListedChat } from "./list/chat-list.ts";
-import { chatPage, readingStyles, threadTop } from "./reading.stylex.ts";
+import { OverLog } from "./over-log.tsx";
+import { readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulBar } from "./soul-bar.tsx";
 import { StephenBar } from "./stephen-bar.tsx";
 import { useStephenIn } from "./with-stephen.ts";
@@ -53,10 +55,6 @@ import { useStephenIn } from "./with-stephen.ts";
 // paints, and until then the page shows no conversation and no box. A
 // chat core no longer has is not found, and not selected again.
 
-// Rows dissolve under the bar: nearly gone where its title stands, and at
-// full strength where the first one starts, so nothing dims as it scrolls.
-const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${space["6"]}, rgb(0 0 0 / 22%) ${space["8"]}, rgb(0 0 0 / 40%) ${space["10"]}, rgb(0 0 0 / 65%) ${space["12"]}, black ${space["16"]}`;
-
 const styles = stylex.create({
   // The page down the card: the bar floating over the reading column.
   // Its width is what the thread's rail of questions asks
@@ -70,13 +68,6 @@ const styles = stylex.create({
     overflow: "clip",
     minHeight: 0,
     position: "relative",
-  },
-  // The room at its top leaves its first row clear of the fade.
-  thread: {
-    [messageScrollerVars.fadeTop]: {
-      default: underButtons.fade,
-      [chatPage.wide]: fadeTop,
-    },
   },
   titleText: {
     display: "block",
@@ -99,7 +90,7 @@ const NoChat = ({ with: soul }: { with: Soul | undefined }) =>
   soul === undefined ? (
     <NotFound />
   ) : (
-    <Navigate replace search={{ item: soul.teammateId }} to="/teammates" />
+    <Navigate replace search={{ item: soul.teammateId }} to="/souls" />
   );
 
 /** Whether nothing is under way in `chat`, as its page and its own `summary` have it. */
@@ -116,7 +107,7 @@ const rests = (
 /** The bar over a chat of Grasp's own: its title, renamed where it stands, or Stephen (`stephens`) where it was begun with him. */
 const OwnBar = ({
   chatId,
-  chat: { sourceNames, retitle },
+  chat: { sourceNames, retitle, view },
   summary,
   titled,
   name,
@@ -160,7 +151,10 @@ const OwnBar = ({
       />
     );
   return stephens ? (
-    <StephenBar menu={menu} />
+    <StephenBar
+      menu={menu}
+      read={{ ids: view.provenance.sources, names: sourceNames }}
+    />
   ) : (
     <ChatBar menu={menu}>
       {stage === "named" ? (
@@ -185,6 +179,27 @@ const OwnBar = ({
 const topFor = (withSoul: boolean, stephens: boolean) =>
   withSoul || stephens ? readingStyles.underPill : readingStyles.underBar;
 
+/**
+ * Says why a sign-in that a card of the chat started came back without
+ * connecting. It stays until it is closed, or they leave the chat: they come
+ * back from another site, and may look here late.
+ */
+const useSaysNotConnected = (): void => {
+  const said = useConnectionReturn()?.said;
+  useEffect(() => {
+    const shown =
+      said === undefined
+        ? undefined
+        : toast.error(said, { duration: Number.POSITIVE_INFINITY });
+    return () => {
+      // With no ID it would close every message there is.
+      if (shown !== undefined) {
+        toast.dismiss(shown);
+      }
+    };
+  }, [said]);
+};
+
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
 export const ChatPage = ({
   chatId,
@@ -198,6 +213,7 @@ export const ChatPage = ({
   const page = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
   const { words, sourceNames, view } = chat;
+  useSaysNotConnected();
   // Whether the frame's chat is this page's: anything else shows nothing.
   const ours = chat.chatId === chatId;
   // Whom it is with is known from the way here before the frame's chat is it.
@@ -283,13 +299,32 @@ export const ChatPage = ({
         aria-label={name}
         {...stylex.props(
           chatColumn.canvas,
-          topFor(soul !== undefined, stephens),
-          styles.thread
+          topFor(soul !== undefined, stephens)
         )}
       >
         {ours ? (
-          <>
+          <OverLog
+            foot={
+              <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
+                {identity.staff ? null : (
+                  <ChatSkillSuggestion
+                    key={JSON.stringify([identity.userId, chatId])}
+                    userId={identity.userId}
+                    chatId={chatId}
+                    idle={!arriving && rests(chat, summary)}
+                    onHide={() => {
+                      boxOf(page.current)?.focus();
+                    }}
+                  />
+                )}
+                <ChatFooter chat={chat} inColumn listening />
+              </div>
+            }
+          >
             <ChatConversation
+              renderOver={(about) => (
+                <ChatOverDocument {...about} chat={chat} />
+              )}
               chat={
                 gone === true
                   ? {
@@ -311,21 +346,7 @@ export const ChatPage = ({
               // The page is keyed by its chat, and shows only that one.
               seen
             />
-            <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
-              {identity.staff ? null : (
-                <ChatSkillSuggestion
-                  key={JSON.stringify([identity.userId, chatId])}
-                  userId={identity.userId}
-                  chatId={chatId}
-                  idle={!arriving && rests(chat, summary)}
-                  onHide={() => {
-                    boxOf(page.current)?.focus();
-                  }}
-                />
-              )}
-              <ChatFooter chat={chat} inColumn listening />
-            </div>
-          </>
+          </OverLog>
         ) : (
           <div {...stylex.props(styles.loading, readingStyles.column)}>
             <LoadingLines />

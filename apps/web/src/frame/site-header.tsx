@@ -8,7 +8,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { motionVars, ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
@@ -24,10 +24,18 @@ import { sidebarTriggerPlace } from "./sidebar-trigger-place.ts";
 const BAR = "@container bar";
 const COMPACT_BAR = `${BAR} (width < 56rem)`;
 const PHONE_BAR = `${BAR} (width < 30rem)`;
+// The smallest phones' bar, whose parts stand closer so its main action keeps
+// its word in every language.
+const SMALL_PHONE_BAR = `${BAR} (width < 24rem)`;
 
 // The sidebar folded away, read from the sidebar's attributes alone (matches
 // Damsko's AppShellHeader).
 const FOLDED = ':has([data-slot="sidebar"][data-state="collapsed"])';
+
+// The bar's room at its ends, and what it keeps clear at its end for the
+// chat's button (`barEndRoom`): `seamless` sets both anew, for every layout.
+const EDGE = "var(--site-header-edge)";
+const END_ROOM = "var(--site-header-end-room)";
 
 const styles = stylex.create({
   // The bar's line stops inside the card's own edge line, as the chat's
@@ -35,19 +43,21 @@ const styles = stylex.create({
   // lines cross and the pixel where they meet reads darker. A phone's card
   // has no edge line, so there it runs edge to edge.
   bar: {
+    "--site-header-edge": size.appShellPageInline,
+    "--site-header-end-room": appShellVars.barEndRoom,
     position: "sticky",
     insetBlockStart: 0,
     zIndex: 20,
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
-    columnGap: space["2"],
+    columnGap: { default: space["2"], [SMALL_PHONE_BAR]: space["1"] },
     boxSizing: "border-box",
     minWidth: 0,
     height: size.appShellBar,
     marginInline: { default: size.hairline, [media.maxSm]: 0 },
-    paddingInlineStart: size.appShellPageInline,
-    paddingInlineEnd: `calc(${size.appShellPageInline} + ${appShellVars.barEndRoom})`,
+    paddingInlineStart: EDGE,
+    paddingInlineEnd: `calc(${EDGE} + ${END_ROOM})`,
     backgroundColor: colors.sidebarCard,
     borderBlockEndWidth: size.hairline,
     borderBlockEndStyle: "solid",
@@ -59,8 +69,25 @@ const styles = stylex.create({
   },
   // On a studio's own surface (apps/studio-frame.tsx): the surface shows
   // through, and no line parts the bar from the stage under it. The line
-  // stays, unseen, so the bar keeps its height.
+  // stays, unseen, so the bar keeps its height. Beside the sidebar the stage
+  // is a card, whose edges the bar's first and last controls stand on; the
+  // chat's button, inset from the card's end, then takes that inset too, and
+  // no room where there is none. On a narrower window the stage runs to the
+  // window's edges, and the bar keeps its own room.
   seamless: {
+    "--site-header-edge": {
+      default: size.appShellPageInline,
+      [media.lg]: "0px",
+    },
+    "--site-header-end-room": {
+      default: appShellVars.barEndRoom,
+      [media.lg]: `calc(${appShellVars.barEndRoom} + min(${appShellVars.barEndRoom}, ${size.appShellPageInline}))`,
+    },
+    marginInline: {
+      default: size.hairline,
+      [media.maxSm]: 0,
+      [media.lg]: 0,
+    },
     backgroundColor: "transparent",
     borderBlockEndColor: {
       default: "transparent",
@@ -82,8 +109,8 @@ const styles = stylex.create({
     },
     justifyContent: { default: null, [PHONE_BAR]: "space-between" },
     paddingInlineEnd: {
-      default: size.appShellPageInline,
-      [PHONE_BAR]: `calc(${size.appShellPageInline} + ${appShellVars.barEndRoom})`,
+      default: EDGE,
+      [PHONE_BAR]: `calc(${EDGE} + ${END_ROOM})`,
     },
   },
   // When the sidebar trigger shows in the bar (folded or narrow window), give
@@ -100,7 +127,7 @@ const styles = stylex.create({
     flexGrow: 1,
     flexShrink: 1,
     alignItems: "center",
-    columnGap: space["2"],
+    columnGap: { default: space["2"], [SMALL_PHONE_BAR]: space["1"] },
     minWidth: 0,
   },
   centeredStart: {
@@ -124,6 +151,11 @@ const styles = stylex.create({
     paddingInline: space["1"],
     marginInlineStart: `calc(-1 * ${space["1"]})`,
   },
+  // The views' own track keeps their focus rings whole: on the smallest
+  // phones they take that room, to stay on one row in every language.
+  whereViews: {
+    paddingInlineEnd: { default: space["1"], [SMALL_PHONE_BAR]: 0 },
+  },
   trigger: {
     // It widens into its place from its start, as the sidebar folds.
     justifyContent: { default: "flex-start", [media.pointerCoarse]: "center" },
@@ -143,14 +175,38 @@ const styles = stylex.create({
       [media.maxLg]: "visible",
       [stylex.when.ancestor(FOLDED, sidebarWrapperMarker)]: "visible",
     },
-    transitionProperty: "width, opacity, visibility",
+    transitionProperty: "width, margin-inline-start, opacity, visibility",
     transitionDuration: motionVars.sidebarFold,
     transitionTimingFunction: duration.easeDrawer,
     marginInlineStart: `calc((${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
-    marginInlineEnd: `calc(-1 * ${size.sidebarRowGap})`,
+    marginInlineEnd: {
+      default: `calc(-1 * ${size.sidebarRowGap})`,
+      // A finger's larger button grows past its place, more than the closer
+      // parts of the smallest phones' bar leave: the first view, and the
+      // little its own target reaches out of its track, starts clear of it.
+      [media.pointerCoarse]: {
+        default: `calc(-1 * ${size.sidebarRowGap})`,
+        [SMALL_PHONE_BAR]: `calc((${size.tapTarget} - ${size.sidebarIconButton}) / 2 - ${space["1"]} - ${space.toggleTrackPadding} + ${size.toggleGap} / 2)`,
+      },
+    },
     "--damsko-sidebar-secondary-foreground": {
       default: null,
       [media.maxSm]: colors.foreground,
+    },
+  },
+  // Its button's box on the card's edge, as the bar's other controls: folded
+  // away beside the open sidebar it still cancels the row's gap.
+  seamlessTrigger: {
+    marginInlineStart: {
+      default: `calc((${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
+      [media.lg]: {
+        default: `calc((${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
+        [stylex.when.ancestor(FOLDED, sidebarWrapperMarker)]: {
+          default: 0,
+          // A finger's larger button grows past its place on both sides.
+          [media.pointerCoarse]: `calc((${size.tapTarget} - ${size.sidebarIconButton}) / 2)`,
+        },
+      },
     },
   },
   center: {
@@ -161,14 +217,14 @@ const styles = stylex.create({
     flexShrink: 0,
     minWidth: 0,
   },
-  // Keep the version switch reachable even when the preview controls
-  // collapse into More. A narrow studio gives the center its own line,
+  // Keep the version switch reachable even where a phone's bar leaves out
+  // the preview's controls. A narrow studio gives the center its own line,
   // keeping outer padding symmetric so the wrapped row stays centered.
   wrappingBar: {
     display: { default: "grid", [COMPACT_BAR]: "flex" },
     flexWrap: { default: "nowrap", [COMPACT_BAR]: "wrap" },
     height: { default: size.appShellBar, [COMPACT_BAR]: "auto" },
-    paddingInlineEnd: size.appShellPageInline,
+    paddingInlineEnd: EDGE,
   },
   wrappingStart: {
     flexGrow: { default: 0, [COMPACT_BAR]: 1 },
@@ -182,7 +238,7 @@ const styles = stylex.create({
     paddingBlockEnd: { default: 0, [COMPACT_BAR]: space[2] },
   },
   wrappingEnd: {
-    paddingInlineEnd: appShellVars.barEndRoom,
+    paddingInlineEnd: END_ROOM,
   },
   wrappingEndStatus: {
     flexGrow: { default: 1, [COMPACT_BAR]: 0 },
@@ -201,7 +257,7 @@ const styles = stylex.create({
     justifySelf: { default: "stretch", [PHONE_BAR]: null },
     marginInlineStart: 0,
     paddingInlineEnd: {
-      default: appShellVars.barEndRoom,
+      default: END_ROOM,
       [PHONE_BAR]: 0,
     },
   },
@@ -240,7 +296,7 @@ const styles = stylex.create({
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
-    columnGap: space["2"],
+    columnGap: { default: space["2"], [SMALL_PHONE_BAR]: space["1"] },
   },
 });
 
@@ -298,6 +354,9 @@ const barProps = ({
   stylex.props(
     styles.bar,
     seamless && styles.seamless,
+    // Its controls stand on the edge the page is cut at: their focus rings
+    // are drawn just inside them, whole.
+    seamless && ringInsetMarker,
     centered && styles.centeredBar,
     centered && away && styles.centeredBarWithTrigger,
     wraps && styles.wrappingBar
@@ -368,11 +427,20 @@ export const SiteHeader = ({
       >
         <span
           inert={!away}
-          {...stylex.props(sidebarTriggerPlace, styles.trigger)}
+          {...stylex.props(
+            sidebarTriggerPlace,
+            styles.trigger,
+            seamless && styles.seamlessTrigger
+          )}
         >
           <SidebarTrigger />
         </span>
-        <div {...stylex.props(styles.where)}>
+        <div
+          {...stylex.props(
+            styles.where,
+            lead !== undefined && styles.whereViews
+          )}
+        >
           {lead ?? <WayBack back={back} title={title} />}
           {trailing}
           {startStatus}

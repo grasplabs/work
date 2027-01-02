@@ -130,7 +130,6 @@ const fakeApps = ({
     currentVersion: current,
     liveLabel: `26.10.${current}`,
     archived,
-    process: null,
     createdAt: "2026-10-01T09:00:00.000Z",
     role,
     link: null,
@@ -974,7 +973,7 @@ describe("A workflow's History", () => {
     document.body.innerHTML = "";
   });
 
-  it("is an App's, on its own subject: its versions by their labels, no preview, an earlier version restored as the draft through the same versions", async () => {
+  it("is an App's, on its own subject: its versions by their labels, published and the one that runs live, no preview, an earlier version restored as the draft through the same versions", async () => {
     const { session: apps, asked } = fakeApps({ role: "builder" });
     const session = {
       ...apps,
@@ -1018,6 +1017,8 @@ describe("A workflow's History", () => {
       await router.load();
     });
     await settled();
+    const listed = titles("draft-published");
+    const published = document.body.textContent.includes("You published it");
     const seeIt = [
       ...(section("draft-unpublished")?.querySelectorAll("a") ?? []),
     ].length;
@@ -1032,7 +1033,9 @@ describe("A workflow's History", () => {
     await press(menuItem("Restore"));
     await press(button("Restore", dialog()));
 
-    expect({ seeIt, named, offered, asked }).toStrictEqual({
+    expect({ listed, published, seeIt, named, offered, asked }).toStrictEqual({
+      listed: ["26.10.2Live", "26.10.1"],
+      published: true,
       seeIt: 0,
       named: [true, true],
       offered: ["Restore"],

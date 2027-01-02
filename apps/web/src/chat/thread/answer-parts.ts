@@ -127,6 +127,7 @@ export const answerParts = (
           result?.connectorProposal !== undefined ||
           result?.routine !== undefined ||
           result?.note !== undefined ||
+          result?.rename !== undefined ||
           result?.reply !== undefined ||
           result?.thinking !== undefined
         );
@@ -152,6 +153,23 @@ export const answerParts = (
     body: joined,
     copyText: joined.trim(),
   };
+};
+
+/**
+ * The same for a Soul, which talks: each reply's words are one thing it says,
+ * in a bubble of its own that stays (`spoken`), the last the answer. Nothing it
+ * said turns into something else as it goes to work, nor goes as it ends.
+ */
+export const spokenParts = (
+  replies: readonly (Reply | ChatPartial)[]
+): AnswerParts & { spoken: string[] } => {
+  const spoken = replies
+    .map(({ text }) => text)
+    .filter((text) => text.trim() !== "");
+  // Copied whole: what can be done with it stands once, beside the last.
+  const copyText = spoken.map((words) => words.trim()).join("\n\n");
+  const body = spoken.pop() ?? "";
+  return { notes: new Set(), body, copyText, spoken };
 };
 
 /** Format the vendor identifier alone. Reject payloads passed as names. */

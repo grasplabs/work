@@ -100,7 +100,7 @@ export const HomeDraftBody = ({
     asker === undefined ? t`What they asked` : t`What ${asker} asked`;
   const whose = requester?.userId === you ? t`What you asked` : theirs;
   const desk = {
-    to: "/teammates",
+    to: "/souls",
     search: { item: teammateId, draft: draftId },
   } as const;
   return (

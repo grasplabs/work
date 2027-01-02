@@ -399,7 +399,7 @@ export const sdkWorkflow = JSON.stringify(
 /**
  * A module of the test's own in place of the build's generated one: a
  * workflow on input `{ who }` whose run is `body`, with `step`, `env`,
- * `input` (and `args`, the same), `AppError` and `sensitiveParam` in
+ * `input` (and `args`, the same), `KnownError` and `sensitiveParam` in
  * scope. `step` reaches the run host's
  * engine as the SDK's journal does, but by any name the test gives
  * (`step.do("send", { key: "task" }, fn)` runs engine step `send:task`,
@@ -409,7 +409,7 @@ export const sdkWorkflow = JSON.stringify(
  * does, after the enter step the test runs itself.
  */
 export const moduleOf = (body: string): string => `
-import { AppError, sensitiveParam } from ${sdkWorkflow};
+import { KnownError, sensitiveParam } from ${sdkWorkflow};
 const named = (name, options) => options?.key === undefined ? name : name + ":" + String(options.key).replace(/@0$/u, "");
 const units = { second: 1000, minute: 60000, hour: 3600000, day: 86400000, week: 604800000 };
 const msOf = (duration) => typeof duration === "number" ? duration : Number(duration.split(" ")[0]) * units[duration.split(" ")[1].replace(/s$/u, "")];

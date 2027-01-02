@@ -191,7 +191,7 @@ describe("JSON workflow builds", () => {
     const source = files[generatedPath] ?? "";
     // Real statements, one per step, in order: not the definition handed
     // to an interpreter.
-    const places = ['{ step: "pause" }', 'new AppError("test.nameless"'].map(
+    const places = ['{ step: "pause" }', 'new KnownError("test.nameless"'].map(
       (statement) => source.indexOf(statement)
     );
     expect({

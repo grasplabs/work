@@ -44,7 +44,6 @@ const app = (role: ViewedApp["role"], owner = "user-owner"): ViewedApp => ({
   currentVersion: 1,
   liveLabel: "26.11.1",
   archived: false,
-  process: null,
   link: null,
   createdAt: "2026-10-01T09:00:00.000Z",
   role,

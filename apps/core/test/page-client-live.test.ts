@@ -1032,7 +1032,7 @@ export const newest = query({
   handler: async (ctx) => {
     const [secret] = await ctx.db.query("secrets").take(1);
     if (secret === undefined) {
-      throw new AppError("secrets.none", "There are no secrets yet.");
+      throw new KnownError("secrets.none", "There are no secrets yet.");
     }
     return secret.text;
   },

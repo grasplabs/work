@@ -64,7 +64,7 @@ const files: TestApp = testApp(
     },
   },
   {
-    "server/pay.ts": `import { AppError, v } from "@grasp-os/sdk/app";
+    "server/pay.ts": `import { KnownError, v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const pay = mutation({
@@ -162,7 +162,7 @@ export const leak = query({
   returns: v.number(),
   handler: async (ctx) => {
     await ctx.db.query("salaries").take(100);
-    throw new AppError("leak.failed", "Failed on purpose.");
+    throw new KnownError("leak.failed", "Failed on purpose.");
   },
 });
 

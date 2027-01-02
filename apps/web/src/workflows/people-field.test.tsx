@@ -68,6 +68,17 @@ const pick = async (name: string): Promise<void> => {
 };
 
 /** Those the field shows as chosen, in order. */
+/** What the info mark beside who decides says of who may answer, as a screen reader hears it. */
+const whoMay = (): string => {
+  const mark = document.querySelector(
+    "button[aria-label='More about Who decides']"
+  );
+  const ids = mark?.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return ids
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
+    .join(" ");
+};
+
 const chosen = (): string[] =>
   [...document.querySelectorAll("ul[aria-label='Who decides'] > li")].map(
     (each) => each.textContent.trim()
@@ -251,7 +262,10 @@ describe("who decides a step", () => {
     await press("From the run");
     const offered = document.body.textContent;
     await pick("Approver");
-    const alone = document.body.textContent;
+    const alone = [
+      whoMay(),
+      document.body.textContent.includes("From the run"),
+    ];
     const before = chosen();
     await press("Add someone");
     await pick("Finance");
@@ -259,17 +273,17 @@ describe("who decides a step", () => {
     expect(offered).not.toContain("Backup");
     expect(before).toStrictEqual(["Approver · Starting information"]);
     // The only one asked may be the one who can't answer, and is offered once;
-    // of several, nobody waits for all of them.
-    const said = [
-      "They can't answer a run that is for them.",
-      "From the run",
-      "The first answer decides.",
-    ];
-    expect(
-      [alone, document.body.textContent].map((text) =>
-        said.filter((words) => text.includes(words))
-      )
-    ).toStrictEqual([[said[0]], [said[2]]]);
+    // of several, nobody waits for all of them: said beside who decides.
+    expect([
+      alone,
+      [whoMay(), document.body.textContent.includes("From the run")],
+    ]).toStrictEqual([
+      ["They can't answer their own request.", false],
+      [
+        "The first answer counts. People can't answer their own request.",
+        false,
+      ],
+    ]);
     expect(saved).toStrictEqual([
       [{ $expr: "args.approver" }],
       [{ $expr: "args.approver" }, "team:t_fin"],

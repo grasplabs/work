@@ -202,12 +202,12 @@ const ownerActs = sql`(owner_id is null or ${mayActSql(sql`teammates.owner_id`)}
 /**
  * The working teammates `user` owns that may write to people outside: those
  * that write a reply on their own Home (home/soul.ts). Never one they are
- * only the backup of, nor one for quotes or demos: Home puts no prices or free
- * times under a reply.
+ * only the backup of, nor one with no set work yet, nor one for quotes or
+ * demos: Home puts no prices or free times under a reply.
  */
 export const ownWritersOf = async (env: Env, user: string) =>
   await drizzle(env.DB).all<HomeSoul & Pick<Row, "generation" | "role">>(
-    sql`select id "teammateId",name,hue,shape,role,generation from teammates where owner_id=${user} and ${working} and outside_mail='review' and starter='answers' order by lower(name),id`
+    sql`select id "teammateId",name,hue,shape,role,generation from teammates where owner_id=${user} and ${working} and outside_mail='review' and starter='answers' and role!='' order by lower(name),id`
   );
 /**
  * Of `user`'s own teammates the working ones (`theirs`), as their page
@@ -511,6 +511,7 @@ export const lookupGone = (
 ): boolean => was !== undefined && was.workflow !== now?.workflow;
 /** What a list needs to decide whether `user` may see a draft's `asks`. */
 export interface AskCheck {
+  mailbox: string | null;
   asks: number;
   pins: readonly Pin[];
   found: string | null;
@@ -531,7 +532,10 @@ export const visibleAsks = async (
 ): Promise<Map<string, number>> => {
   const candidates = rows.filter(
     (row): row is { id: string; state: string; ask: AskCheck } =>
-      row.state === "review" && row.ask !== null && row.ask.asks > 0
+      row.state === "review" &&
+      row.ask !== null &&
+      row.ask.asks > 0 &&
+      (row.ask.mailbox === null || row.ask.mailbox === user)
   );
   if (candidates.length === 0) {
     return new Map();
@@ -732,19 +736,23 @@ const setupFromBlueprint = async (env: Env, id: string): Promise<Setup> => {
   } = await readSoul(stored);
   return { ...setup, outsideMail: "off" };
 };
-/** The Soul `input` makes, `asked` as it stands: core writes its playbook where a person only answered a few questions. */
+/** The Soul `input` makes: core writes the playbook of a ready-made one its person picked, and one made by its name and look alone has no set work yet. */
 const setupFrom = async (
   env: Env,
   by: Identity,
   input: Input<"create"> | Input<"createFromBlueprint">,
-  asked: Setup,
   key: string
 ): Promise<Setup> => {
-  if ("blueprint" in input || input.fromAnswers === undefined) {
+  if ("blueprint" in input) {
+    return await setupFromBlueprint(env, input.blueprint);
+  }
+  const { role = "", playbook = "" } = input;
+  const asked = { ...input, role, playbook };
+  if (input.picked === undefined) {
     return asked;
   }
-  const { madeFromAnswers } = await import("./playbook.ts");
-  return await madeFromAnswers(env, by, input, key);
+  const { wholePlaybook } = await import("./playbook.ts");
+  return { ...asked, playbook: await wholePlaybook(env, by, asked, key) };
 };
 /**
  * Makes `by` the teammate `input` says, once by its key: asked again, the
@@ -775,16 +783,14 @@ export const createProfile = async (
       return refuse("forbidden");
     }
     // A retry can still find its own teammate after the edition was withdrawn.
-    const { asked, backup, available, detail } =
+    const { backup, available, detail } =
       "blueprint" in input
         ? {
-            asked: await setupFromBlueprint(env, input.blueprint),
             backup: null,
             available: sql`exists(select 1 ${edition(input.blueprint)})`,
             detail: { blueprint: input.blueprint },
           }
         : {
-            asked: input,
             backup: input.backupId ?? null,
             available: sql`1`,
             detail: null,
@@ -792,7 +798,7 @@ export const createProfile = async (
     if (backup !== null && (backup === owner || owner !== by.userId)) {
       return refuse("forbidden");
     }
-    const setup = await setupFrom(env, by, input, asked, request);
+    const setup = await setupFrom(env, by, input, request);
     const id = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
     const edges = [
       ...(await personEdges(env, owner)),
@@ -918,6 +924,17 @@ const newEdges = async (
   );
   return edges.flat();
 };
+/**
+ * Whether a Soul may be called and do this. The name it has already never
+ * keeps anybody from turning its mail off; and one with no set work yet takes
+ * a name and a look without it, where one that has work keeps some.
+ */
+const isFit = (
+  was: { name: string; role: string },
+  { name, role }: { name: string; role: string }
+): boolean =>
+  (name === was.name || !isRudeName(name)) && (role !== "" || was.role === "");
+
 export const changeProfile = async (
   env: Env,
   by: Identity,
@@ -943,8 +960,7 @@ export const changeProfile = async (
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
-  // The name it has already never keeps anybody from turning its mail off.
-  if (name !== row.name && isRudeName(name)) {
+  if (!isFit(row, { name, role })) {
     return refuse("invalid");
   }
   if (
@@ -1005,6 +1021,38 @@ export const changeProfile = async (
     user
   );
   return { profile, interrupt: interruptedBy(row, profile) };
+};
+/**
+ * Gives the Soul in `row`, which has no set work yet, the work its owner `by`
+ * said it is to do: as `actor`, who did so for them. Nothing is given
+ * (`teammate.unavailable`) where that no longer stands as it is written, as
+ * once they may not act: that is no word on what work it has.
+ */
+export const giveWork = async (
+  env: Env,
+  by: Identity,
+  actor: AuditActor,
+  row: Pick<Row, "generation" | "id">,
+  work: Pick<Setup, "role" | "starter">
+): Promise<void> => {
+  const generation = row.generation + 1;
+  const event = eventFor(actor, { teammateId: row.id, generation }, "changed", {
+    field: "work",
+  });
+  const db = drizzle(env.DB);
+  const [given] = await auditedBatch(env, db, [
+    db
+      .update(teammates)
+      .set({ ...work, generation, updatedAt: Date.now() })
+      .where(
+        sql`id=${row.id} and generation=${row.generation} and role='' and owner_id=${by.userId} and state!='erased' and ${mayActSql(by.userId)}`
+      )
+      .returning({ id: teammates.id }),
+    outboxedEventWhere(db, event, sql`changes()>0`),
+  ]);
+  if (given.length === 0) {
+    refuse("unavailable");
+  }
 };
 export const eraseProfile = async (
   env: Env,

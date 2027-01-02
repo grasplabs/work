@@ -4,7 +4,8 @@ import { i18n } from "@lingui/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { documentOf, stepRecordAt } from "./draft-document.ts";
-import { unchosenIn, withEarlyEnds } from "./early-ends.ts";
+import { resultFor, unchosenIn, withEarlyEnds } from "./early-ends.ts";
+import type { Renames } from "./early-ends.ts";
 import { loadExpressionParser } from "./expression-reads.ts";
 import { insertAction } from "./insert-action.ts";
 import { updateStep, updateTop } from "./workflow-edit.ts";
@@ -71,11 +72,27 @@ const finished = (from: string): string =>
 const resultIn = (from: string): unknown =>
   stepRecordAt(from, finishAt)?.result;
 
-/** What End gives back changed to `result`, as its panel saves it. */
+/** What End gives back changed to `result`, as its panel saves it, with the fields `renames` names renamed. */
 const endChanged = (
   from: string,
-  fields: { result?: unknown; returns?: unknown }
-): string => withEarlyEnds(updateTop(from, fields), from);
+  fields: { result?: unknown; returns?: unknown },
+  renames?: Renames
+): string => withEarlyEnds(updateTop(from, fields), from, undefined, renames);
+
+/** The fields the workflow returns changed to `fields` (none: it returns nothing), as Edit fields saves them, each new name of `renames` with its old. */
+const fieldsChanged = (
+  from: string,
+  fields?: Record<string, unknown>,
+  renames: Record<string, string> = {}
+): string => {
+  const returns = fields === undefined ? undefined : objectOf(fields);
+  const names = new Map(Object.entries(renames));
+  return endChanged(
+    from,
+    { returns, result: resultFor(returns, documentOf(from), names) },
+    names
+  );
+};
 
 /** The codes of what core's check says of `from`. */
 const problemsOf = (from: string): string[] => {
@@ -155,10 +172,14 @@ describe("a step that finishes the run early", () => {
     const own = updateStep(made, finishAt, {
       result: { customer: expr("args.customer"), summary: "Too large" },
     });
-    const renamed = endChanged(own, {
-      result: { customer: expr("args.customer"), outcome: expr("ask") },
-      returns: objectOf({ customer: text, outcome: text }),
-    });
+    const renamed = endChanged(
+      own,
+      {
+        result: { customer: expr("args.customer"), outcome: expr("ask") },
+        returns: objectOf({ customer: text, outcome: text }),
+      },
+      new Map([["outcome", "summary"]])
+    );
 
     expect({
       result: resultIn(renamed),
@@ -168,6 +189,239 @@ describe("a step that finishes the run early", () => {
       result: { customer: expr("args.customer"), outcome: "Too large" },
       problems: [],
       same: true,
+    });
+  });
+
+  it("takes on fields added, renamed, retyped or removed in Edit fields, End's result made to fit, and returns nothing once none are left", () => {
+    const own = updateStep(finished(source), finishAt, {
+      result: {
+        customer: expr("args.customer"),
+        greeting: expr("`Hi ${args.customer}`"),
+        tax: expr("args.amount * 0.21"),
+        summary: "Too large",
+      },
+    });
+    const edited = fieldsChanged(
+      own,
+      {
+        customer: text,
+        greeting: text,
+        tax: text,
+        outcome: text,
+        note: { ...text, optional: true },
+        priority: { kind: "enum", values: ["low", "high"] },
+      },
+      { outcome: "summary" }
+    );
+    const none = fieldsChanged(edited);
+
+    expect({
+      end: documentOf(edited).result,
+      finish: resultIn(edited),
+      problems: problemsOf(edited),
+      none: [documentOf(none).result, resultIn(none), problemsOf(none)],
+    }).toStrictEqual({
+      end: {
+        customer: expr("args.customer"),
+        greeting: expr("`Hi ${args.customer}`"),
+        tax: "",
+        outcome: expr("ask"),
+        note: expr("ask"),
+        priority: "low",
+      },
+      finish: {
+        customer: expr("args.customer"),
+        greeting: expr("`Hi ${args.customer}`"),
+        tax: expr("args.amount * 0.21"),
+        outcome: "Too large",
+        priority: "low",
+      },
+      problems: [],
+      none: [undefined, undefined, []],
+    });
+  });
+
+  it("keeps End worked out as a whole by a formula as its fields change, and each Finish step's own", () => {
+    const own = updateStep(finished(source), finishAt, {
+      result: { customer: expr("args.customer"), summary: "Too large" },
+    });
+    const whole = updateTop(own, { result: expr("args") });
+    const edited = fieldsChanged(
+      whole,
+      { customer: text, outcome: text },
+      { outcome: "summary" }
+    );
+
+    expect({
+      end: documentOf(edited).result,
+      finish: resultIn(edited),
+    }).toStrictEqual({
+      end: expr("args"),
+      finish: { customer: expr("args.customer"), outcome: "Too large" },
+    });
+  });
+
+  it("gives a renamed field its own value, never that of one removed beside it, and keeps one End leaves out", () => {
+    const own = updateStep(finished(source), finishAt, {
+      result: {
+        customer: "Ada",
+        greeting: "Hello",
+        tax: 1,
+        summary: "Too large",
+        note: "Call first",
+      },
+    });
+    // `greeting` goes, `tax` becomes `vat`, and `note`, which End leaves
+    // out, becomes `remark`.
+    const edited = fieldsChanged(
+      updateTop(own, {
+        result: {
+          customer: expr("args.customer"),
+          greeting: expr("`Hi ${args.customer}`"),
+          tax: expr("args.amount * 0.21"),
+          summary: expr("ask"),
+        },
+      }),
+      {
+        customer: text,
+        vat: { kind: "number" },
+        summary: text,
+        remark: { ...text, optional: true },
+      },
+      { vat: "tax", remark: "note" }
+    );
+
+    expect({
+      end: documentOf(edited).result,
+      finish: resultIn(edited),
+      problems: problemsOf(edited),
+    }).toStrictEqual({
+      end: {
+        customer: expr("args.customer"),
+        vat: expr("args.amount * 0.21"),
+        summary: expr("ask"),
+      },
+      finish: {
+        customer: "Ada",
+        vat: 1,
+        summary: "Too large",
+        remark: "Call first",
+      },
+      problems: [],
+    });
+  });
+
+  it("drops a value that no longer fits a field retyped or with fewer choices, a formula kept, and asks for it again", () => {
+    const choices = { kind: "enum", values: ["low", "high"] };
+    const from = fieldsChanged(finished(source), {
+      tax: { kind: "number" },
+      priority: choices,
+      reason: text,
+      tags: { kind: "array", item: text },
+    });
+    const own = updateStep(from, finishAt, {
+      result: {
+        tax: 3,
+        priority: "low",
+        reason: null,
+        tags: ["vip"],
+      },
+    });
+    const edited = fieldsChanged(own, {
+      tax: text,
+      priority: { ...choices, values: ["high"] },
+      reason: text,
+      tags: { kind: "array", item: { kind: "number" } },
+    });
+    const formula = fieldsChanged(
+      updateStep(from, finishAt, {
+        result: { tax: expr("args.amount"), priority: "high" },
+      }),
+      { tax: text, priority: choices, reason: text, tags: text }
+    );
+
+    expect({
+      finish: resultIn(edited),
+      unchosen: unchosenIn(resultIn(edited), documentOf(edited).returns),
+      formula: resultIn(formula),
+    }).toStrictEqual({
+      finish: {},
+      unchosen: ["tax", "priority", "reason", "tags"],
+      // Those it never had take what End gives.
+      formula: {
+        tax: expr("args.amount"),
+        priority: "high",
+        reason: "",
+        tags: "",
+      },
+    });
+  });
+
+  it("keeps partly filled nested objects and list items in a Finish step across unrelated changes", () => {
+    const address = {
+      kind: "object",
+      fields: { street: text, city: text },
+    };
+    const withNested = updateTop(finished(source), {
+      returns: {
+        kind: "object",
+        fields: {
+          note: text,
+          address,
+          list: { kind: "array", item: address },
+        },
+      },
+      result: {
+        note: "end",
+        address: { street: "Main", city: "Amsterdam" },
+        list: [{ street: "Main", city: "Amsterdam" }],
+      },
+    });
+    const partial = updateStep(withNested, finishAt, {
+      result: {
+        note: "x",
+        address: { street: "typed" },
+        list: [{ street: "one", city: "c" }, { street: "two" }],
+      },
+    });
+    const updatedEnd = withEarlyEnds(
+      updateTop(partial, {
+        result: {
+          note: "updated",
+          address: { street: "Main", city: "Amsterdam" },
+          list: [{ street: "Main", city: "Amsterdam" }],
+        },
+      }),
+      partial
+    );
+    const addedField = fieldsChanged(partial, {
+      note: text,
+      address,
+      list: { kind: "array", item: address },
+      extra: text,
+    });
+
+    expect({
+      unchanged: resultIn(withEarlyEnds(partial, partial)),
+      updatedEnd: resultIn(updatedEnd),
+      addedField: resultIn(addedField),
+    }).toStrictEqual({
+      unchanged: {
+        note: "x",
+        address: { street: "typed" },
+        list: [{ street: "one", city: "c" }, { street: "two" }],
+      },
+      updatedEnd: {
+        note: "x",
+        address: { street: "typed" },
+        list: [{ street: "one", city: "c" }, { street: "two" }],
+      },
+      addedField: {
+        note: "x",
+        address: { street: "typed" },
+        list: [{ street: "one", city: "c" }, { street: "two" }],
+        extra: "",
+      },
     });
   });
 });

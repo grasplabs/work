@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act, useState } from "react";
@@ -80,7 +81,7 @@ const focused = () => document.activeElement?.getAttribute("aria-label");
 /** The rules as they read, the words to type among them. */
 const sentences = (): string[] =>
   [...document.querySelectorAll("li")].map((each) =>
-    [...each.querySelectorAll("button, input, span")]
+    [...each.querySelectorAll("button, input, span, code")]
       .filter(
         (part) =>
           part.matches("input") ||
@@ -89,6 +90,37 @@ const sentences = (): string[] =>
       .map((part) =>
         part instanceof HTMLInputElement ? part.value : part.textContent
       )
+      .join(" ")
+  );
+
+/** What takes each rule out. */
+const removes = () => [
+  ...document.querySelectorAll<HTMLButtonElement>(
+    "button[aria-label='Remove this rule']"
+  ),
+];
+
+/** Takes out rule `index` from the keyboard: what is left, and where focus stands. */
+const takeOut = async (index: number) => {
+  await act$(() => {
+    const remove = removes()[index];
+    remove?.focus();
+    remove?.click();
+  });
+  return {
+    at: removes().map((each) => each === document.activeElement),
+    on: document.activeElement?.textContent,
+    reads: sentences(),
+  };
+};
+
+/** What the info mark of each custom rule says of it, as a screen reader hears it. */
+const notes = () =>
+  [
+    ...document.querySelectorAll("button[aria-label='More about this rule']"),
+  ].map((mark) =>
+    (mark.getAttribute("aria-describedby")?.split(" ") ?? [])
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
       .join(" ")
   );
 
@@ -124,6 +156,7 @@ const opened = async (first: string, locked = false) => {
         data={data}
         locked={locked}
         onCommit={write}
+        onEditFormula={nothing}
         onLeave={() => {}}
         onText={write}
       />
@@ -296,6 +329,25 @@ describe("a condition as sentences", () => {
     });
   });
 
+  it("keeps the keyboard on the way out of the next rule as one amid others is taken out, and on Add rule past the last", async () => {
+    const saved = await opened(
+      'args.total > 500 && args.customer == "Acme" && args.urgent'
+    );
+    expect({
+      middle: await takeOut(1),
+      last: await takeOut(1),
+      saved,
+    }).toStrictEqual({
+      middle: {
+        at: [false, true],
+        on: "",
+        reads: ["Total is more than 500", "and Urgent is yes"],
+      },
+      last: { at: [false], on: "Add rule", reads: ["Total is more than 500"] },
+      saved: ["args.total > 500 && args.urgent", "args.total > 500"],
+    });
+  });
+
   it("adds a rule by keyboard, its value there to be typed at once, and keeps focus on what adds one with the last taken out", async () => {
     const saved = await opened("");
     const none = document.body.textContent;
@@ -387,7 +439,7 @@ describe("a rule that compares data with other data", () => {
   });
 
   it("has the value typed once it is asked for in place of data, and never takes focus from what is changed after", async () => {
-    await opened("args.total > args.limit");
+    await opened("args.limit != null && args.total > args.limit");
     await press("Compare Total with: Limit");
     await pick("Type a value");
     const asked = focused();
@@ -402,7 +454,7 @@ describe("a rule that compares data with other data", () => {
 
   it("leaves what was asked or typed of a rule behind once it is taken out", async () => {
     const saved = await opened(
-      'args.total > args.limit && args.customer == "Acme"'
+      'args.limit != null && args.total > args.limit && args.customer == "Acme"'
     );
     await press("Compare Total with: Limit");
     await pick("Type a value");
@@ -438,17 +490,44 @@ describe("a rule that compares data with other data", () => {
     const shown = {
       pair: button("Compare Customer with: Payer") !== null,
       yes: button("Compare Urgent with: Choose data"),
-      formula: document.body.textContent.includes(
-        "args.total > args.limit * 2"
-      ),
+      custom: sentences().at(-1),
     };
     await choose("How Customer is compared", "is filled in");
 
     expect({ shown, saved }).toStrictEqual({
-      shown: { pair: true, yes: null, formula: true },
+      shown: {
+        pair: true,
+        yes: null,
+        custom: "and args.total > args.limit * 2 Edit",
+      },
       saved: [
-        '(args.customer ?? "") != "" && args.urgent && args.total > args.limit * 2',
+        '(args.customer ?? "").trim() != "" && args.urgent && args.total > args.limit * 2',
       ],
+    });
+  });
+
+  it("shows each custom rule as it is written, and says what it is, for who may only look too", async () => {
+    const long = "args.customer.length > 6";
+    const vip = 'args.customer.startsWith("VIP_")';
+    await opened(`${long} && args.urgent && ${vip}`, true);
+    const edits = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "button[aria-label^='Edit custom rule']"
+      ),
+    ].map((each) => [each.getAttribute("aria-label"), each.disabled]);
+    const reads = [...document.querySelectorAll("li code")].map(
+      (each) => each.textContent
+    );
+    const says =
+      "Written as a formula, as it says more than a simple rule can.";
+
+    expect({ edits, reads, notes: notes() }).toStrictEqual({
+      edits: [
+        [`Edit custom rule: ${long}`, true],
+        [`Edit custom rule: ${vip}`, true],
+      ],
+      reads: [long, vip],
+      notes: [says, says],
     });
   });
 

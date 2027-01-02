@@ -7,7 +7,7 @@
  */
 
 export {
-  AppError,
+  KnownError,
   defineApp,
   defineMigration,
   defineSchema,

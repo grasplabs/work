@@ -7,6 +7,7 @@ import {
 } from "../../../packages/shared/test/tagged-text.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { says } from "./agent-chat.ts";
+import { voiceOf } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import {
   keptAgent,
@@ -228,6 +229,7 @@ describe("a chat's assistant", setUpTime, () => {
       who: typeof member
     ) => ({
       sections: sectionsOf(told.system),
+      starts: voiceOf({ body: told }).starts,
       apis: namespaces(sectionOf(told.system, "codemode")),
       instructions: instructionsOf(told.system),
       named: sectionOf(told.system, "person").includes(String(who.person.name)),
@@ -250,6 +252,7 @@ describe("a chat's assistant", setUpTime, () => {
 
     expect({ builderWeb, memberWeb, memberTeams }).toStrictEqual({
       builderWeb: {
+        starts: "message",
         sections: [
           [
             "You are Stephen",
@@ -260,6 +263,7 @@ describe("a chat's assistant", setUpTime, () => {
             "code",
             "progress",
             "charts",
+            "documents",
             "codemode",
           ],
           ["Connecting apps", "instructions", "skills", "person"],
@@ -318,6 +322,9 @@ describe("a chat's assistant", setUpTime, () => {
           "proposeSoul",
           "showSteps",
           "writeDocument",
+          "writeSheet",
+          "changeDocument",
+          "readDocument",
           "proposeConnectApp",
           "requestSecret",
           "connectWithKey",
@@ -352,6 +359,7 @@ describe("a chat's assistant", setUpTime, () => {
         model: "claude-sonnet-4-5",
       },
       memberWeb: {
+        starts: "message",
         sections: [
           [
             "You are Stephen",
@@ -359,6 +367,7 @@ describe("a chat's assistant", setUpTime, () => {
             "code",
             "progress",
             "charts",
+            "documents",
             "codemode",
           ],
           ["Connecting apps", "instructions", "skills", "person"],
@@ -381,6 +390,9 @@ describe("a chat's assistant", setUpTime, () => {
           "proposeSoul",
           "showSteps",
           "writeDocument",
+          "writeSheet",
+          "changeDocument",
+          "readDocument",
           "proposeConnectApp",
           "requestSecret",
           "connectWithKey",
@@ -411,8 +423,9 @@ describe("a chat's assistant", setUpTime, () => {
         model: "claude-sonnet-4-5",
       },
       memberTeams: {
+        starts: "message",
         sections: [
-          ["You are Stephen", "code", "codemode"],
+          ["You are Stephen", "style", "code", "codemode"],
           ["instructions", "skills", "person", "channel"],
         ],
         apis: ["apps", "brain", "chat", "connections", "skills", "workflows"],

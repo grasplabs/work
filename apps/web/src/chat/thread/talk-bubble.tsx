@@ -39,10 +39,11 @@ import { copyText } from "../../copy.ts";
 import { formatDateTime, formatTime } from "../../format.ts";
 import { useMediaQuery } from "../../hooks/use-media-query.ts";
 import { useToday } from "../../hooks/use-minute.ts";
+import { inSoulSays, inYouSay, soulSays, youSay } from "../chat-soul.ts";
 import { startOf } from "../composer/quote.ts";
 import { daysAgo } from "../list/chat-history.ts";
 import { talkMarker } from "../reading.stylex.ts";
-import { OwnReaction, ReactionPicker } from "./reactions.tsx";
+import { OwnReaction, ReactionPicker, SoulReaction } from "./reactions.tsx";
 import type { useReaction } from "./reactions.tsx";
 import { linesOf } from "./web-citations.ts";
 
@@ -80,14 +81,6 @@ const styles = stylex.create({
     maxWidth: { default: size.messageBubbleWidth, [media.maxSm]: "92%" },
   },
   bubble: { width: "100%", maxWidth: "100%" },
-  // On the strong fill the page's quiet ink, and the green a skill is named
-  // in, can vanish: both are the bubble's own there.
-  ink: {
-    "--damsko-muted-foreground":
-      "color-mix(in oklch, currentColor 80%, transparent)",
-    "--damsko-pine": "currentColor",
-    display: "contents",
-  },
   // In the middle of the bubble's height, and in view beside a tall one.
   actions: {
     "--damsko-control-sm": size.controlXs,
@@ -143,6 +136,9 @@ const styles = stylex.create({
 });
 
 interface Talk {
+  chatId: string;
+  /** Whom the chat is with, once that is read. */
+  name: string | undefined;
   /** A finger is what presses here. */
   touch: boolean;
   /** Puts words over the question in the box; none where there is no box. */
@@ -157,7 +153,9 @@ export const TalkContext = createContext<Talk | undefined>(undefined);
  * new for each of its words, and would have every message drawn again.
  */
 export const useTalk = (
+  chatId: string,
   withSoul: boolean,
+  soul: { name: string } | undefined,
   onQuote: ((words: string) => void) | undefined
 ): Talk | undefined => {
   const touch = useMediaQuery("(pointer: coarse)");
@@ -170,7 +168,12 @@ export const useTalk = (
   };
   const replies = onQuote !== undefined;
   return withSoul
-    ? { touch, onReply: replies ? onReply : undefined }
+    ? {
+        chatId,
+        name: soul?.name,
+        touch,
+        onReply: replies ? onReply : undefined,
+      }
     : undefined;
 };
 
@@ -379,22 +382,66 @@ const Held = ({
   );
 };
 
+/**
+ * Whether a bubble's corner makes room now: for the emoji the Soul put on the
+ * person's `own`, or for theirs on an answer that takes one (`reaction`). Said
+ * of each that may have one, so its corner opens as one comes.
+ */
+const cutOf = (
+  own: boolean,
+  reaction: TalkActions["reaction"],
+  emoji: string | undefined
+): boolean | undefined =>
+  own || reaction !== undefined ? emoji !== undefined : undefined;
+
+/** The person's own reaction on the corner of an answer's bubble, where they can give one. */
+const Theirs = ({
+  picker,
+  reaction,
+  readOnly,
+  value,
+}: {
+  picker: RefObject<HTMLButtonElement | null>;
+  reaction: TalkActions["reaction"];
+  readOnly: boolean;
+  value: string | undefined;
+}) =>
+  reaction === undefined ? null : (
+    <OwnReaction
+      corner
+      key={reaction.answer}
+      onRemove={
+        readOnly
+          ? undefined
+          : () => {
+              picker.current?.focus();
+              void reaction.react(null);
+            }
+      }
+      value={value}
+    />
+  );
+
 /** One message of a chat with a Soul: its words in a bubble, and what can be done with it beside it. */
 export const TalkBubble = ({
   own = false,
+  reacted,
   speaker,
   actions,
   children,
 }: {
   /** The person's own, at the end of the line. */
   own?: boolean;
-  /** Whose it is where it isn't: their head, in the room before the line. */
+  /** The emoji the Soul put on it, on the person's own. */
+  reacted?: string | undefined;
+  /** Whose it is where it isn't: their name, for who hears the page. */
   speaker?: ReactNode;
   actions: TalkActions;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
-  const touch = use(TalkContext)?.touch === true;
+  const talk = use(TalkContext);
+  const touch = talk?.touch === true;
   const picker = useRef<HTMLButtonElement>(null);
   const { live = false, reaction, readOnly = false } = actions;
   const none = actions.copyText === "";
@@ -422,7 +469,7 @@ export const TalkBubble = ({
     <div
       {...stylex.props(
         styles.line,
-        own && styles.own,
+        own ? [styles.own, youSay] : soulSays,
         live && styles.comes,
         talkMarker
       )}
@@ -440,30 +487,25 @@ export const TalkBubble = ({
             variant={own ? "default" : "tinted"}
           >
             <BubbleContent
-              cut={reaction && value !== undefined}
+              cut={cutOf(own, reaction, reacted ?? value)}
               style={styles.bubble}
             >
-              {own ? (
-                <div {...stylex.props(styles.ink)}>{children}</div>
-              ) : (
-                children
-              )}
+              <div {...stylex.props(own ? inYouSay : inSoulSays)}>
+                {children}
+              </div>
             </BubbleContent>
-            {reaction === undefined ? null : (
-              <OwnReaction
-                corner
-                key={reaction.answer}
-                onRemove={
-                  given === undefined
-                    ? undefined
-                    : () => {
-                        picker.current?.focus();
-                        void given.react(null);
-                      }
-                }
-                value={value}
-              />
-            )}
+            <SoulReaction
+              corner
+              key={talk?.chatId}
+              name={talk?.name}
+              value={reacted}
+            />
+            <Theirs
+              picker={picker}
+              reaction={reaction}
+              readOnly={readOnly}
+              value={value}
+            />
           </Bubble>
         </ContextMenuTrigger>
         <Held {...doing} />

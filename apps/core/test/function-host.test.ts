@@ -1,5 +1,5 @@
 import {
-  AppError,
+  KnownError,
   defineApp,
   defineSchema,
   defineTable,
@@ -110,7 +110,7 @@ const update = mutation({
   handler: async (ctx, args) => {
     const previous = await ctx.db.get("notes", args.id);
     if (!previous) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     await ctx.db.patch("notes", args.id, {
       title: args.title,
@@ -118,7 +118,7 @@ const update = mutation({
     });
     const updated = await ctx.db.get("notes", args.id);
     if (!updated) {
-      throw new AppError("note.not_found", "The note is unavailable.");
+      throw new KnownError("note.not_found", "The note is unavailable.");
     }
     return updated;
   },
@@ -1571,13 +1571,13 @@ describe("App code misusing its channel", () => {
     );
     const disguised = await thrown(
       Object.assign(new Error("No"), {
-        name: "AppError",
+        name: "KnownError",
         code: "auth.unauthenticated",
       })
     );
     const disguisedElsewhere = await thrown(
       Object.assign(new Error("Connect the mailbox first."), {
-        name: "AppError",
+        name: "KnownError",
         code: "connection.not_offered",
       })
     );

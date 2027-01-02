@@ -5,6 +5,7 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import type { ModelsUnavailable } from "../global-chat.tsx";
+import { ownGround } from "../over-log.tsx";
 
 // Why nothing can be asked yet, with the way out: core out of reach, or
 // refusing to say which models there are. The box says it on its own tray
@@ -17,7 +18,8 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "center",
     gap: space["2"],
-    paddingInline: space["1"],
+    paddingBlock: space["1"],
+    paddingInline: space["3"],
   },
 });
 
@@ -42,7 +44,7 @@ export const ModelsUnavailableNotice = ({
   onRetry?: (() => void) | undefined;
 }) =>
   text === undefined ? null : (
-    <div {...stylex.props(styles.notice)}>
+    <div {...stylex.props(styles.notice, ownGround)}>
       <Text color="muted" size="xs">
         {text}
       </Text>
