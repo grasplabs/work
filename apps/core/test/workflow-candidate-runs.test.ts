@@ -1175,6 +1175,45 @@ describe("test runs of a workflow's draft", () => {
     });
   });
 
+  it("computes a deadline and invoice total from the draft in the workflow isolate", async () => {
+    const builder = await person("builder");
+    const { workflow, revision } = await drafted(builder, {
+      args: {
+        due: { kind: "string" },
+        amounts: { kind: "array", item: { kind: "number" } },
+      },
+      steps: [
+        {
+          id: "due",
+          type: "wait",
+          until: {
+            $expr:
+              "run.startedAt + Date.parse(args.due) - Date.UTC(2026, 0, 1)",
+          },
+        },
+      ],
+      status:
+        'String(args.amounts.toSorted((a,b) => a - b).reduce((sum, amount) => sum + Math.round(amount * 100), 0)).padStart(6, "0")',
+    });
+    const { runId } = await startCandidateRun(env, builder, workflow.id, {
+      revision,
+      args: { due: "2026-01-02T02:00:00+02:00", amounts: [3.75, 1.25] },
+      fixtures: {},
+      simulateWaits: true,
+    });
+    const run = await ended(builder, workflow.id, runId);
+    expect(endOf(run)).toStrictEqual({
+      status: "completed",
+      output: { status: "000500" },
+    });
+    expect(
+      daysFrom(
+        Date.parse(run.createdAt),
+        await runObjectOf(env, runId).fixtureNow()
+      )
+    ).toBe(1);
+  });
+
   it("passes long waits at once on the run's own clock when its start asks, and says so, its record on the real one", async () => {
     const ada = await person("builder");
     const { workflow, revision } = await drafted(ada, {

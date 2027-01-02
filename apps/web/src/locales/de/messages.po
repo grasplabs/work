@@ -2701,6 +2701,10 @@ msgstr "Das Konto einer Verbindung hat sich bei ihrem Anbieter geändert"
 msgid "A connector's server changed its tools"
 msgstr "Der Server eines Connectors hat seine Werkzeuge geändert"
 
+#: src/workflows/formula-editor.tsx
+msgid "A copy in reverse order"
+msgstr "Eine Kopie in umgekehrter Reihenfolge"
+
 #: src/brain/own-export.tsx
 msgid "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
 msgstr "Eine Kopie von allem, was das Gehirn nur für Sie aufbewahrt: Ihre eigenen Quellen und was es daraus behält. Nur Sie können sie erstellen und herunterladen, und sie wird mit Ihren Daten gelöscht."
@@ -2988,6 +2992,10 @@ msgstr "Eine gespeicherte App-Version benötigt diese Daten noch. Prüfen Sie, o
 msgctxt "what an opportunity could become"
 msgid "A skill"
 msgstr "Ein Skill"
+
+#: src/workflows/formula-editor.tsx
+msgid "A sorted copy"
+msgstr "Eine sortierte Kopie"
 
 #: src/workflows/publish-facts.tsx
 msgctxt "what a workflow uses"
@@ -7684,6 +7692,10 @@ msgctxt "a table's columns"
 msgid "Columns"
 msgstr "Spalten"
 
+#: src/workflows/formula-editor.tsx
+msgid "Combine items into one value"
+msgstr "Elemente zu einem Wert zusammenfassen"
+
 #: src/decisions/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -8342,6 +8354,18 @@ msgstr "Gespräche"
 #: src/brain/brain-atlas.ts
 msgid "Conversations, documents, and connections"
 msgstr "Gespräche, Dokumente und Verbindungen"
+
+#: src/workflows/formula-editor.tsx
+msgid "Convert to a number"
+msgstr "In eine Zahl umwandeln"
+
+#: src/workflows/formula-editor.tsx
+msgid "Convert to text"
+msgstr "In Text umwandeln"
+
+#: src/workflows/formula-editor.tsx
+msgid "Convert to true or false"
+msgstr "In wahr oder falsch umwandeln"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -9886,6 +9910,10 @@ msgstr "Verworfen von {by}"
 #: src/home/home-card.tsx
 msgid "Dismissed: {title}"
 msgstr "Verworfen: {title}"
+
+#: src/workflows/formula-editor.tsx
+msgid "Distance from zero"
+msgstr "Abstand von null"
 
 #: ../research/client/words.ts
 msgid "Distracted"
@@ -12124,6 +12152,10 @@ msgstr "Ein Problem wird behoben…"
 msgctxt "a teammate's shape"
 msgid "Flame"
 msgstr "Flamme"
+
+#: src/workflows/formula-editor.tsx
+msgid "Flatten nested lists"
+msgstr "Verschachtelte Listen zusammenführen"
 
 #: src/frame/panels/head.tsx
 msgid "Float over the page"
@@ -14784,6 +14816,10 @@ msgctxt "a table filter"
 msgid "is not"
 msgstr "ist nicht"
 
+#: src/workflows/formula-editor.tsx
+msgid "Is this a list?"
+msgstr "Ist das eine Liste?"
+
 #: src/workflows/example-workflow.ts
 msgid "Is this reply ready to send?"
 msgstr "Kann diese Antwort gesendet werden?"
@@ -14792,6 +14828,10 @@ msgstr "Kann diese Antwort gesendet werden?"
 msgctxt "a rule about a yes or no"
 msgid "is yes"
 msgstr "ist Ja"
+
+#: src/workflows/formula-editor.tsx
+msgid "ISO date in milliseconds since 1970"
+msgstr "ISO-Datum in Millisekunden seit 1970"
 
 #: src/decisions/decision-asks.tsx
 msgid "It also asks someone who can no longer answer. Change who decides in the workflow, or runs stop when they ask them."
@@ -16011,6 +16051,14 @@ msgstr "Liste die Verträge auf, die diesen Monat unterschrieben wurden, mit Par
 #: src/connections/connector-prompts.ts
 msgid "List the documents nobody touched in a year that might be out of date"
 msgstr "Liste die Dokumente auf, die seit einem Jahr niemand angefasst hat und die veraltet sein könnten"
+
+#: src/workflows/formula-editor.tsx
+msgid "List the field names"
+msgstr "Feldnamen auflisten"
+
+#: src/workflows/formula-editor.tsx
+msgid "List the field values"
+msgstr "Feldwerte auflisten"
 
 #: src/connections/connector-prompts.ts
 msgid "List the issues blocking this sprint, who owns each, and what would unblock them"
@@ -20394,6 +20442,14 @@ msgstr "Pakete für {subject}"
 msgid "Packages of {name} were revoked as malware"
 msgstr "Pakete von {name} wurden als Malware widerrufen"
 
+#: src/workflows/formula-editor.tsx
+msgid "Pad text at the end"
+msgstr "Text am Ende auffüllen"
+
+#: src/workflows/formula-editor.tsx
+msgid "Pad text at the start"
+msgstr "Text am Anfang auffüllen"
+
 #: src/frame/ui-words.tsx
 msgid "Page {current} of {count}"
 msgstr "Seite {current} von {count}"
@@ -20434,6 +20490,10 @@ msgstr "Seiten der Ereignisse"
 #: src/frame/ui-words.tsx
 msgid "Pagination"
 msgstr "Seitennavigation"
+
+#: src/workflows/formula-editor.tsx
+msgid "Pair field names with values"
+msgstr "Feldnamen ihren Werten zuordnen"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -22484,6 +22544,10 @@ msgstr "Den Schlüssel für {label} entfernen?"
 msgid "Remove the {name} connector?"
 msgstr "Konnektor {name} entfernen?"
 
+#: src/workflows/formula-editor.tsx
+msgid "Remove the decimal part"
+msgstr "Nachkommastellen entfernen"
+
 #: src/apps/indexes-view.tsx
 msgid "Remove the index {indexName}"
 msgstr "Index {indexName} entfernen"
@@ -22704,10 +22768,18 @@ msgctxt "a saved key"
 msgid "Replace"
 msgstr "Ersetzen"
 
+#: src/workflows/formula-editor.tsx
+msgid "Replace every match"
+msgstr "Alle Treffer ersetzen"
+
 #: src/onboarding/ai-choice.tsx
 #: src/settings/ai-provider-list.tsx
 msgid "Replace key"
 msgstr "Schlüssel ersetzen"
+
+#: src/workflows/formula-editor.tsx
+msgid "Replace the first match"
+msgstr "Ersten Treffer ersetzen"
 
 #: src/activity/audit-words.ts
 msgid "Replaced a My AI key"
@@ -23319,6 +23391,18 @@ msgstr "Geheimnis erneuern"
 #: src/settings/event-sources.tsx
 msgid "Rotate the secret of {name}?"
 msgstr "Das Geheimnis von {name} erneuern?"
+
+#: src/workflows/formula-editor.tsx
+msgid "Round down to an integer"
+msgstr "Auf eine ganze Zahl abrunden"
+
+#: src/workflows/formula-editor.tsx
+msgid "Round to the nearest integer"
+msgstr "Auf die nächste ganze Zahl runden"
+
+#: src/workflows/formula-editor.tsx
+msgid "Round up to an integer"
+msgstr "Auf eine ganze Zahl aufrunden"
 
 #: src/workflows/calculation-field.tsx
 msgid "Rounded to 2 decimals"
@@ -28211,6 +28295,10 @@ msgstr "Der Schlüssel wurde gespeichert. Wählen Sie in den Einstellungen ein M
 msgid "The language Grasp speaks to you"
 msgstr "Die Sprache, in der Grasp mit Ihnen spricht"
 
+#: src/workflows/formula-editor.tsx
+msgid "The largest number"
+msgstr "Die größte Zahl"
+
 #: src/errors/error-words.ts
 msgid "The last answer in this chat wasn't cut off, so there's nothing to continue."
 msgstr "Die letzte Antwort in diesem Chat wurde nicht abgebrochen, es gibt also nichts fortzusetzen."
@@ -28496,6 +28584,10 @@ msgstr "Der Dienst sagte: {said}"
 #: src/onboarding/company-step.tsx
 msgid "The sign-in didn’t connect"
 msgstr "Die Anmeldung wurde nicht verbunden"
+
+#: src/workflows/formula-editor.tsx
+msgid "The smallest number"
+msgstr "Die kleinste Zahl"
 
 #: src/workflows/soul-picker.tsx
 msgid "The Soul does this step in its own voice, with what it knows."
@@ -31070,6 +31162,10 @@ msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transkript"
 
+#: src/workflows/formula-editor.tsx
+msgid "Transform items and flatten results"
+msgstr "Elemente umwandeln und Ergebnisse zusammenführen"
+
 #: src/connections/descriptions.ts
 msgid "Translate text and documents"
 msgstr "Texte und Dokumente übersetzen"
@@ -31956,6 +32052,10 @@ msgstr "Nach der Veröffentlichung ist für Folgendes eine Adminfreigabe erforde
 #: src/settings/time-zone-field.tsx
 msgid "UTC"
 msgstr "UTC"
+
+#: src/workflows/formula-editor.tsx
+msgid "UTC date in milliseconds since 1970"
+msgstr "UTC-Datum in Millisekunden seit 1970"
 
 #: src/workflows/files-and-apps.tsx
 msgid "v{version}"
@@ -33500,6 +33600,10 @@ msgid "Where the work passes on"
 msgstr "Wo die Arbeit weitergeht"
 
 #: src/workflows/formula-editor.tsx
+msgid "Where these words last appear"
+msgstr "Letzte Position dieser Wörter"
+
+#: src/workflows/formula-editor.tsx
 msgid "Where these words start"
 msgstr "Wo diese Wörter beginnen"
 
@@ -33511,6 +33615,10 @@ msgstr "Woher das kommt, ließ sich nicht prüfen: Sehen Sie es sich genau an, b
 #: src/chat/approvals/approval-parts.tsx
 msgid "Where this came from couldn't be checked. Look at it closely before you approve it."
 msgstr "Woher das kommt, ließ sich nicht prüfen. Sehen Sie es sich genau an, bevor Sie es freigeben."
+
+#: src/workflows/formula-editor.tsx
+msgid "Where this item last appears"
+msgstr "Letzte Position dieses Elements"
 
 #: src/workflows/formula-editor.tsx
 msgid "Where this item stands"

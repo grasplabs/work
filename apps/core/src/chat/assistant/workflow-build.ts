@@ -770,8 +770,17 @@ clock), \`inbox.<alias>\` (the run's reply
 address for event binding \`<alias>\`: give it a mail as its reply-to, then wait on that binding
 for the reply), \`state.<key>\` (what earlier runs kept, \`undefined\` until written) and, in a catch,
 \`error\` (\`{ code, message, details?, step? }\`, \`step\` the ID of the step that failed). It reads fields by name (\`a.b\`, \`list[0]\`), never by a
-computed name, and never \`constructor\`, \`prototype\` or \`__proto__\`. It may call
-\`JSON.stringify(value)\` and \`JSON.parse(text)\`, each on one value and nothing more. A string is
+computed name, and never \`constructor\`, \`prototype\` or \`__proto__\`. For calculations and formatting
+use expressions directly. Lists take \`map\`, \`filter\`, \`some\`, \`every\`, \`find\`, \`findIndex\`, \`flatMap\`
+with an item, index and whole list (omit unused trailing parameters),
+\`flat()\`, \`toSorted()\` or \`toSorted((a, b) => a - b)\`, \`toReversed()\` and
+\`args.lines.reduce((sum, line) => sum + line.amount, 0)\` (initial value required). Use plain
+expression arrows. Text takes \`replace\`, \`replaceAll\`, \`padStart\`, \`padEnd\`; both take \`lastIndexOf\`.
+Call \`Math.round\`, \`Math.floor\`, \`Math.ceil\`, \`Math.abs\`, \`Math.trunc\`, \`Object.keys\`, \`Object.values\`,
+\`Object.entries\`, \`Array.isArray\`, \`Number\`, \`String\`, \`Boolean\`, \`JSON.stringify\` or \`JSON.parse\`
+on one value, \`Math.min\` or \`Math.max\` on one or more. No spread in calls. For \`wait.until\` use
+\`run.startedAt\` instead of \`Date.now()\`, \`Date.UTC(year, month, ...)\` (January is 0) or \`Date.parse(text)\`
+(ISO date at UTC midnight or ISO time with Z or explicit offset, otherwise NaN). A string is
 always text, never interpolated. At least one step to publish, at most ${formatLimits.steps} in all.
 A workflow has no code of its own: a calculation is an expression
 (\`{ "$expr": "args.lines.filter((line) => line.total > 0)" }\`), a branch an \`if\`, ending it early an \`end\`, and failing the run

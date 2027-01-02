@@ -14,7 +14,14 @@ export {
   WorkflowError,
 } from "@grasp-os/runtime/workflow";
 // What only the code generated from a workflow/1 document calls.
-export { caughtError, loopItems, own, parse } from "@grasp-os/runtime/workflow";
+export {
+  caughtError,
+  expressionValue,
+  loopItems,
+  own,
+  parse,
+  parseDate,
+} from "@grasp-os/runtime/workflow";
 export type {
   AiMembers,
   BrainActions,

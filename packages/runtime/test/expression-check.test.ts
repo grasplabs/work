@@ -23,19 +23,26 @@
  *    comment or an unclosed bracket that swallows what follows.
  * 6. It runs without end: nested `map` over large arrays. JavaScript has
  *    no loops here and no recursion (no function can name itself), so
- *    the work is at most polynomial in the data's size; what bounds it is
- *    the isolate's CPU and memory limits, not the
- *    check.
- * 7. It nests deep enough to run what reads it out of stack, so it throws
+ *    the isolate's CPU and memory limits bound the work, including an
+ *    accumulator that doubles in size on every iteration.
+ * 7. A built-in is passed as data, called indirectly or shadowed. A date
+ *    depends on the host's time zone or the time a replay runs.
+ * 8. It nests deep enough to run what reads it out of stack, so it throws
  *    where it should be refused, or is refused at a depth that moves with
  *    the runtime's stack (`expressionMaxDepth`).
  */
 import { describe, expect, it } from "vite-plus/test";
 
-import { own } from "../src/common/expression-runtime.ts";
+import { builtins } from "../src/common/expression-calls.ts";
+import {
+  allowedMethods,
+  inheritedNames,
+  own,
+  unlistedInheritedNames,
+} from "../src/common/expression-runtime.ts";
 import { expressionMaxDepth } from "../src/common/oxc-parse.ts";
 import { checkExpression } from "../src/workflow/expression-check.ts";
-import { parse } from "../src/workflow/workflow-generated.ts";
+import { parse, parseDate } from "../src/workflow/workflow-generated.ts";
 
 /** The code an expression runs as. */
 const generated = (source: string): string => {
@@ -56,9 +63,15 @@ const evaluated = (source: string, args: unknown): unknown => {
     "args",
     "$own",
     "$parse",
+    "$parseDate",
     `return ${generated(source)};`
   );
-  const answered: unknown = Reflect.apply(code, undefined, [args, own, parse]);
+  const answered: unknown = Reflect.apply(code, undefined, [
+    args,
+    own,
+    parse,
+    parseDate,
+  ]);
   return answered;
 };
 
@@ -159,11 +172,11 @@ describe("reaching a global", () => {
         "self",
         "window",
         "process.env",
-        "Object.keys(args)",
+        "Object.create(args)",
         "JSON",
-        "Math.max(args.a, 1)",
+        "Math.random()",
         "Date.now()",
-        "String(args.a)",
+        "String.raw(args.a)",
         "NaN",
         "arguments",
         "require('fs')",
@@ -295,10 +308,7 @@ describe("calling code", () => {
         "args.lines.reverse()",
         "args.lines.splice(0)",
         "args.lines.fill(0)",
-        "args.lines.reduce((a, b) => a + b)",
-        "args.name.replace('a', 'b')",
         "args.name.repeat(1e9)",
-        "args.name.padStart(1e9)",
         "args.toString()",
         "args.valueOf()",
         "args.hasOwnProperty('a')",
@@ -401,6 +411,247 @@ describe("calling code", () => {
     expect(verdict("args.lines.concat(...args.more)")).toBe(
       "expression.syntax"
     );
+  });
+});
+
+describe("formula calls on data", () => {
+  it("totals, sorts and reshapes frozen lists without changing the source", () => {
+    const lines = Object.freeze([3, 1, 12]);
+    expect(
+      evaluated(
+        `[
+      args.reduce((total, amount, index) => total + amount * index, 0),
+      [].reduce((sum, item) => sum + item, 7),
+      args.toSorted(), args.toSorted((a, b) => a - b).toReversed(),
+      [args, args].flat().lastIndexOf(1),
+      args.flatMap((item, index) => [index, item]), args
+    ]`,
+        lines
+      )
+    ).toStrictEqual([
+      25,
+      7,
+      [1, 12, 3],
+      [12, 3, 1],
+      4,
+      [0, 3, 1, 1, 2, 12],
+      [3, 1, 12],
+    ]);
+  });
+
+  it("formats and converts values, including a read after a direct call", () => {
+    expect(
+      evaluated(
+        `[
+      String(args.id).padStart(4, "0").padEnd(6, "!").replace("0", "#").replaceAll("!", "."),
+      "aba".lastIndexOf("a"), Boolean(0), Array.isArray([]),
+      Math.max(Math.round(2.5), Math.ceil(1.1)), Math.min(Math.floor(1.1), Math.abs(-4), Math.trunc(2.4)),
+      Number("2").toFixed(1), Date.UTC(2026, 0), Date.UTC(2026, 0, 1, 1, 1, 1, 1)
+    ]`,
+        { id: 12 }
+      )
+    ).toStrictEqual([
+      "#012..",
+      2,
+      false,
+      true,
+      3,
+      1,
+      "2.0",
+      Date.UTC(2026, 0),
+      Date.UTC(2026, 0, 1, 1, 1, 1, 1),
+    ]);
+  });
+
+  it("enumerates only own data, including names that would otherwise be inherited", () => {
+    const text = '{"__proto__":1,"constructor":2,"map":"own"}';
+    expect(
+      evaluated(
+        `[
+      Object.keys(JSON.parse(args)), Object.values(JSON.parse(args)),
+      Object.entries({ x: 1, map: "field" }), Object.values({ method: [].reduce }),
+      Object.values([]), Object.entries("ab")
+    ]`,
+        text
+      )
+    ).toStrictEqual([
+      ["__proto__", "constructor", "map"],
+      [1, 2, "own"],
+      [
+        ["x", 1],
+        ["map", "field"],
+      ],
+      [undefined],
+      [],
+      [
+        ["0", "a"],
+        ["1", "b"],
+      ],
+    ]);
+    for (const name of ["keys", "values", "entries"]) {
+      for (const value of [null, undefined]) {
+        expect(() => evaluated(`Object.${name}(args)`, value)).toThrow(
+          TypeError
+        );
+      }
+    }
+  });
+
+  it("keeps inherited methods out of all data reads", () => {
+    expect(unlistedInheritedNames()).toStrictEqual([]);
+    for (const method of allowedMethods) {
+      expect(inheritedNames.has(method)).toBeTruthy();
+      expect(evaluated(`[args.${method}, "".${method}]`, [])).toStrictEqual([
+        undefined,
+        undefined,
+      ]);
+    }
+  });
+
+  it("never treats shadowed, indirect or optional names as built-ins", () => {
+    for (const [name, { min, max }] of Object.entries(builtins)) {
+      const root = name.split(".")[0] ?? "";
+      const args = Array.from({ length: min }, () => "1").join(", ");
+      const call = `${name}(${args})`;
+      expect(verdict(call)).toBe("ok");
+      expect(checkExpression(call, { roots: [root] }).ok).toBeFalsy();
+      const refused = [
+        `args.map(${root} => ${call})`,
+        `[${root}]`,
+        name,
+        `(${name})(${args})`,
+        `${name}?.(${args})`,
+        `${name}(...args)`,
+        `${name}()`,
+        `${name}(x => x)`,
+        `new ${name}(${args})`,
+      ];
+      if (max !== Infinity) {
+        refused.push(`${name}(${"1,".repeat(max)}1)`);
+      }
+      if (name.includes(".")) {
+        refused.push(call.replace(".", "?."), call.replace(root, `(${root})`));
+      }
+      expect(
+        refused.filter((source) => verdict(source) === "ok")
+      ).toStrictEqual([]);
+    }
+    const clock = checkExpression("Date.now()");
+    expect(clock.ok || clock.errors[0]?.message).toContain("run.startedAt");
+    expect(
+      ["new Number(1)", "new Date()", "Date.UTC(2026)"].map(verdict)
+    ).toStrictEqual([
+      "expression.syntax",
+      "expression.syntax",
+      "expression.syntax",
+    ]);
+  });
+
+  it("lets callbacks ignore parameters or use the whole list", () => {
+    expect(
+      evaluated(
+        `[
+      args.map(() => 1),
+      args.filter((x, i, all) => all.indexOf(x) === i),
+      args.reduce((sum, x, i, all) => sum + (all.indexOf(x) === i ? x : 0), 0),
+      args.reduce(() => 1, 0),
+      args.reduce(total => total, 7),
+      args.toSorted(() => 0)
+    ]`,
+        [2, 1, 2]
+      )
+    ).toStrictEqual([[1, 1, 1], [2, 1], 3, 1, 7, [2, 1, 2]]);
+    expect(verdict("args.toSorted(a => a)")).toBe("ok");
+  });
+
+  it("refuses excess callback parameters and requires a separate initial value", () => {
+    const refused = [
+      "args.map((a,b,c,d) => d)",
+      "args.filter((a,b,c,d) => d)",
+      "args.flatMap(args.f)",
+      "args.reduce((a,b) => a + b)",
+      "args.reduce((a,b,c,d,e) => e, 0)",
+      "args.reduce((a,b) => b, b)",
+      "args.reduce((a,b) => b, x => x)",
+      "args.reduce((a,b) => b, ...args)",
+      "args.reduce((a,b) => b, 0, 1)",
+      "args.toSorted(1)",
+      "args.toSorted((a,b,c) => a)",
+      "args.toSorted((a,b) => { return a })",
+      "args.toSorted((a,b) => b, 0)",
+      'args.replace("a", x => x)',
+      'args.replaceAll(/a/g, "x")',
+      "args.padEnd(...args)",
+      "args.flat(x => x)",
+      "args.toReversed(x => x)",
+      "args.lastIndexOf(x => x)",
+    ];
+    expect(refused.filter((source) => verdict(source) === "ok")).toStrictEqual(
+      []
+    );
+  });
+});
+
+describe("deterministic calendar arithmetic", () => {
+  it("reads valid ISO dates and offset times as UTC milliseconds", () => {
+    const day = Date.UTC(2024, 1, 29);
+    for (const [text, expected] of [
+      ["2024-02-29", day],
+      ["2024-02-29T00:00Z", day],
+      ["2024-03-01T00:00+23:59", day + 60_000],
+      ["2024-02-28T23:00:00-01:00", day],
+      ["2024-02-29T01:30:00.1+01:30", day + 100],
+      ["2024-02-29T00:00:00.12Z", day + 120],
+      ["2024-02-29T00:00:00.123999999Z", day + 123],
+      ["0000-02-29", -62_162_121_600_000],
+      ["0099-01-01", -59_042_995_200_000],
+    ]) {
+      expect(evaluated("Date.parse(args)", text)).toBe(expected);
+    }
+    expect(uses("Date.parse(JSON.parse(args).date)")).toStrictEqual([
+      "parse",
+      "parseDate",
+    ]);
+  });
+
+  it("refuses coercion, rollover, local times and non-ISO spellings", () => {
+    for (const text of [
+      "2026-02-29",
+      "2026-02-30",
+      "1900-02-29",
+      "2026-00-01",
+      "2026-13-01",
+      "2026-04-31",
+      "2026-01-00",
+      "2026-01-02T14:30:00",
+      "Jan 2, 2026",
+      "2026-1-2",
+      "2026-01-02Z",
+      "2026-01-02\n",
+      ...[
+        "24:00Z",
+        "01:60Z",
+        "01:00:60Z",
+        "01:00.1Z",
+        "00:00:00.1234567890Z",
+        "00:00+24:00",
+        "00:00-01:60",
+        "00:00+0100",
+      ].map((time) => `2026-01-02T${time}`),
+    ]) {
+      expect(evaluated("Date.parse(args)", text)).toBeNaN();
+    }
+    for (const value of [
+      null,
+      undefined,
+      1,
+      ["2024-02-29"],
+      { toString: () => "2024-02-29" },
+    ]) {
+      expect(() => evaluated("Date.parse(args)", value)).toThrow(
+        new TypeError("`Date.parse` takes text.")
+      );
+    }
   });
 });
 

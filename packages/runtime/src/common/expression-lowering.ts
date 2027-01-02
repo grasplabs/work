@@ -1,7 +1,6 @@
 import type {
   Argument,
   ArrayExpressionElement,
-  CallExpression,
   Expression,
   ObjectPropertyKind,
   PropertyKey,
@@ -9,6 +8,7 @@ import type {
 
 import { print } from "./code-print.ts";
 import type { Code, Property, Spread } from "./code-print.ts";
+import { builtinOf } from "./expression-calls.ts";
 import { inheritedNames } from "./expression-runtime.ts";
 
 /** A node of a parsed expression, or of what its nodes hold. */
@@ -58,42 +58,17 @@ const isComparison = (node: Expression): boolean =>
     node.operator === ">=");
 
 /**
- * The name the generated code calls its one guard by: a generated module
- * imports `own` from `@grasp-os/sdk/workflow` under it. No root,
- * step or callback parameter can take it, as none starts with `$`.
+ * The names generated code imports helpers under from `@grasp-os/sdk/workflow`. No root,
+ * step or callback parameter can take one, as none starts with `$`.
  */
-export const runtimeNames = { own: "$own", parse: "$parse" } as const;
+export const runtimeNames = {
+  own: "$own",
+  parse: "$parse",
+  parseDate: "$parseDate",
+} as const;
 
 /** A helper of the generated code's (`runtimeNames`), by the name it imports. */
 export type RuntimeName = keyof typeof runtimeNames;
-
-/** The methods of `JSON` an expression may call. */
-export type JsonMethod = "stringify" | "parse";
-
-/**
- * The method of `JSON` that `node` calls, if it calls `JSON.stringify` or
- * `JSON.parse` by name (`JSON` the global: no root or callback parameter
- * named so in `scope`); undefined for any other call. How it is called
- * (directly, on one value) is the check's to hold.
- */
-export const jsonCallOf = (
-  node: CallExpression,
-  scope: ReadonlySet<string>
-): JsonMethod | undefined => {
-  const { callee } = node;
-  if (
-    callee.type !== "MemberExpression" ||
-    callee.computed ||
-    callee.object.type !== "Identifier" ||
-    callee.object.name !== "JSON" ||
-    scope.has("JSON") ||
-    callee.property.type !== "Identifier"
-  ) {
-    return undefined;
-  }
-  const { name } = callee.property;
-  return name === "stringify" || name === "parse" ? name : undefined;
-};
 
 /** A link of a member chain: `.key`, `[0]` or `.method(…)`, after `?.` or not. */
 type Link =
@@ -386,8 +361,8 @@ class Lowering {
           alternate: this.expression(node.alternate),
         };
       }
-      case "MemberExpression":
-      case "CallExpression": {
+      case "CallExpression":
+      case "MemberExpression": {
         return this.chain(node);
       }
       default: {
@@ -458,26 +433,36 @@ class Lowering {
     }
     const { base, links } = this.linksOf(node, true);
     const [first, ...rest] = links;
-    if (
-      base.type === "Identifier" &&
-      base.name === "JSON" &&
-      !this.roots.has("JSON") &&
-      !this.bound.includes("JSON") &&
-      first?.kind === "call" &&
-      first.method === "parse"
-    ) {
-      // What it parses is data as every value an expression reads is:
-      // frozen, with no prototype (`$parse`, workflow-generated.ts).
-      this.uses.add("parse");
-      const parsed: Code = {
-        type: "Call",
-        callee: identifier(runtimeNames.parse),
-        arguments: first.args.map((arg) => this.argument(arg)),
-      };
-      return this.links(parsed, rest);
-    }
     if (base.type === "Identifier") {
+      const helper =
+        first?.kind === "call" &&
+        !this.roots.has(base.name) &&
+        !this.bound.includes(base.name)
+          ? builtinOf(`${base.name}.${first.method}`)?.helper
+          : undefined;
+      if (helper !== undefined && first?.kind === "call") {
+        this.uses.add(helper);
+        return this.links(
+          {
+            type: "Call",
+            callee: identifier(runtimeNames[helper]),
+            arguments: first.args.map((arg) => this.argument(arg)),
+          },
+          rest
+        );
+      }
       return this.links(identifier(base.name), links);
+    }
+    // A direct conversion starts its own chain, e.g. String(args.id).trim().
+    if (base.type === "CallExpression" && base.callee.type === "Identifier") {
+      return this.links(
+        {
+          type: "Call",
+          callee: identifier(base.callee.name),
+          arguments: base.arguments.map((arg) => this.argument(arg)),
+        },
+        links
+      );
     }
     // Its reads are the outer chain's, recorded above.
     // A chain in parentheses stays in them: `(a?.b).c` throws where

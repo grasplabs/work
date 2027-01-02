@@ -1,4 +1,13 @@
 import {
+  acceptsCallback,
+  builtins,
+  builtinOf,
+  callbackMethods,
+  isBuiltin,
+} from "@grasp-os/runtime/expression-calls";
+import type { BuiltinName } from "@grasp-os/runtime/expression-calls";
+
+import {
   blockedNames,
   detailsIn,
   givenIn,
@@ -6,7 +15,6 @@ import {
   methods,
   methodsOf,
   readFormula,
-  takesCallback,
   whole,
 } from "./formula-reading.ts";
 import type { Given, Method } from "./formula-reading.ts";
@@ -18,21 +26,24 @@ import { kindIn, memberOf } from "./step-data.ts";
 // words of JavaScript's own a formula may use. Never one the workflow's check
 // refuses. Pure.
 
-/** The words of JavaScript's own a formula may use, each as it is written and how far from its end typing goes on. */
-export const words = {
-  stringify: ["JSON.stringify()", 1],
-  parse: ["JSON.parse()", 1],
-  true: ["true", 0],
-  false: ["false", 0],
-  null: ["null", 0],
-  undefined: ["undefined", 0],
-  typeof: ["typeof ", 0],
-} as const satisfies Record<string, readonly [string, number]>;
+const literals = ["true", "false", "null", "undefined", "typeof"] as const;
 
-export type FormulaWord = keyof typeof words;
+export type FormulaWord = BuiltinName | (typeof literals)[number];
 
-const isWord = (name: string): name is FormulaWord =>
-  Object.hasOwn(words, name);
+export const words: readonly FormulaWord[] = [
+  ...Object.keys(builtins).filter(isBuiltin),
+  ...literals,
+];
+
+/** A word as written and how far from its end typing goes on. */
+export const wordSnippet = (word: FormulaWord): readonly [string, number] => {
+  if (word === "Date.UTC") {
+    return ["Date.UTC(, 0)", 4];
+  }
+  return isBuiltin(word)
+    ? [`${word}()`, 1]
+    : [word === "typeof" ? "typeof " : word, 0];
+};
 
 /** Something to go on with: data, a detail or a method of what is before it, a callback's parameter, or a word. */
 export type FormulaSuggestion = {
@@ -100,11 +111,20 @@ const membersAfter = (
   const begins = (name: string): boolean =>
     name.toLowerCase().startsWith(typed.toLowerCase());
   /** Whether `method` may stand before what is given there already. */
-  const fits = (method: Method): boolean =>
-    given === undefined ||
-    (methods[method][1].includes("(") &&
-      takesCallback(method) === given.callback &&
-      given.count <= methods[method][4]);
+  const fits = (method: Method): boolean => {
+    if (given === undefined) {
+      return true;
+    }
+    const rule = callbackMethods.get(methodName(method));
+    if (rule === undefined) {
+      return (
+        methods[method][1].includes("(") &&
+        given.parameters === undefined &&
+        given.count <= methods[method][4]
+      );
+    }
+    return acceptsCallback(rule, given.count, given.parameters);
+  };
   // Past what may be missing, only `?.` is safe.
   const safe = owner.maybe ? "?." : link;
   return [
@@ -144,12 +164,15 @@ export const formulaSuggestions = (
 ): readonly FormulaSuggestion[] => {
   const before = text.slice(0, caret);
   const data = all.filter(({ expression }) => !isBlocked(expression));
-  const reading = readFormula(before, data);
+  const reading = readFormula(text, caret, data);
   if (reading === undefined || reading.names) {
     return [];
   }
   const { params, member } = reading;
   const given = givenIn(text.slice(caret).replace(nameRest, ""));
+  if (given === "invalid") {
+    return [];
+  }
   const [typed = ""] = readsTyped.exec(before) ?? [];
   const query = typed.toLowerCase();
   const start = caret - typed.length;
@@ -167,14 +190,18 @@ export const formulaSuggestions = (
       )
     : [];
   const isOffered = (word: FormulaWord): boolean => {
-    const [written] = words[word];
+    if (params.has(rootOf(word))) {
+      return false;
+    }
+    if (given === undefined) {
+      return true;
+    }
+    const rule = builtinOf(word);
     return (
-      !params.has(rootOf(written)) &&
-      (given === undefined ||
-        // Each goes before one value: not before none or more, nor a callback.
-        (given.count === 1 &&
-          !given.callback &&
-          (word === "typeof" || written.includes("("))))
+      given.parameters === undefined &&
+      (rule === undefined
+        ? word === "typeof" && given.count === 1
+        : given.count >= rule.min && given.count <= rule.max)
     );
   };
   /** How well `item` goes on from what is typed: its read, then a word of its name. */
@@ -217,15 +244,12 @@ export const formulaSuggestions = (
       : []),
     ...found,
     ...(starts
-      ? Object.keys(words)
-          .filter(isWord)
-          .filter(isOffered)
-          .flatMap((word) => {
-            const [insert, back] = callOf(words[word], given);
-            return insert.toLowerCase().startsWith(query)
-              ? [{ word, insert, start, caret: insert.length - back }]
-              : [];
-          })
+      ? words.filter(isOffered).flatMap((word) => {
+          const [insert, back] = callOf(wordSnippet(word), given);
+          return insert.toLowerCase().startsWith(query)
+            ? [{ word, insert, start, caret: insert.length - back }]
+            : [];
+        })
       : []),
   ];
   const isWhole = items.some(

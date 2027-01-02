@@ -19,30 +19,17 @@ import type { CaughtError, Read } from "./workflow-steps.ts";
 export const own: (value: unknown, name: string) => Read = ownField;
 
 /**
- * `JSON.parse(text)` as an expression calls it: `text`'s value as frozen
- * data with no prototype (`frozenData`), as every value an expression
- * reads is, so a `__proto__` or `constructor` key in it is an own field
- * holding data, never a prototype. Only text parses; anything else is a
- * `TypeError` (never converted to text, which would run a `toString`),
- * and text that isn't JSON is JSON's own `SyntaxError`. A value nested
- * deeper than any value may be (`valueDepth`, its leaf included) is a
- * `RangeError`, found without recursion before anything walks it: text
- * from outside (an email's body) could otherwise make a value no other
- * expression can, which the host takes for a tampered build once a call,
- * a state key or a decision is given it. Each is the step's own failure,
- * which a catch takes. Generated code imports it as `$parse`.
+ * Check each computed slot before the SDK walks it or sends it to the
+ * host. A reduction can add a level per item even with a single literal.
+ * Walk iteratively so even very deep data fails inside the step's catch.
  */
-export const parse = (text: unknown): Read => {
-  if (typeof text !== "string") {
-    throw new TypeError("`JSON.parse` takes text.");
-  }
-  const value: unknown = JSON.parse(text);
+export const expressionValue = <Value>(value: Value): Value => {
   const pending: [unknown, number][] = [[value, 1]];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [held, depth] = next;
     if (depth > valueDepth) {
       throw new RangeError(
-        `\`JSON.parse\` takes text nested at most ${valueDepth} levels.`
+        `A workflow value may nest at most ${valueDepth} levels.`
       );
     }
     if (typeof held === "object" && held !== null) {
@@ -51,7 +38,59 @@ export const parse = (text: unknown): Read => {
       }
     }
   }
-  return frozenData(value);
+  return value;
+};
+
+/**
+ * `JSON.parse(text)` as an expression calls it: only text, never coerced
+ * via `toString`. Check depth before recursively copying the result into
+ * frozen data with no prototype, even when the expression reads only
+ * one field of it. Generated code imports it as `$parse`.
+ */
+export const parse = (text: unknown): Read => {
+  if (typeof text !== "string") {
+    throw new TypeError("`JSON.parse` takes text.");
+  }
+  const value: unknown = JSON.parse(text);
+  return frozenData(expressionValue(value));
+};
+
+// A date alone means UTC midnight. A time always has an explicit zone.
+// Bound every field before doing arithmetic, including the offset.
+const isoDate =
+  /^(?<date>\d{4}-\d{2}-\d{2})(?:T(?<hour>[01]\d|2[0-3]):(?<minute>[0-5]\d)(?::(?<second>[0-5]\d)(?:\.(?<fraction>\d{1,9}))?)?(?:Z|(?<sign>[+-])(?<zoneHour>[01]\d|2[0-3]):(?<zoneMinute>[0-5]\d)))?$/u;
+
+/** Generated as `$parseDate`. Never consult the host's clock, zone or text parser. */
+export const parseDate = (text: unknown): number => {
+  if (typeof text !== "string") {
+    throw new TypeError("`Date.parse` takes text.");
+  }
+  const fields = isoDate.exec(text)?.groups;
+  if (fields?.date === undefined) {
+    return Number.NaN;
+  }
+  // setUTCFullYear keeps years 0000–0099 literal, unlike Date.UTC.
+  const midnight = new Date(0);
+  const { date } = fields;
+  midnight.setUTCFullYear(
+    Number(date.slice(0, 4)),
+    Number(date.slice(5, 7)) - 1,
+    Number(date.slice(8))
+  );
+  if (!midnight.toISOString().startsWith(date)) {
+    return Number.NaN;
+  }
+  const minutes = Number(fields.hour ?? 0) * 60 + Number(fields.minute ?? 0);
+  const offset =
+    Number(fields.zoneHour ?? 0) * 60 + Number(fields.zoneMinute ?? 0);
+  const utcMinutes = minutes - (fields.sign === "-" ? -offset : offset);
+  const millis = Number((fields.fraction ?? "").slice(0, 3).padEnd(3, "0"));
+  return (
+    midnight.getTime() +
+    utcMinutes * 60_000 +
+    Number(fields.second ?? 0) * 1000 +
+    millis
+  );
 };
 
 /**

@@ -29,7 +29,11 @@ import type { KeyboardEvent } from "react";
 import { corners } from "./corners.stylex.ts";
 import { methods, named } from "./formula-reading.ts";
 import type { Method } from "./formula-reading.ts";
-import { formulaSuggestions, nameRest, words } from "./formula-suggestions.ts";
+import {
+  formulaSuggestions,
+  nameRest,
+  wordSnippet,
+} from "./formula-suggestions.ts";
 import type { FormulaSuggestion, FormulaWord } from "./formula-suggestions.ts";
 import { HighlightedLines } from "./highlighted-expression.tsx";
 import { useValueKindWords } from "./insert-data.tsx";
@@ -58,6 +62,11 @@ const useCodeWords = (): Record<Method | FormulaWord, string> => {
     startsWith: t`Starts with these words`,
     endsWith: t`Ends with these words`,
     textIndexOf: t`Where these words start`,
+    textLastIndexOf: t`Where these words last appear`,
+    replace: t`Replace the first match`,
+    replaceAll: t`Replace every match`,
+    padStart: t`Pad text at the start`,
+    padEnd: t`Pad text at the end`,
     textSlice: t`A part of the text`,
     split: t`Split into a list`,
     textAt: t`One character of it`,
@@ -66,6 +75,7 @@ const useCodeWords = (): Record<Method | FormulaWord, string> => {
     listLength: t`Number of items`,
     listIncludes: t`Contains this item`,
     listIndexOf: t`Where this item stands`,
+    listLastIndexOf: t`Where this item last appears`,
     listAt: t`One item of the list`,
     listSlice: t`A part of the list`,
     listConcat: t`With more items after it`,
@@ -76,9 +86,30 @@ const useCodeWords = (): Record<Method | FormulaWord, string> => {
     every: t`Every item matches`,
     find: t`The first item that matches`,
     findIndex: t`Where the first match stands`,
+    flat: t`Flatten nested lists`,
+    flatMap: t`Transform items and flatten results`,
+    toSorted: t`A sorted copy`,
+    toReversed: t`A copy in reverse order`,
+    reduce: t`Combine items into one value`,
     toFixed: t`Rounded to 2 decimals, as text`,
-    stringify: t`Any value as JSON text`,
-    parse: t`The value in JSON text`,
+    "JSON.stringify": t`Any value as JSON text`,
+    "JSON.parse": t`The value in JSON text`,
+    "Math.round": t`Round to the nearest integer`,
+    "Math.floor": t`Round down to an integer`,
+    "Math.ceil": t`Round up to an integer`,
+    "Math.abs": t`Distance from zero`,
+    "Math.trunc": t`Remove the decimal part`,
+    "Math.min": t`The smallest number`,
+    "Math.max": t`The largest number`,
+    "Object.keys": t`List the field names`,
+    "Object.values": t`List the field values`,
+    "Object.entries": t`Pair field names with values`,
+    "Array.isArray": t`Is this a list?`,
+    "Date.parse": t`ISO date in milliseconds since 1970`,
+    "Date.UTC": t`UTC date in milliseconds since 1970`,
+    Number: t`Convert to a number`,
+    String: t`Convert to text`,
+    Boolean: t`Convert to true or false`,
     true: t`Yes`,
     false: t`No`,
     null: t`Nothing, left empty`,
@@ -204,7 +235,7 @@ const Suggested = ({ suggestion }: { suggestion: FormulaSuggestion }) => {
       [, written] = methods[suggestion.method];
       says = codeWords[suggestion.method];
     } else if ("word" in suggestion) {
-      [written] = words[suggestion.word];
+      [written] = wordSnippet(suggestion.word);
       says = codeWords[suggestion.word];
     } else {
       written = suggestion.name;

@@ -18,7 +18,12 @@ import {
   methodName,
   methods,
 } from "./formula-reading.ts";
-import { formulaSuggestions, nameRest } from "./formula-suggestions.ts";
+import {
+  formulaSuggestions,
+  nameRest,
+  words as formulaWords,
+  wordSnippet,
+} from "./formula-suggestions.ts";
 import type { ShownData } from "./insert-data.tsx";
 
 // What a formula's field offers as it is typed, and that taking or leaving
@@ -144,6 +149,11 @@ describe("what a formula may go on with", () => {
         'args.client.startsWith("|")',
         'args.client.endsWith("|")',
         'args.client.indexOf("|")',
+        'args.client.lastIndexOf("|")',
+        'args.client.replace("|", "")',
+        'args.client.replaceAll("|", "")',
+        "args.client.padStart(|)",
+        "args.client.padEnd(|)",
         "args.client.slice(0, |)",
         'args.client.split("|")',
         "args.client.at(0)|",
@@ -159,6 +169,7 @@ describe("what a formula may go on with", () => {
         "args.lines.length|",
         "args.lines.includes(|)",
         "args.lines.indexOf(|)",
+        "args.lines.lastIndexOf(|)",
         "args.lines.at(0)|",
         "args.lines.slice(0, |)",
         "args.lines.concat(|)",
@@ -169,6 +180,11 @@ describe("what a formula may go on with", () => {
         "args.lines.every((item) => |)",
         "args.lines.find((item) => |)",
         "args.lines.findIndex((item) => |)",
+        "args.lines.flat()|",
+        "args.lines.flatMap((item) => |)",
+        "args.lines.toSorted((a, b) => |)",
+        "args.lines.toReversed()|",
+        "args.lines.reduce((acc, item) => |, 0)",
       ],
       number: ["args.total.toFixed(2)|"],
       unknown: [],
@@ -178,7 +194,7 @@ describe("what a formula may go on with", () => {
 
   it("offers nothing once it is whole, among quoted words or before anything is typed, unless asked", () => {
     // All it may read, then the words of JavaScript's own.
-    const all = data.length - 1 + 7;
+    const all = data.length - 1 + formulaWords.length;
 
     expect({
       whole: offered("args.client|"),
@@ -252,7 +268,7 @@ describe("what a formula's own code may go on with", () => {
   it("offers every method the workflow's check allows and none it refuses, each written as it takes it", () => {
     const calls = Object.values(methods).map(([on, written]) => {
       const owner = { text: '"a"', list: "[1]", number: "(1)" }[on];
-      return `${owner}.${written.replace("=> ", "=> item")}`;
+      return `${owner}.${written.replace("=> ", "=> 0")}`;
     });
 
     expect({
@@ -260,10 +276,13 @@ describe("what a formula's own code may go on with", () => {
       blocked: blockedNames,
       refused: [
         ...calls,
-        "JSON.stringify(args)",
-        "JSON.parse(args.body)",
-        "typeof args",
-        "[true, false, null, undefined]",
+        ...formulaWords.map((word) => {
+          const [written, back] = wordSnippet(word);
+          if (back === 0) {
+            return word === "typeof" ? `${written}args` : written;
+          }
+          return `${written.slice(0, -back)}args${written.slice(-back)}`;
+        }),
       ].filter((each) => !checkExpression(each).ok),
     }).toStrictEqual({
       names: new Set([...allowedMethods, "length"]),
@@ -297,7 +316,65 @@ describe("what a formula's own code may go on with", () => {
     },
     { kind: "nothing", of: "args.body.includes(args.note).", offers: [] },
     { kind: "nothing", of: "JSON.parse(args.body).", offers: [] },
-    { kind: "nothing", of: "args.body.replace(1).", offers: [] },
+    {
+      kind: "text",
+      of: 'String(args.amount).padStart(4, "0").padEnd(5).replace("0", "X").replaceAll("X", "").',
+      offers: text,
+    },
+    { kind: "number", of: 'args.body.lastIndexOf("x").', offers: number },
+    { kind: "number", of: "args.tags.lastIndexOf(args.body).", offers: number },
+    { kind: "number", of: "Number(args.body).", offers: number },
+    { kind: "number", of: "Math.max(1, args.amount).", offers: number },
+    { kind: "number", of: "Date.parse(args.body).", offers: number },
+    { kind: "number", of: "Date.UTC(2026, 1).", offers: number },
+    { kind: "number", of: "Object.keys(args).length.", offers: number },
+    { kind: "text", of: "Object.keys(args).map(key => key.", offers: text },
+    { kind: "list", of: "Object.values(args).", offers: list },
+    { kind: "list", of: "Object.entries(args).", offers: list },
+    { kind: "nothing", of: "Array.isArray(args.tags).", offers: [] },
+    { kind: "nothing", of: "Boolean(args.amount).", offers: [] },
+    {
+      kind: "text",
+      of: "args.lines.map(line => line.parts).flat().map(x => x.",
+      offers: text,
+    },
+    {
+      kind: "text",
+      of: "args.lines.flatMap(line => line.parts).map(x => x.",
+      offers: text,
+    },
+    {
+      kind: "text",
+      of: "args.lines.flatMap(line => line.sku).map(x => x.",
+      offers: text,
+    },
+    {
+      kind: "text",
+      of: "args.lines.toSorted().toReversed().map(line => line.sku.",
+      offers: text,
+    },
+    { kind: "text", of: "args.lines.toSorted((a,b) => a.sku.", offers: text },
+    { kind: "text", of: "args.lines.toSorted((a,b) => b.sku.", offers: text },
+    {
+      kind: "text",
+      of: "args.lines.reduce((sum,line) => line.sku.",
+      offers: text,
+    },
+    {
+      kind: "number",
+      of: "args.lines.reduce((sum,line,index) => index.",
+      offers: number,
+    },
+    {
+      kind: "number",
+      of: "args.lines.reduce((sum,line) => sum + line.count, 0).",
+      offers: number,
+    },
+    {
+      kind: "nothing",
+      of: "args.lines.reduce((sum,line) => sum, line.",
+      offers: [],
+    },
     { kind: "nothing", of: "(args.body ?? args.amount).", offers: [] },
     { kind: "nothing", of: "(args.urgent ?? args.lines[0]).", offers: [] },
     { kind: "nothing", of: "args.amount > 5.", offers: [] },
@@ -321,14 +398,134 @@ describe("what a formula's own code may go on with", () => {
     },
     { kind: "list", of: "args.tags.map((tag, at, all) => all.", offers: list },
     {
+      kind: "list",
+      of: "args.tags.reduce((acc, tag, at, all) => all.",
+      offers: list,
+    },
+    {
+      kind: "nothing",
+      of: "args.lines.map(line => line.parts).flat(2).",
+      offers: [],
+    },
+    {
+      kind: "nothing",
+      of: "args.lines.map(line => line.parts).flat(0).",
+      offers: [],
+    },
+    { kind: "nothing", of: "Math?.round(1).", offers: [] },
+    {
       kind: "nothing",
       of: "args.tags.map((tag, at, all, more) => more.",
       offers: [],
     },
     { kind: "nothing", of: "args.constructor.", offers: [] },
-    { kind: "nothing", of: "Math.", offers: [] },
+    { kind: "nothing", of: "Math.random().", offers: [] },
   ])("offers what goes on from $kind after $of", ({ of, offers }) => {
     expect(members(of)).toStrictEqual(offers);
+  });
+
+  it("marks flattened items as possibly missing when inner arrays can be absent", () => {
+    const withOptionalParts = [
+      dataOf("args.lines", "Order lines", {
+        kind: "array",
+        type: {
+          kind: "array",
+          item: {
+            kind: "object",
+            fields: {
+              parts: { kind: "array", item: { kind: "string" } },
+              optionalParts: {
+                kind: "array",
+                item: { kind: "string" },
+                optional: true,
+              },
+            },
+          },
+        },
+      }),
+    ];
+
+    expect({
+      flatMapNullable: offered(
+        "args.lines.flatMap(line => line.optionalParts?.slice()).map(part => part.tr|",
+        false,
+        withOptionalParts
+      ),
+      flatMapOptionalField: offered(
+        "args.lines.flatMap(line => line.optionalParts).map(part => part.tr|",
+        false,
+        withOptionalParts
+      ),
+      flatNullable: offered(
+        "args.lines.map(line => line.optionalParts).flat().map(part => part.tr|",
+        false,
+        withOptionalParts
+      ),
+      flatMapPresent: offered(
+        "args.lines.flatMap(line => line.parts).map(part => part.tr|",
+        false,
+        withOptionalParts
+      ),
+      flatPresent: offered(
+        "args.lines.map(line => line.parts).flat().map(part => part.tr|",
+        false,
+        withOptionalParts
+      ),
+    }).toStrictEqual({
+      flatMapNullable: [
+        "args.lines.flatMap(line => line.optionalParts?.slice()).map(part => part?.trim()|",
+        "args.lines.flatMap(line => line.optionalParts?.slice()).map(part => part?.trimStart()|",
+        "args.lines.flatMap(line => line.optionalParts?.slice()).map(part => part?.trimEnd()|",
+      ],
+      flatMapOptionalField: [
+        "args.lines.flatMap(line => line.optionalParts).map(part => part?.trim()|",
+        "args.lines.flatMap(line => line.optionalParts).map(part => part?.trimStart()|",
+        "args.lines.flatMap(line => line.optionalParts).map(part => part?.trimEnd()|",
+      ],
+      flatNullable: [
+        "args.lines.map(line => line.optionalParts).flat().map(part => part?.trim()|",
+        "args.lines.map(line => line.optionalParts).flat().map(part => part?.trimStart()|",
+        "args.lines.map(line => line.optionalParts).flat().map(part => part?.trimEnd()|",
+      ],
+      flatMapPresent: [
+        "args.lines.flatMap(line => line.parts).map(part => part.trim()|",
+        "args.lines.flatMap(line => line.parts).map(part => part.trimStart()|",
+        "args.lines.flatMap(line => line.parts).map(part => part.trimEnd()|",
+      ],
+      flatPresent: [
+        "args.lines.map(line => line.parts).flat().map(part => part.trim()|",
+        "args.lines.map(line => line.parts).flat().map(part => part.trimStart()|",
+        "args.lines.map(line => line.parts).flat().map(part => part.trimEnd()|",
+      ],
+    });
+  });
+
+  it("reads the initial value past the caret inside a reduction", () => {
+    expect(
+      offered("args.lines.reduce((sum, line) => sum.|, 0)", false, typed)
+    ).toStrictEqual(["args.lines.reduce((sum, line) => sum.toFixed(2)|, 0)"]);
+    expect(
+      offered('args.lines.reduce((acc, line) => acc.|, "")', false, typed)
+    ).toContain('args.lines.reduce((acc, line) => acc.trim()|, "")');
+    expect(
+      offered(
+        "args.lines.map(line => line.parts.reduce((acc, part) => acc.|, line.sku))",
+        false,
+        typed
+      )
+    ).toContain(
+      "args.lines.map(line => line.parts.reduce((acc, part) => acc.trim()|, line.sku))"
+    );
+    expect(
+      offered('args.lines.reduce((acc, line) => "acc.|", "")', false, typed)
+    ).toStrictEqual([]);
+    expect(
+      offered(
+        "args.lines.reduce((acc, line) => /* acc.| */ acc, 0)",
+        false,
+        typed
+      )
+    ).toStrictEqual([]);
   });
 
   it("reads what may be missing with ?., past an item, a detail or parentheses, but not further on in one chain", () => {
@@ -426,6 +623,40 @@ describe("what a formula's own code may go on with", () => {
       first: `\`Hi \${args.body.trim()}\``,
     },
     { at: "JSON.pa|rse()", first: undefined },
+    { at: "Math.mi|n(1, 2, 3)", first: "Math.min(1, 2, 3)" },
+    { at: "Math.ma|x(1, 2)", first: "Math.max(1, 2)" },
+    { at: "Math.ro|und(1, 2)", first: undefined },
+    { at: "Math.mi|n(...args.tags)", first: undefined },
+    { at: "args.body.rep|lace(args.body, x => x)", first: undefined },
+    { at: "args.tags.red|uce((a,b) => a, x => x)", first: undefined },
+    { at: "args.tags.red|uce((a,b) => a, ...args.tags)", first: undefined },
+    { at: "Date.U|TC(2026)", first: undefined },
+    { at: "Date.U|TC(2026, 0)", first: "Date.UTC(2026, 0)" },
+    { at: "Date.U|TC(1,2,3,4,5,6,7,8)", first: undefined },
+    { at: "Str|ing(args.amount, 1)", first: undefined },
+    { at: "args.tags.map(Math => Math.ro|und(2))", first: undefined },
+    { at: "args.tags.map(String => Str|ing(2))", first: undefined },
+    { at: "args.tags.toS|orted()", first: "args.tags.toSorted()" },
+    { at: "args.tags.toS|orted(1)", first: undefined },
+    { at: "args.tags.toS|orted(a => a)", first: "args.tags.toSorted(a => a)" },
+    {
+      at: "args.tags.toS|orted(() => 0)",
+      first: "args.tags.toSorted(() => 0)",
+    },
+    { at: "args.tags.toS|orted((a,b,c) => 0)", first: undefined },
+    {
+      at: "args.tags.toS|orted((a,b) => 0)",
+      first: "args.tags.toSorted((a,b) => 0)",
+    },
+    { at: "args.tags.red|uce((a,b) => a)", first: undefined },
+    {
+      at: "args.tags.red|uce((a,b) => a, 0)",
+      first: "args.tags.reduce((a,b) => a, 0)",
+    },
+    {
+      at: "args.tags.red|uce((a,b,i) => a, 0)",
+      first: "args.tags.reduce((a,b,i) => a, 0)",
+    },
     { at: "args.tags.map((tag) => t|())", first: undefined },
     {
       at: "args.tags.|join(args.body)",
@@ -472,7 +703,11 @@ describe("what a formula's own code may go on with", () => {
       at: "args.tags.|map((tag, at) => tag)",
       first: "args.tags.map((tag, at) => tag)",
     },
-    { at: "args.tags.|map((tag) => tag, args.body)", first: undefined },
+    {
+      at: "args.tags.|map((tag) => tag, args.body)",
+      first: "args.tags.reduce((tag) => tag, args.body)",
+    },
+    { at: "args.tags.ma|p((tag) => tag, args.body)", first: undefined },
     { at: "args.tags.jo|in(args.body, args.note)", first: undefined },
     { at: "args.body.tr|im(args.note)", first: undefined },
     {
@@ -524,7 +759,7 @@ describe("what a formula's own code may go on with", () => {
   });
 
   it("offers all there is, when asked, at the start of a list or of what a template reads, not of a key", () => {
-    const all = data.length - 1 + 7;
+    const all = data.length - 1 + formulaWords.length;
 
     expect({
       list: offered("[|", true).length,
@@ -543,8 +778,8 @@ describe("what a formula's own code may go on with", () => {
       typeof: offered("ty|"),
       after: offered("t|"),
       nothing: offered("nu|"),
-      refused: ["Mat|", "Math.|", "Numb|", "wind|"].flatMap((each) =>
-        offered(each)
+      refused: ["Math.ran|", "Date.no|", "Object.cre|", "wind|"].flatMap(
+        (each) => offered(each)
       ),
       // A name after a `.` is of what is before it, spaces between or not.
       name: offered("args.nothing. tr|"),
@@ -563,6 +798,7 @@ describe("what a formula's own code may go on with", () => {
       nothing: [
         // The data's formula has the word, and data comes first.
         "(reply.timedOut === false ? reply.event.data.text : null)|",
+        "Number(|)",
         "null|",
       ],
       refused: [],
@@ -987,7 +1223,7 @@ describe("a formula's field", () => {
     await press("Enter", { ctrlKey: true });
 
     expect({ all, line, heard, value: field().value }).toStrictEqual({
-      all: data.length - 1 + 7,
+      all: data.length - 1 + formulaWords.length,
       line: true,
       heard: ["sent"],
       value: "args.total > ",
