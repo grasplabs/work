@@ -22,6 +22,7 @@ import {
   agentFor,
   classesNow,
   clientOrigin,
+  connectWith,
   originOf,
   signedAs,
   someone,
@@ -330,13 +331,15 @@ export const confirmHeld = async (
   person: ConnectionPerson,
   authority: Authority,
   call: Pick<Call, "connectionId" | "action">,
-  listed?: HeldAction
+  listed?: HeldAction,
+  db?: D1Database
 ) => {
   const [waiting] =
     listed === undefined
       ? await exports.default.listPendingActions(person, "grasp")
       : [listed];
-  return await exports.default.confirmAction({
+  const connect = db === undefined ? exports.default : connectWith({ DB: db });
+  return await connect.confirmAction({
     person,
     id: waiting?.id ?? "",
     inputHash: waiting?.inputHash ?? "",

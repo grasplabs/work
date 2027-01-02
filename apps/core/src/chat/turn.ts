@@ -9,6 +9,7 @@ import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   chatQuestionCredentials,
@@ -34,7 +35,6 @@ import { channelText } from "../channels/stephen-rules.ts";
 import type { AdmittedSession } from "../models/models.ts";
 import { quotedPromptText } from "../models/prompt-text.ts";
 import { companyDayZone } from "../organization/company-day.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import { instructionFilesFor } from "../skills/instruction-files.ts";
 import type { InstructionContext } from "../skills/instruction-files.ts";
 import { isTurnSkill } from "./assistant/agent.ts";

@@ -42,6 +42,7 @@ import type {
   Stopped,
 } from "@grasp-os/shared/deadline";
 import { appIdSchema, identifierSchema } from "@grasp-os/shared/ids";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -70,7 +71,6 @@ import { z } from "zod";
 import { keepAuditEvent } from "../audit/outbox.ts";
 import { chatWork } from "../chat/assistant/scope.ts";
 import type { AgentScope } from "../chat/assistant/scope.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import {
   aiRoutesOf,

@@ -12,12 +12,15 @@ import {
   auditEvents,
   callAsIs,
   choose,
+  classesNow,
   connectWith,
+  originOf,
   outcome,
+  signedAs,
   someone,
 } from "./connect.ts";
 import { api, connectionTo } from "./connectors-harness.ts";
-import { racingDb } from "./racing-db.ts";
+import { racedAtEachStep, racingDb, racingStep } from "./racing-db.ts";
 
 // What each tool of a connection to a native suite may do when the chat's
 // agent calls it (GRA-2383), as its owner (or, for a shared one, its
@@ -81,6 +84,209 @@ const choicesHeld = async (tool: string): Promise<number | null> =>
   )
     .bind(tool)
     .first<number>("count");
+
+/** Lets the sample's read through on Microsoft's suite again. */
+const unblockRead = async (): Promise<void> => {
+  await env.DB.prepare(
+    "DELETE FROM suite_blocked_tools WHERE name = 'items.list'"
+  ).run();
+};
+
+/** A new sample connection whose reads are allowed, and its read through `db`. */
+const readable = async () => {
+  await unblockRead();
+  const { id, person } = await connectionTo("sample");
+  await choose(id, "items.list", "read");
+  const read = async (db: D1Database): Promise<string> =>
+    await outcome(
+      callAsIs(
+        agentFor(person.userId),
+        { connectionId: id, action: "items.list", input: mailbox },
+        {},
+        connectWith({ DB: db })
+      )
+    );
+  return { id, person, read };
+};
+
+/** Blocks the sample's read on Microsoft's suite until the test ends, as an admin's block is kept. */
+const blockRead = async (): Promise<void> => {
+  onTestFinished(unblockRead);
+  await env.DB.prepare(
+    "INSERT INTO suite_blocked_tools (provider, name, blocked_by, blocked_at) VALUES ('microsoft', 'items.list', 'user-admin', 0)"
+  ).run();
+};
+
+/** A new sample connection with a mail its chat holds, and its person's confirmation through `db`. */
+const confirmable = async () => {
+  await block(someone("admin"), "items.send", false);
+  const { id, person } = await connectionTo("sample");
+  await choose(id, "items.send", "write");
+  const chat = agentFor(person.userId, "agent-chat", "interactive");
+  const mail = {
+    connectionId: id,
+    action: "items.send",
+    resource: mailbox.mailbox,
+  };
+  await callAsIs(chat, { ...mail, input: { ...mailbox, subject: "Paid" } });
+  const [waiting] = await exports.default.listPendingActions(person, "grasp");
+  if (waiting === undefined) {
+    throw new Error("Expected a held mail");
+  }
+  const confirm = async (db: D1Database): Promise<string> =>
+    await outcome(
+      connectWith({ DB: db }).confirmAction({
+        person,
+        id: waiting.id,
+        inputHash: waiting.inputHash,
+        capability: await signedAs(chat, {
+          ...mail,
+          idempotencyKey: waiting.idempotencyKey,
+          origin: originOf(chat),
+          classesOn: classesNow.classes,
+          decision: { kind: "confirm", pendingActionId: waiting.id },
+        }),
+      })
+    );
+  return { id, person, confirm };
+};
+
+describe("a suite connection's call as something changes under it", () => {
+  it.each([
+    {
+      name: "its person disconnects",
+      change: async (id: string, person: ConnectionPerson) => {
+        await exports.default.disconnect({ person, connectionId: id });
+      },
+      refusals: ["connect.connection_inactive", "connect.tool_off"],
+      // Its credential, read last, goes with a disconnect.
+      after: 0,
+    },
+    {
+      name: "its tool is set to Never",
+      change: async (id: string) => {
+        await choose(id, "items.list", "never");
+      },
+      refusals: ["connect.tool_off"],
+      // Its credential, read after.
+      after: 1,
+    },
+    {
+      name: "an admin blocks its tool",
+      change: blockRead,
+      refusals: ["connect.tool_blocked"],
+      after: 1,
+    },
+  ])(
+    "is refused at every step before its last look at what changed, as $name",
+    async ({ change, refusals, after }) => {
+      const raced = await racedAtEachStep(async () => {
+        const { id, person, read } = await readable();
+        return {
+          call: read,
+          change: async () => {
+            await change(id, person);
+          },
+          sent: () => api.sent.length,
+        };
+      });
+
+      expect(raced.refusals).toStrictEqual(refusals);
+      expect(raced.went).toBeLessThanOrEqual(after);
+    }
+  );
+
+  it.each([
+    {
+      name: "its person disconnects",
+      change: async (id: string, person: ConnectionPerson) => {
+        await exports.default.disconnect({ person, connectionId: id });
+      },
+      refusals: [
+        "connect.connection_inactive",
+        "connect.pending_not_found",
+        "connect.tool_off",
+      ],
+      after: 0,
+    },
+    {
+      name: "its tool is set to Never",
+      change: async (id: string) => {
+        await choose(id, "items.send", "never");
+      },
+      refusals: ["connect.tool_off"],
+      after: 1,
+    },
+    {
+      name: "an admin blocks its tool",
+      change: async () => {
+        await block(someone("admin"), "items.send");
+      },
+      refusals: ["connect.tool_blocked"],
+      after: 1,
+    },
+  ])(
+    "held for its person is refused as they confirm it, at every step before its last look at what changed, as $name",
+    async ({ change, refusals, after }) => {
+      onTestFinished(async () => {
+        await block(someone("admin"), "items.send", false);
+      });
+      const raced = await racedAtEachStep(async () => {
+        const { id, person, confirm } = await confirmable();
+        return {
+          call: confirm,
+          change: async () => {
+            await change(id, person);
+          },
+          sent: () => api.sent.length,
+        };
+      });
+
+      expect(raced.refusals).toStrictEqual(refusals);
+      expect(raced.went).toBeLessThanOrEqual(after);
+    }
+  );
+
+  it("is refused as its tool is set to Never while the admin's blocks are read", async () => {
+    const { id, read } = await readable();
+    const before = api.sent.length;
+    const { db } = racingStep(/from "suite_blocked_tools"/iu, async () => {
+      await choose(id, "items.list", "never");
+    });
+
+    expect({ said: await read(db), sent: sentSince(before) }).toStrictEqual({
+      said: "connect.tool_off",
+      sent: 0,
+    });
+  });
+
+  it("is refused by the admin's block first, then its choice, and when they can't be read", async () => {
+    const { id, read } = await readable();
+    const before = api.sent.length;
+
+    await choose(id, "items.list", "never");
+    const never = await read(env.DB);
+    await blockRead();
+    const both = await read(env.DB);
+    const { db } = racingStep(/from "suite_blocked_tools"/iu, async () => {
+      await Promise.reject(new Error("D1 is unavailable"));
+    });
+    const unread = await read(db);
+
+    expect({
+      never,
+      both,
+      unread:
+        unread === "ok" || unread.startsWith("connect.") ? unread : "failed",
+      sent: sentSince(before),
+    }).toStrictEqual({
+      never: "connect.tool_off",
+      both: "connect.tool_blocked",
+      unread: "failed",
+      sent: 0,
+    });
+  });
+});
 
 describe("a suite connection's tool, called by the chat's agent", () => {
   it("is refused before anything goes out while nobody allowed it, and while it is Never", async () => {

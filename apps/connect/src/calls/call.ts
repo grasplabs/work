@@ -86,12 +86,7 @@ import {
 } from "./policy.ts";
 import { changeOf } from "./recorded-changes.ts";
 import type { CallChange } from "./recorded-changes.ts";
-import {
-  asChosen,
-  onlyReads,
-  requireChosen,
-  requireSuiteUnblocked,
-} from "./tool-choices.ts";
+import { asChosen, onlyReads, requireAllowed } from "./tool-choices.ts";
 
 /** What a call's server is used for: calling its tool. */
 type CallServer = Pick<McpServer, "call">;
@@ -278,18 +273,16 @@ const actionFor = async (
   }
   // The chat's agent's call of a connector's or a suite's tool goes by the
   // choice stored for it now (tool-choices.ts): refused before anything
-  // is sent when nobody chose one, or it is Never; a suite's once its
-  // connector declares it, a connector's after its admin's block.
-  const chosenNow = async () =>
-    await requireChosen(env.DB, claims, connection, action);
+  // is sent when nobody chose one, or it is Never, or an admin blocked it,
+  // whoever calls; a suite's once its connector declares it.
+  const allowedNow = async () =>
+    await requireAllowed(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
     const native = await nativeAction(env, connection, action, ran);
     if (neverIn(action, native.declared) !== undefined) {
       throw connectErrors.create("connect.never");
     }
-    // An admin's block on the suite is the last word, whoever calls.
-    await requireSuiteUnblocked(env.DB, connection, action);
-    const chosen = await chosenNow();
+    const chosen = await allowedNow();
     return {
       tool: asChosen(
         native.tool,
@@ -320,7 +313,7 @@ const actionFor = async (
     connection,
     action,
     claims.toolClass,
-    chosenNow
+    allowedNow
   );
   // A remote server's call of unknown outcome is never recovered.
   return {

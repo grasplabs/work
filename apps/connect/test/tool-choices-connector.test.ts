@@ -1,4 +1,5 @@
 import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionOwnersMax } from "@grasp-os/shared/connections";
 import type { ConnectorTools } from "@grasp-os/shared/connector-tools";
 import { isRecord } from "@grasp-os/shared/json";
 import {
@@ -8,10 +9,12 @@ import {
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { connectorCredentialFor } from "../src/credentials/tokens.ts";
 import Connect from "../src/index.ts";
 import {
   auditEvents,
   callAsIs,
+  choose,
   connectWith,
   outcome,
   someone,
@@ -27,7 +30,12 @@ import {
   linear,
   mcpInternet,
 } from "./mcp-connectors-harness.ts";
-import { racingDb, racingRead } from "./racing-db.ts";
+import {
+  racedAtEachStep,
+  racingDb,
+  racingRead,
+  racingStep,
+} from "./racing-db.ts";
 
 // What each tool of a connection to a connector may do when the chat's
 // agent calls it (GRA-2383), as its admin or owner chose, under the
@@ -196,7 +204,257 @@ const failingLists = (pages: "all" | "later pages"): (() => void) =>
       : await served()
   );
 
+/** A new connection to `connector` whose `list_issues` is allowed, and its call through `db`. */
+const readable = async (connector: string) => {
+  const person = someone();
+  const id = await connectLinear(connector, person);
+  await set(person, id, "list_issues", "read");
+  const read = async (db: D1Database): Promise<string> =>
+    await outcome(
+      callAsIs(
+        chatAgent(person),
+        { connectionId: id, action: "list_issues", input: {} },
+        {},
+        connectWith({ DB: db })
+      )
+    );
+  return { id, person, read };
+};
+
+/** A new connection to `connector` with an issue its chat holds, and its person's confirmation through `db`. */
+const confirmable = async (connector: string) => {
+  const person = someone();
+  const id = await connectLinear(connector, person);
+  await set(person, id, "save_issue", "write");
+  const save = { connectionId: id, action: "save_issue" };
+  await callAsIs(chatAgent(person), {
+    ...save,
+    input: { title: "Fix", team: "Engineering" },
+  });
+  const [waiting] = await exports.default.listPendingActions(person, "grasp");
+  if (waiting === undefined) {
+    throw new Error("Expected a held issue");
+  }
+  const confirm = async (db: D1Database): Promise<string> =>
+    await outcome(confirmHeld(person, chatAgent(person), save, waiting, db));
+  return { id, person, confirm };
+};
+
+/** Blocks `tool` on `connector`, or lets it through. */
+const blockTool = async (
+  connector: string,
+  tool: string,
+  blocked = true
+): Promise<void> => {
+  await exports.default.blockConnectorTools({
+    person: admin(),
+    connector,
+    changes: [{ tool, blocked }],
+  });
+};
+
+/** Blocks `list_issues` on `connector`, or lets it through. */
+const blockRead = async (connector: string, blocked = true): Promise<void> => {
+  await blockTool(connector, "list_issues", blocked);
+};
+
+describe("a connector's call as something changes under it", () => {
+  it.each([
+    {
+      name: "its person disconnects",
+      change: async ({ id, person }: Awaited<ReturnType<typeof readable>>) => {
+        await exports.default.disconnect({ person, connectionId: id });
+      },
+      refusals: [
+        "connect.action_not_found",
+        "connect.connection_inactive",
+        "connect.tool_off",
+      ],
+    },
+    {
+      name: "its tool is set to Never",
+      change: async ({ id, person }: Awaited<ReturnType<typeof readable>>) => {
+        await set(person, id, "list_issues", "never");
+      },
+      refusals: ["connect.tool_off"],
+    },
+    {
+      name: "an admin blocks its tool",
+      change: async (_: unknown, connector: string) => {
+        await blockRead(connector);
+      },
+      refusals: ["connect.tool_blocked"],
+    },
+  ])(
+    "is refused at every step until it goes out, as $name",
+    async ({ change, refusals }) => {
+      const connector = await addLinear();
+      const raced = await racedAtEachStep(async () => {
+        await blockRead(connector, false);
+        const connection = await readable(connector);
+        return {
+          call: connection.read,
+          change: async () => {
+            await change(connection, connector);
+          },
+          sent: toolCalls,
+        };
+      });
+
+      expect(raced).toStrictEqual({ refusals, went: 0 });
+    }
+  );
+
+  it.each([
+    {
+      name: "its person disconnects",
+      change: async ({
+        id,
+        person,
+      }: Awaited<ReturnType<typeof confirmable>>) => {
+        await exports.default.disconnect({ person, connectionId: id });
+      },
+      refusals: [
+        "connect.action_not_found",
+        "connect.connection_inactive",
+        "connect.pending_not_found",
+        "connect.tool_off",
+      ],
+    },
+    {
+      name: "its tool is set to Never",
+      change: async ({
+        id,
+        person,
+      }: Awaited<ReturnType<typeof confirmable>>) => {
+        await set(person, id, "save_issue", "never");
+      },
+      refusals: ["connect.tool_off"],
+    },
+    {
+      name: "an admin blocks its tool",
+      change: async (_: unknown, connector: string) => {
+        await blockTool(connector, "save_issue");
+      },
+      refusals: ["connect.tool_blocked"],
+    },
+  ])(
+    "held for its person is refused as they confirm it, at every step until it goes out, as $name",
+    async ({ change, refusals }) => {
+      const connector = await addLinear();
+      const raced = await racedAtEachStep(async () => {
+        await blockTool(connector, "save_issue", false);
+        const connection = await confirmable(connector);
+        return {
+          call: connection.confirm,
+          change: async () => {
+            await change(connection, connector);
+          },
+          sent: toolCalls,
+        };
+      });
+
+      expect(raced).toStrictEqual({ refusals, went: 0 });
+    }
+  );
+
+  it("is held for nobody, and its server asked nothing, as its tool is set to Never while the admin's blocks are read", async () => {
+    const connector = await addLinear();
+    const person = someone();
+    const id = await connectLinear(connector, person);
+    await set(person, id, "save_issue", "write");
+    // Its list is to be read again, which only an allowed call does.
+    await listExpires(id);
+    const before = linear.calls.length;
+    const { db } = racingStep(/from "connector_blocked_tools"/iu, async () => {
+      await set(person, id, "save_issue", "never");
+    });
+
+    const said = await outcome(
+      callAsIs(
+        chatAgent(person),
+        {
+          connectionId: id,
+          action: "save_issue",
+          input: { title: "Fix", team: "Engineering" },
+        },
+        {},
+        connectWith({ DB: db })
+      )
+    );
+
+    expect({
+      said,
+      held: await exports.default.listPendingActions(person, "grasp"),
+      asked: linear.calls.length - before,
+    }).toStrictEqual({ said: "connect.tool_off", held: [], asked: 0 });
+  });
+
+  it("is refused by the admin's block first, then its choice, then its connector's row, also when that can't be read", async () => {
+    const connector = await addLinear();
+    const { id, read } = await readable(connector);
+    const failing = async (query: RegExp) => {
+      const { db } = racingStep(query, async () => {
+        await Promise.reject(new Error("D1 is unavailable"));
+      });
+      const said = await read(db);
+      return said === "ok" || said.startsWith("connect.") ? said : "failed";
+    };
+    const before = toolCalls();
+
+    const rowUnread = await failing(/from "connectors"/iu);
+    const blocksUnread = await failing(/from "connector_blocked_tools"/iu);
+    await choose(id, "list_issues", "never");
+    const offRowUnread = await failing(/from "connectors"/iu);
+    await blockRead(connector);
+    // A block clears the choices made before it: this one is made after.
+    await choose(id, "list_issues", "never");
+    const blockedRowUnread = await failing(/from "connectors"/iu);
+
+    expect({
+      rowUnread,
+      blocksUnread,
+      offRowUnread,
+      blockedRowUnread,
+      sent: toolCalls() - before,
+    }).toStrictEqual({
+      rowUnread: "failed",
+      blocksUnread: "failed",
+      offRowUnread: "connect.tool_off",
+      blockedRowUnread: "connect.tool_blocked",
+      sent: 0,
+    });
+  });
+
+  it("reads its credential in two trips to the database: its server, then its tokens with the server they are of", async () => {
+    const { id } = await readable(await addLinear());
+    const { db, trips } = racingStep(0, async () => {
+      await Promise.resolve();
+    });
+
+    await connectorCredentialFor({ ...env, DB: db }, id);
+
+    expect(trips()).toBe(2);
+  });
+});
+
 describe("a connector's tool choice", () => {
+  it("is told of as many connections as core asks for at once, blocked where an admin blocked it", async () => {
+    const connector = await addLinear();
+    const { id } = await readable(connector);
+    await choose(id, "save_issue", "write");
+    await blockRead(connector);
+    const unknown = Array.from({ length: connectionOwnersMax - 1 }, () =>
+      crypto.randomUUID()
+    );
+
+    await expect(
+      exports.default.toolChoices([...unknown, id])
+    ).resolves.toStrictEqual({
+      [id]: { save_issue: "write", list_issues: "blocked" },
+    });
+  });
+
   it("of a shared connection is set by an admin alone", async () => {
     const connectionId = await connectLinear(
       await addLinear(),
